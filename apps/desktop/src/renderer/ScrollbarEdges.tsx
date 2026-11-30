@@ -27,11 +27,12 @@ export function observeScrollbarEdges(root: HTMLElement) {
       ? Math.max(96, Math.min(256, element.clientHeight * .25)) : fadeDistance;
     const vertical = scrollbarEdgeOpacity(element.scrollTop, element.clientHeight, element.scrollHeight, approachDistance);
     const horizontal = scrollbarEdgeOpacity(Math.abs(element.scrollLeft), element.clientWidth, element.scrollWidth);
+    const rtl = getComputedStyle(element).direction === "rtl";
     for (const [key, value] of Object.entries({
       "--ws-scroll-start": vertical.start,
       "--ws-scroll-end": vertical.end,
-      "--ws-scroll-left": horizontal.start,
-      "--ws-scroll-right": horizontal.end,
+      "--ws-scroll-left": rtl ? horizontal.end : horizontal.start,
+      "--ws-scroll-right": rtl ? horizontal.start : horizontal.end,
     })) {
       const next = String(Math.round(value * 100) / 100);
       if (element.style.getPropertyValue(key) !== next) element.style.setProperty(key, next);

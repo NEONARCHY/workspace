@@ -73,7 +73,7 @@ describe("Scoped work-panel surfaces", () => {
   });
   it("keeps high contrast and compact matching native payment/trip scrollbars", () => {
     expect(read("page-canvas.css")).toContain("--ws-page-panel: Canvas");
-    expect(read("scrollbars.css")).toContain(":is(.approvals-view, .trips-view) .approval-kanban::-webkit-scrollbar { height: var(--ws-process-board-scrollbar-size, 4px); }");
+    expect(read("scrollbars.css")).toContain(":is(.approvals-view, .trips-view) .approval-kanban::-webkit-scrollbar { height: var(--ws-process-board-scrollbar-size, 6px); }");
     expect(read("scrollbars.css")).toContain(":is(.approvals-view, .trips-view) .approval-kanban::-webkit-scrollbar { height: 8px; }");
     expect(read("scrollbars.css")).toContain(".approvals-view .approval-kanban { scrollbar-width: auto; }");
   });
