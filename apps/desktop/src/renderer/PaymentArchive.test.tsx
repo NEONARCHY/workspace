@@ -19,6 +19,7 @@ describe("payment archive", () => {
     vi.spyOn(api, "loadPaymentRequestDetail").mockResolvedValue({ request: completed, attachments: [] });
     vi.spyOn(api, "loadPaymentArchiveCounts").mockResolvedValue({ completed: 1, cancelled: 0 });
     surface();
+    expect(screen.getByRole("region", { name: "Доска заявок по стадиям" }).querySelector(".column-end")).toBeNull();
     expect(within(screen.getByRole("region", { name: "Доска заявок по стадиям" })).queryByText("Архивный платёж")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Список" }));
     fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));

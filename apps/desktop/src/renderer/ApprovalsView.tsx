@@ -1829,7 +1829,7 @@ export function ApprovalsView({
             return canAdvance || canManuallyMove;
           }} onMove={moveRequest}>
           <div ref={boardScrollRef} className="approval-kanban" role="region" tabIndex={0} aria-label="Доска заявок по стадиям">
-            {boardColumns.map((column) => {
+            {boardColumns.filter(column => column.kind !== "end").map((column) => {
               const columnRequests = filteredRequests.filter((request) =>
                 requestBoardColumn(request, boardColumns) === column.key,
               );

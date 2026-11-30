@@ -145,6 +145,7 @@ async function firstVisible(rail) {
       await delay(150);
       await page.screenshot({ path: path.join(output, `${kind}-${config.theme}-${config.width}-board.png`) });
       if (before) { results.push({ kind, ...config, baseline: true, pageErrors: pageErrors.length }); continue; }
+      if (kind === 'payments') assert.equal(await root.locator('.approval-column.column-end').count(), 0);
       await root.getByRole('button', { name: /^Выполненные/ }).click();
       const rows = root.locator('[data-archive-record]'), rail = root.locator('.windowed-archive-scroll');
       await until(async () => await rows.count() === 15);
