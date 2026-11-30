@@ -5,10 +5,26 @@ from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, delete, func, insert, or_, select, true, update
+from sqlalchemy import (
+    Table,
+    Text,
+    and_,
+    case,
+    delete,
+    false,
+    func,
+    insert,
+    or_,
+    select,
+    true,
+    update,
+)
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql import Select
+from sqlalchemy.sql.elements import ColumnElement
 
 from . import messenger_service
 from .absence_service import presence_summary, visible_absences
@@ -90,11 +106,18 @@ from .workday_service import working_user_ids
 from .workspace_schemas import (
     ApprovalActionHistoryResponse,
     ApprovalActionRequest,
+    ApprovalArchiveCounts,
+    ApprovalArchiveScope,
+    ApprovalArchiveStatus,
     ApprovalDeadlineControlResponse,
     ApprovalDeadlineEventResponse,
+    ApprovalRequestDetail,
+    ApprovalRequestLink,
+    ApprovalRequestLinkDetails,
     ApprovalRequestResponse,
     ApprovalRequestVersionResponse,
     ApprovalStageResponse,
+    ArchivePage,
     AttachmentOwnerType,
     AttachmentResponse,
     CalendarEventAttendeeResponse,
@@ -154,6 +177,8 @@ from .workspace_schemas import (
     TripActionHistoryResponse,
     TripActionRequest,
     TripDocumentVersionResponse,
+    TripMapEntry,
+    TripMapResponse,
     TripRequestResponse,
     TripStatus,
     TripWriteRequest,
@@ -167,6 +192,7 @@ from .workspace_schemas import (
     WorkflowNodeResponse,
     WorkflowPositionResponse,
     WorkflowResponse,
+    WorkspaceApprovalArchiveCounts,
     WorkspaceBootstrapResponse,
     WorkspaceDepartmentResponse,
 )
@@ -756,6 +782,60 @@ async def _trip_directory_deputy_id(connection: AsyncConnection) -> UUID | None:
     return candidate_ids[0] if len(candidate_ids) == 1 else None
 
 
+async def _trip_visibility_people(
+    connection: AsyncConnection,
+) -> tuple[UUID | None, UUID | None, UUID | None]:
+    settings = (await connection.execute(
+        select(hr_settings.c.chair_user_id, hr_settings.c.hr_user_id).where(hr_settings.c.id == 1)
+    )).first()
+    return (
+        settings[0] if settings else None,
+        settings[1] if settings else None,
+        await _trip_directory_deputy_id(connection),
+    )
+
+
+def _trip_participating_ids(user_id: UUID) -> Select[tuple[UUID]]:
+    return select(trip_request_employees.c.request_id).where(
+        trip_request_employees.c.user_id == user_id,
+    )
+
+
+def _trip_visibility_condition(
+    current_user: AuthenticatedUser,
+    chair_user_id: UUID | None,
+    hr_user_id: UUID | None,
+    legacy_deputy_id: UUID | None,
+) -> ColumnElement[bool]:
+    existing = trip_requests.c.deleted_at.is_(None)
+    if current_user.role != "employee":
+        return existing
+    user_id = current_user.id
+    visible = [
+        trip_requests.c.requester_user_id == user_id,
+        trip_requests.c.id.in_(_trip_participating_ids(user_id)),
+        trip_requests.c.hr_processor_user_id == user_id,
+        and_(
+            trip_requests.c.status == "approved",
+            or_(trip_requests.c.order_revision_snapshot["hrUserId"].astext == str(user_id),
+                true() if hr_user_id == user_id else false()),
+        ),
+        and_(trip_requests.c.deputy_approver_user_id == user_id, trip_requests.c.stage != "launch"),
+    ]
+    if chair_user_id == user_id:
+        visible.append(and_(
+            or_(trip_requests.c.workflow_version >= 2, trip_requests.c.hr_processing_required,
+                trip_requests.c.order_revision_stage.is_not(None)),
+            trip_requests.c.stage != "launch",
+        ))
+    if legacy_deputy_id == user_id:
+        visible.append(and_(
+            trip_requests.c.workflow_version == 3, trip_requests.c.stage != "launch",
+            trip_requests.c.deputy_approver_user_id.is_(None),
+        ))
+    return and_(existing, or_(*visible))
+
+
 async def _trip_deputy_user_id(connection: AsyncConnection) -> UUID | None:
     """Resolve the published trip approver, falling back to the directory position."""
     config = await connection.scalar(
@@ -890,6 +970,10 @@ async def _trip_document_versions(
     return versions
 
 
+def _trip_number(request_id: UUID) -> str:
+    return f"TR-{request_id.hex[:8].upper()}"
+
+
 def _trip_request(
     row: Record,
     current_user: AuthenticatedUser,
@@ -903,7 +987,7 @@ def _trip_request(
 ) -> TripRequestResponse:
     return TripRequestResponse(
         id=str(row["id"]),
-        number=f"TR-{str(row['id']).replace('-', '')[:8].upper()}",
+        number=_trip_number(row["id"]),
         requester_user_id=str(row["requester_user_id"]),
         workflow_version=row["workflow_version"],
         hr_processing_required=bool(row.get("hr_processing_required")),
@@ -983,23 +1067,30 @@ async def _project_action_map(
     return result
 
 
+async def _trip_employees_by_request(
+    connection: AsyncConnection,
+    request_ids: Sequence[UUID] | Select[tuple[UUID]],
+) -> dict[UUID, list[UUID]]:
+    if not isinstance(request_ids, Select) and not request_ids:
+        return {}
+    employees: dict[UUID, list[UUID]] = {}
+    rows = (await connection.execute(
+        select(trip_request_employees.c.request_id, trip_request_employees.c.user_id)
+        .where(trip_request_employees.c.request_id.in_(request_ids))
+        .order_by(trip_request_employees.c.request_id, trip_request_employees.c.user_id),
+    )).all()
+    for request_id, user_id in rows:
+        employees.setdefault(request_id, []).append(user_id)
+    return employees
+
+
 async def _trip_detail_maps(
     connection: AsyncConnection,
     request_ids: Sequence[UUID],
 ) -> tuple[dict[UUID, list[UUID]], dict[UUID, list[TripActionHistoryResponse]]]:
     if not request_ids:
         return {}, {}
-    employee_rows = (
-        (
-            await connection.execute(
-                select(trip_request_employees)
-                .where(trip_request_employees.c.request_id.in_(request_ids))
-                .order_by(trip_request_employees.c.request_id, trip_request_employees.c.user_id)
-            )
-        )
-        .mappings()
-        .all()
-    )
+    employees = await _trip_employees_by_request(connection, request_ids)
     action_rows = (
         (
             await connection.execute(
@@ -1011,10 +1102,7 @@ async def _trip_detail_maps(
         .mappings()
         .all()
     )
-    employees: dict[UUID, list[UUID]] = {}
     actions: dict[UUID, list[TripActionHistoryResponse]] = {}
-    for row in employee_rows:
-        employees.setdefault(row["request_id"], []).append(row["user_id"])
     for row in action_rows:
         actions.setdefault(row["request_id"], []).append(_trip_action(row))
     return employees, actions
@@ -1272,6 +1360,44 @@ async def _active_stages_for_requests(
     return result
 
 
+def _payment_queue_read_all(current_user: AuthenticatedUser) -> bool:
+    return (
+        current_user.role in {"admin", "superadmin"}
+        or current_user.username.casefold() in PAYMENT_QUEUE_VIEWER_USERNAMES
+    )
+
+
+async def _payment_visibility_nodes(
+    connection: AsyncConnection,
+    template_ids: set[UUID] | None = None,
+) -> Sequence[RowMapping]:
+    statement = (
+        select(approval_nodes, approval_templates.c.status.label("template_status"))
+        .join(approval_templates, approval_templates.c.id == approval_nodes.c.template_id)
+        .where(
+            approval_templates.c.template_key == "payment",
+            approval_nodes.c.kind == "approval",
+        )
+    )
+    if template_ids is not None:
+        statement = statement.where(or_(
+            approval_templates.c.status == "published",
+            approval_nodes.c.template_id.in_(template_ids),
+        ))
+    return (await connection.execute(statement)).mappings().all()
+
+
+def _has_published_payment_assignment(
+    current_user: AuthenticatedUser,
+    nodes: Sequence[Record],
+) -> bool:
+    return any(
+        node["template_status"] == "published"
+        and _can_act_from_config(current_user, {}, node["node_key"], node["config"] or {})
+        for node in nodes
+    )
+
+
 async def _visible_approval_requests(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
@@ -1282,33 +1408,12 @@ async def _visible_approval_requests(
             select(approval_requests).order_by(approval_requests.c.updated_at.desc()),
         )).mappings().all()
     # Named read access is independent of workflow decision assignments.
-    if (
-        not request_rows
-        or current_user.role in {"admin", "superadmin"}
-        or current_user.username.casefold() in PAYMENT_QUEUE_VIEWER_USERNAMES
-    ):
+    if not request_rows or _payment_queue_read_all(current_user):
         return list(request_rows)
     template_ids = {row["template_id"] for row in request_rows}
-    nodes = (
-        (await connection.execute(
-            select(approval_nodes, approval_templates.c.status.label("template_status"))
-            .join(approval_templates, approval_templates.c.id == approval_nodes.c.template_id)
-            .where(
-                approval_templates.c.template_key == "payment",
-                approval_nodes.c.kind == "approval",
-                or_(
-                    approval_templates.c.status == "published",
-                    approval_nodes.c.template_id.in_(template_ids),
-                ),
-            )
-        )).mappings().all()
-    )
+    nodes = await _payment_visibility_nodes(connection, template_ids)
     # Launch/correction permissions and unpublished edits do not grant a global queue.
-    if any(
-        node["template_status"] == "published"
-        and _can_act_from_config(current_user, {}, node["node_key"], node["config"] or {})
-        for node in nodes
-    ):
+    if _has_published_payment_assignment(current_user, nodes):
         return list(request_rows)
     nodes_by_template: dict[UUID, list[Record]] = {}
     for node in nodes:
@@ -1324,6 +1429,173 @@ async def _visible_approval_requests(
             _can_act_from_config(current_user, row, node["node_key"], node["config"] or {})
             for node in nodes_by_template.get(row["template_id"], [])
         )
+    ]
+
+
+async def _approval_visibility_condition(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+) -> ColumnElement[bool]:
+    """Apply the same queue and snapshot assignments before SQL pagination."""
+    if _payment_queue_read_all(current_user):
+        return true()
+    nodes = await _payment_visibility_nodes(connection)
+    if _has_published_payment_assignment(current_user, nodes):
+        return true()
+
+    user_id = str(current_user.id)
+    payload = approval_requests.c.payload
+    project_route = payload[ROUTE_ACTORS]
+    has_project_route = func.jsonb_typeof(project_route).is_not_distinct_from("array")
+    is_subsidy = payload["payment_route_variant"].astext.is_not_distinct_from(
+        SUBSIDY_ROUTE_VARIANT
+    )
+    access = [
+        approval_requests.c.requester_user_id == current_user.id,
+        project_route.contains([{"user_id": user_id}]),
+    ]
+    for node in nodes:
+        key = node["node_key"]
+        override = approval_requests.c.actor_overrides[key].astext
+        default_assignment = _can_act_from_config(current_user, {}, key, node["config"] or {})
+        assigned: ColumnElement[bool]
+        if key == PAYMENT_DEPUTY_APPROVAL_NODE:
+            # Project assignments are checked above, independent of the current route step.
+            subsidy_assignment = or_(
+                override == user_id,
+                and_(override.is_(None), payload["subsidy_approver_user_id"].astext == user_id),
+            )
+            assigned = and_(~has_project_route, or_(
+                and_(is_subsidy, subsidy_assignment),
+                ~is_subsidy if default_assignment else false(),
+            ))
+        else:
+            assigned = (
+                or_(override == user_id, override.is_(None))
+                if default_assignment else override == user_id
+            )
+        access.append(and_(approval_requests.c.template_id == node["template_id"], assigned))
+    return or_(*access)
+
+
+_ARCHIVE_PAGE_SIZE = 15
+_PAYMENT_COMPLETED = approval_requests.c.status == "approved"
+_PAYMENT_CANCELLED = approval_requests.c.status.in_(("rejected", "cancelled"))
+_TRIP_COMPLETED = and_(
+    trip_requests.c.status == "approved", trip_requests.c.order_revision_stage.is_(None),
+)
+_TRIP_CANCELLED = and_(
+    trip_requests.c.status.in_(("rejected", "annulled")),
+    trip_requests.c.order_revision_stage.is_(None),
+)
+
+
+def _archive_status_condition(
+    status: ApprovalArchiveStatus,
+    completed: ColumnElement[bool],
+    cancelled: ColumnElement[bool],
+) -> ColumnElement[bool]:
+    if status == "finished":
+        return or_(completed, cancelled)
+    return completed if status == "completed" else cancelled
+
+
+async def _archive_counts(
+    connection: AsyncConnection,
+    table: Table,
+    visible: ColumnElement[bool],
+    completed: ColumnElement[bool],
+    cancelled: ColumnElement[bool],
+) -> ApprovalArchiveCounts:
+    row = (await connection.execute(
+        select(func.count().filter(completed), func.count().filter(cancelled))
+        .select_from(table)
+        .where(visible, or_(completed, cancelled)),
+    )).one()
+    return ApprovalArchiveCounts(completed=row[0], cancelled=row[1])
+
+
+async def _archive_rows(
+    connection: AsyncConnection,
+    table: Table,
+    condition: ColumnElement[bool],
+    offset: int,
+) -> tuple[Sequence[RowMapping], int]:
+    order_at = func.coalesce(table.c.finished_at, table.c.updated_at)
+    page = (
+        select(table, order_at.label("archive_order_at"))
+        .where(condition).order_by(order_at.desc(), table.c.id.desc())
+        .limit(_ARCHIVE_PAGE_SIZE).offset(offset).subquery()
+    )
+    total = (
+        select(func.count().label("archive_total")).select_from(table).where(condition).subquery()
+    )
+    # A left join still returns the count when the requested window has become empty.
+    rows = (await connection.execute(
+        select(page, total.c.archive_total)
+        .select_from(total.outerjoin(page, true()))
+        .order_by(page.c.archive_order_at.desc(), page.c.id.desc()),
+    )).mappings().all()
+    return [row for row in rows if row["id"] is not None], rows[0]["archive_total"]
+
+
+def _approval_request_number() -> ColumnElement[str]:
+    return func.coalesce(
+        approval_requests.c.payload["number"].astext,
+        func.left(sql_cast(approval_requests.c.id, Text), 8),
+    )
+
+
+def _payment_archive_filter(
+    current_user: AuthenticatedUser,
+    visible: ColumnElement[bool],
+    query: str,
+    scope: ApprovalArchiveScope,
+) -> ColumnElement[bool]:
+    filters = [visible]
+    if scope == "mine":
+        filters.append(approval_requests.c.requester_user_id == current_user.id)
+    if query := query.strip():
+        fields = (
+            _approval_request_number(),
+            approval_requests.c.title,
+            *(approval_requests.c.payload[key].astext
+              for key in ("purpose", "project_name", "project_code")),
+        )
+        filters.append(or_(*(field.icontains(query, autoescape=True) for field in fields)))
+    return and_(*filters)
+
+
+async def _linked_archived_payments(
+    connection: AsyncConnection,
+    visible: ColumnElement[bool],
+) -> list[ApprovalRequestLink]:
+    payload = approval_requests.c.payload
+    references = ("project_id", "workstream_id", "project_item_id")
+    rows = (await connection.execute(
+        select(
+            approval_requests.c.id,
+            approval_requests.c.title,
+            _approval_request_number().label("number"),
+            approval_requests.c.status,
+            approval_requests.c.calendar_event_id,
+            *(payload[key].astext.label(key) for key in references),
+        ).where(
+            visible,
+            or_(_PAYMENT_COMPLETED, _PAYMENT_CANCELLED),
+            or_(payload["project_id"].astext.is_not(None),
+                approval_requests.c.calendar_event_id.is_not(None)),
+        ).order_by(approval_requests.c.updated_at.desc(), approval_requests.c.id.desc()),
+    )).mappings().all()
+    return [
+        ApprovalRequestLink(
+            id=str(row["id"]), title=row["title"], number=row["number"],
+            status_label=STATUS_LABELS[row["status"]],
+            stage_label="Выполнено" if row["status"] == "approved" else "Отмена",
+            calendar_event_id=str(row["calendar_event_id"]) if row["calendar_event_id"] else None,
+            details=ApprovalRequestLinkDetails(**{key: row[key] for key in references}),
+        )
+        for row in rows
     ]
 
 
@@ -1446,16 +1718,78 @@ async def _request_response(
     )
     if row is None:
         raise WorkspaceRepositoryError(404, "Request was not found")
-    versions = await _request_versions(connection, [request_id])
-    actions = await _request_actions(connection, [request_id])
-    stages = await _active_stages_for_requests(connection, [row], current_user)
-    deadline_controls = await _request_deadline_controls(connection, [row])
-    return _approval_request(
-        row,
-        versions.get(request_id, []),
-        actions.get(request_id, []),
-        stages.get(request_id, []),
-        deadline_controls.get(request_id),
+    return (await _approval_responses(connection, current_user, [row]))[0]
+
+
+async def _approval_responses(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    rows: Sequence[Record],
+) -> list[ApprovalRequestResponse]:
+    request_ids = [row["id"] for row in rows]
+    versions = await _request_versions(connection, request_ids)
+    actions = await _request_actions(connection, request_ids)
+    stages = await _active_stages_for_requests(connection, rows, current_user)
+    deadline_controls = await _request_deadline_controls(connection, rows)
+    return [
+        _approval_request(
+            row, versions.get(row["id"], []), actions.get(row["id"], []),
+            stages.get(row["id"], []), deadline_controls.get(row["id"]),
+        )
+        for row in rows
+    ]
+
+
+async def load_payment_archive(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    status: ApprovalArchiveStatus,
+    query: str,
+    scope: ApprovalArchiveScope,
+    offset: int,
+) -> ArchivePage[ApprovalRequestResponse]:
+    await ensure_module_action(connection, current_user, "payment_requests", "view")
+    visible = await _approval_visibility_condition(connection, current_user)
+    condition = and_(
+        _payment_archive_filter(current_user, visible, query, scope),
+        _archive_status_condition(status, _PAYMENT_COMPLETED, _PAYMENT_CANCELLED),
+    )
+    rows, total = await _archive_rows(connection, approval_requests, condition, offset)
+    items = await _approval_responses(connection, current_user, rows)
+    return ArchivePage(items=items, total=total, offset=offset)
+
+
+async def load_payment_archive_counts(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    query: str,
+    scope: ApprovalArchiveScope,
+) -> ApprovalArchiveCounts:
+    await ensure_module_action(connection, current_user, "payment_requests", "view")
+    visible = await _approval_visibility_condition(connection, current_user)
+    return await _archive_counts(
+        connection, approval_requests, _payment_archive_filter(current_user, visible, query, scope),
+        _PAYMENT_COMPLETED, _PAYMENT_CANCELLED,
+    )
+
+
+async def read_approval_request(
+    connection: AsyncConnection, current_user: AuthenticatedUser, request_id: UUID,
+) -> ApprovalRequestDetail:
+    await ensure_module_action(connection, current_user, "payment_requests", "view")
+    row = (await connection.execute(
+        select(approval_requests).where(approval_requests.c.id == request_id),
+    )).mappings().first()
+    if row is None or not await _visible_approval_requests(connection, current_user, [row]):
+        raise WorkspaceRepositoryError(404, "Request was not found")
+    request = (await _approval_responses(connection, current_user, [row]))[0]
+    attachment_rows = (await connection.execute(
+        select(attachments).where(
+            attachments.c.owner_type == "approval_request", attachments.c.owner_id == request_id,
+        ).order_by(attachments.c.created_at),
+    )).mappings().all()
+    return ApprovalRequestDetail(
+        request=request, attachments=[_attachment(attachment) for attachment in attachment_rows],
     )
 
 
@@ -2040,6 +2374,8 @@ async def _sync_notifications_for_user(
     request_rows: Sequence[Record],
     stages_by_request: Mapping[UUID, Sequence[ApprovalStageResponse]],
     trip_rows: Sequence[Record],
+    payment_visible_ids: Select[tuple[UUID]] | None = None,
+    trip_visible_ids: Select[tuple[UUID]] | None = None,
 ) -> list[NotificationResponse]:
     now = datetime.now(UTC)
     active_attention_keys: set[str] = set()
@@ -2266,6 +2602,19 @@ async def _sync_notifications_for_user(
         "payment_requests": {row["id"] for row in request_rows},
         "trip_approvals": {row["id"] for row in trip_rows},
     }
+    if current_user.admin_mode_enabled is False:
+        for section, selectable in (
+            ("payment_requests", payment_visible_ids), ("trip_approvals", trip_visible_ids),
+        ):
+            if selectable is not None:
+                candidates = {
+                    row["entity_id"] for row in unresolved_rows
+                    if row["section"] == section and row["event_key"] not in active_attention_keys
+                }
+                if candidates:
+                    visible_process_ids[section].update((await connection.execute(
+                        selectable.where(selectable.selected_columns[0].in_(candidates)),
+                    )).scalars())
     stale_ids = [
         item["id"]
         for item in unresolved_rows
@@ -2364,13 +2713,15 @@ async def _sync_notifications_for_user(
                         and_(
                             workspace_notifications.c.section == "payment_requests",
                             workspace_notifications.c.entity_id.in_(
-                                [row["id"] for row in request_rows]
+                                payment_visible_ids if payment_visible_ids is not None
+                                else [row["id"] for row in request_rows]
                             ),
                         ),
                         and_(
                             workspace_notifications.c.section == "trip_approvals",
                             workspace_notifications.c.entity_id.in_(
-                                [row["id"] for row in trip_rows]
+                                trip_visible_ids if trip_visible_ids is not None
+                                else [row["id"] for row in trip_rows]
                             ),
                         ),
                         workspace_notifications.c.section == "calendar",
@@ -2920,6 +3271,8 @@ async def materialize_due_notifications(
 async def load_workspace(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
+    *,
+    windowed_approval_archive: bool = False,
 ) -> WorkspaceBootstrapResponse:
     module_access = await module_permissions_for_user(connection, current_user)
 
@@ -2984,9 +3337,18 @@ async def load_workspace(
         task_efficiency_excluded,
     ) = await _task_detail_maps(connection, task_rows, current_user)
 
-    request_rows = await _visible_approval_requests(
-        connection, current_user,
-    ) if can("payment_requests") else []
+    payment_visible: ColumnElement[bool] = false()
+    request_rows: Sequence[Record] = []
+    if can("payment_requests"):
+        if windowed_approval_archive:
+            payment_visible = await _approval_visibility_condition(connection, current_user)
+            request_rows = (await connection.execute(
+                select(approval_requests)
+                .where(payment_visible, ~or_(_PAYMENT_COMPLETED, _PAYMENT_CANCELLED))
+                .order_by(approval_requests.c.updated_at.desc()),
+            )).mappings().all()
+        else:
+            request_rows = await _visible_approval_requests(connection, current_user)
     stages_by_request = await _active_stages_for_requests(connection, request_rows, current_user)
     request_ids = [row["id"] for row in request_rows]
     versions_by_request = await _request_versions(connection, request_ids)
@@ -3022,63 +3384,19 @@ async def load_workspace(
         ))).all()
     } if project_rows else {}
 
-    trip_chair_user_id = await connection.scalar(
-        select(hr_settings.c.chair_user_id).where(hr_settings.c.id == 1)
-    )
-    trip_hr_user_id = await connection.scalar(
-        select(hr_settings.c.hr_user_id).where(hr_settings.c.id == 1)
-    )
-    trip_deputy_user_id = await _trip_deputy_user_id(connection)
-    legacy_trip_deputy_id = await _trip_directory_deputy_id(connection)
-    trip_statement = select(trip_requests).where(
-        trip_requests.c.deleted_at.is_(None)
-    ).order_by(trip_requests.c.updated_at.desc())
-    if current_user.role == "employee":
-        participating_trip_ids = select(trip_request_employees.c.request_id).where(
-            trip_request_employees.c.user_id == current_user.id
-        )
-        visible_trips = (
-            (trip_requests.c.requester_user_id == current_user.id)
-            | trip_requests.c.id.in_(participating_trip_ids)
-            | (trip_requests.c.hr_processor_user_id == current_user.id)
-            | ((trip_requests.c.status == "approved") & (
-                (trip_requests.c.order_revision_snapshot["hrUserId"].astext == str(current_user.id))
-                | (trip_hr_user_id == current_user.id)
-            ))
-        )
-        if current_user.id == trip_chair_user_id:
-            visible_trips = visible_trips | (
-                ((trip_requests.c.workflow_version >= 2) | trip_requests.c.hr_processing_required
-                 | trip_requests.c.order_revision_stage.is_not(None))
-                & (trip_requests.c.stage != "launch")
-            )
-        if current_user.id == legacy_trip_deputy_id:
-            visible_trips = visible_trips | (
-                (trip_requests.c.workflow_version == 3)
-                & (trip_requests.c.stage != "launch")
-                & (trip_requests.c.deputy_approver_user_id.is_(None))
-            )
-        visible_trips = visible_trips | (
-            (trip_requests.c.deputy_approver_user_id == current_user.id)
-            & (trip_requests.c.stage != "launch")
-        )
-        trip_statement = trip_statement.where(visible_trips)
-    trip_rows = (await connection.execute(trip_statement)).mappings().all()
-    trip_versions = await _trip_document_versions(connection, [row["id"] for row in trip_rows])
-    trip_employee_ids, trip_actions = await _trip_detail_maps(
+    trip_chair_user_id, trip_hr_user_id, legacy_trip_deputy_id = await _trip_visibility_people(
         connection,
-        [row["id"] for row in trip_rows],
     )
-    trip_chat_ids: dict[UUID, UUID] = {
-        cast(UUID, row[0]): cast(UUID, row[1])
-        for row in (await connection.execute(select(
-            chats.c.context_id, chats.c.id,
-        ).where(
-            chats.c.context_type == "trip",
-            chats.c.context_id.in_([row["id"] for row in trip_rows]),
-            chats.c.deleted_at.is_(None),
-        ))).all()
-    } if trip_rows else {}
+    trip_visible = _trip_visibility_condition(
+        current_user, trip_chair_user_id, trip_hr_user_id, legacy_trip_deputy_id,
+    )
+    trip_visible_ids = select(trip_requests.c.id).where(trip_visible)
+    trip_statement = select(trip_requests).where(trip_visible).order_by(
+        trip_requests.c.updated_at.desc(),
+    )
+    if windowed_approval_archive:
+        trip_statement = trip_statement.where(~or_(_TRIP_COMPLETED, _TRIP_CANCELLED))
+    trip_rows = (await connection.execute(trip_statement)).mappings().all()
     absence_responses = (
         await visible_absences(connection, current_user, can("absences", "admin"))
         if can("absences")
@@ -3110,7 +3428,7 @@ async def load_workspace(
             select(calendar_events).where(
                 or_(
                     calendar_events.c.trip_request_id.is_(None),
-                    calendar_events.c.trip_request_id.in_([row["id"] for row in trip_rows]),
+                    calendar_events.c.trip_request_id.in_(trip_visible_ids),
                 )
             ).order_by(calendar_events.c.starts_at)
         ))
@@ -3128,6 +3446,9 @@ async def load_workspace(
         request_rows=request_rows,
         stages_by_request=stages_by_request,
         trip_rows=trip_rows,
+        payment_visible_ids=select(approval_requests.c.id).where(payment_visible)
+        if windowed_approval_archive else None,
+        trip_visible_ids=trip_visible_ids if windowed_approval_archive else None,
     )
     notification_preferences = await get_notification_preferences(connection, current_user)
 
@@ -3291,6 +3612,22 @@ async def load_workspace(
     ).where(chats.c.context_type == "department", chats.c.deleted_at.is_(None)))).all()
     department_chats = {context_id: str(chat_id) for context_id, chat_id in department_chat_rows}
 
+    archive_counts = None
+    linked_archived_payments = None
+    if windowed_approval_archive:
+        archive_counts = WorkspaceApprovalArchiveCounts(
+            payments=await _archive_counts(
+                connection, approval_requests, payment_visible, _PAYMENT_COMPLETED,
+                _PAYMENT_CANCELLED,
+            ) if can("payment_requests") else ApprovalArchiveCounts(),
+            trips=await _archive_counts(
+                connection, trip_requests, trip_visible, _TRIP_COMPLETED, _TRIP_CANCELLED,
+            ) if can("trip_approvals") else ApprovalArchiveCounts(),
+        )
+        linked_archived_payments = (
+            await _linked_archived_payments(connection, payment_visible)
+            if can("payment_requests") and (can("project_hub") or can("calendar")) else []
+        )
     return WorkspaceBootstrapResponse(
         current_user=current,
         module_access=[
@@ -3355,6 +3692,8 @@ async def load_workspace(
         ]
         if can("payment_requests")
         else [],
+        approval_archive_counts=archive_counts,
+        linked_archived_payments=linked_archived_payments,
         request_workflows=(
             list(request_workflows.values()) if can("payment_requests") else []
         ),
@@ -3366,19 +3705,10 @@ async def load_workspace(
         ]
         if can("projects")
         else [],
-        trip_requests=[
-            _trip_request(
-                row,
-                current_user,
-                trip_employee_ids.get(row["id"], []),
-                trip_actions.get(row["id"], []),
-                trip_chat_ids.get(row["id"]),
-                trip_chair_user_id,
-                _trip_row_deputy_id(row, trip_deputy_user_id, legacy_trip_deputy_id),
-                trip_hr_user_id, trip_versions.get(row["id"], []),
-            )
-            for row in trip_rows
-        ]
+        trip_requests=await _trip_responses(
+            connection, current_user, trip_rows,
+            (trip_chair_user_id, trip_hr_user_id, legacy_trip_deputy_id),
+        )
         if can("trip_approvals")
         else [],
         absence_requests=absence_responses,
@@ -7819,6 +8149,140 @@ async def change_project_stage(
         )
     )
     return await _project_response(connection, current_user, project_id)
+
+
+async def _trip_responses(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    rows: Sequence[Record],
+    visibility_people: tuple[UUID | None, UUID | None, UUID | None],
+) -> list[TripRequestResponse]:
+    if not rows:
+        return []
+    chair_id, hr_id, legacy_deputy_id = visibility_people
+    configured_deputy_id = await _trip_deputy_user_id(connection)
+    request_ids = [row["id"] for row in rows]
+    versions = await _trip_document_versions(connection, request_ids)
+    employees, actions = await _trip_detail_maps(connection, request_ids)
+    chat_ids: dict[UUID, UUID] = dict((await connection.execute(
+        select(chats.c.context_id, chats.c.id).where(
+            chats.c.context_type == "trip", chats.c.context_id.in_(request_ids),
+            chats.c.deleted_at.is_(None),
+        ),
+    )).tuples().all())
+    return [
+        _trip_request(
+            row, current_user, employees.get(row["id"], []), actions.get(row["id"], []),
+            chat_ids.get(row["id"]), chair_id,
+            _trip_row_deputy_id(row, configured_deputy_id, legacy_deputy_id), hr_id,
+            versions.get(row["id"], []),
+        )
+        for row in rows
+    ]
+
+
+def _trip_archive_filter(
+    current_user: AuthenticatedUser,
+    visible: ColumnElement[bool],
+    query: str,
+    scope: ApprovalArchiveScope,
+) -> ColumnElement[bool]:
+    filters = [visible]
+    if scope == "mine":
+        filters.append(or_(
+            trip_requests.c.requester_user_id == current_user.id,
+            trip_requests.c.id.in_(_trip_participating_ids(current_user.id)),
+        ))
+    if query := query.strip():
+        number = func.concat("TR-", func.left(sql_cast(trip_requests.c.id, Text), 8))
+        stage_label = case(
+            (trip_requests.c.status == "annulled", TRIP_STATUS_LABELS["annulled"]),
+            value=None,
+            else_=case(TRIP_STAGE_LABELS, value=trip_requests.c.stage),
+        )
+        participant_match = select(trip_request_employees.c.request_id).join(
+            users, users.c.id == trip_request_employees.c.user_id,
+        ).where(users.c.full_name.icontains(query, autoescape=True))
+        filters.append(or_(
+            *(field.icontains(query, autoescape=True) for field in (
+                number, trip_requests.c.purpose, trip_requests.c.destination, stage_label,
+            )),
+            trip_requests.c.id.in_(participant_match),
+        ))
+    return and_(*filters)
+
+
+async def load_trip_archive(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    status: ApprovalArchiveStatus,
+    query: str,
+    scope: ApprovalArchiveScope,
+    offset: int,
+) -> ArchivePage[TripRequestResponse]:
+    await ensure_module_action(connection, current_user, "trip_approvals", "view")
+    visibility_people = await _trip_visibility_people(connection)
+    visible = _trip_visibility_condition(current_user, *visibility_people)
+    condition = and_(
+        _trip_archive_filter(current_user, visible, query, scope),
+        _archive_status_condition(status, _TRIP_COMPLETED, _TRIP_CANCELLED),
+    )
+    rows, total = await _archive_rows(connection, trip_requests, condition, offset)
+    items = await _trip_responses(connection, current_user, rows, visibility_people)
+    return ArchivePage(items=items, total=total, offset=offset)
+
+
+async def load_trip_archive_counts(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    query: str,
+    scope: ApprovalArchiveScope,
+) -> ApprovalArchiveCounts:
+    await ensure_module_action(connection, current_user, "trip_approvals", "view")
+    visible = _trip_visibility_condition(current_user, *await _trip_visibility_people(connection))
+    return await _archive_counts(
+        connection, trip_requests, _trip_archive_filter(current_user, visible, query, scope),
+        _TRIP_COMPLETED, _TRIP_CANCELLED,
+    )
+
+
+async def read_trip_request(
+    connection: AsyncConnection, current_user: AuthenticatedUser, request_id: UUID,
+) -> TripRequestResponse:
+    await ensure_module_action(connection, current_user, "trip_approvals", "view")
+    visibility_people = await _trip_visibility_people(connection)
+    row = (await connection.execute(select(trip_requests).where(
+        trip_requests.c.id == request_id,
+        _trip_visibility_condition(current_user, *visibility_people),
+    ))).mappings().first()
+    if row is None:
+        raise WorkspaceRepositoryError(404, "Trip request was not found")
+    return (await _trip_responses(connection, current_user, [row], visibility_people))[0]
+
+
+async def load_trip_map(
+    connection: AsyncConnection, current_user: AuthenticatedUser,
+) -> TripMapResponse:
+    await ensure_module_action(connection, current_user, "trip_approvals", "view")
+    visible = _trip_visibility_condition(current_user, *await _trip_visibility_people(connection))
+    approved = and_(visible, trip_requests.c.status == "approved")
+    rows = (await connection.execute(select(
+        trip_requests.c.id, trip_requests.c.destination,
+        trip_requests.c.start_date, trip_requests.c.end_date,
+    ).where(approved).order_by(
+        trip_requests.c.updated_at.desc(), trip_requests.c.id.desc(),
+    ))).all()
+    employees = await _trip_employees_by_request(
+        connection, select(trip_requests.c.id).where(approved),
+    )
+    return TripMapResponse(items=[
+        TripMapEntry(
+            id=str(request_id), number=_trip_number(request_id), status="approved",
+            destination=destination, start_date=start_date, end_date=end_date,
+            employee_ids=[str(user_id) for user_id in employees.get(request_id, [])],
+        )
+        for request_id, destination, start_date, end_date in rows
+    ])
 
 
 async def _trip_response(

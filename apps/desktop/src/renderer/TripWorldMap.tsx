@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState,
   type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent } from "react";
 import { ArrowLeft20Regular, Dismiss20Regular, ZoomIn20Regular, ZoomOut20Regular } from "@fluentui/react-icons";
 import { Button } from "@fluentui/react-components";
-import type { TripRequest, WorkspacePerson } from "@yuksalish/contracts";
+import type { TripMapEntry, WorkspacePerson } from "@yuksalish/contracts";
 import { loadTripGeoIndex, resolveTripDestinations, type TripGeoIndex, type TripPlace } from "./trip-geo";
 import { clampTripMapViewport, fitTripMapPoints, interpolateTripMapViewport,
   maxMapZoom, minMapZoom, tripMapViewBox, worldViewport, zoomTripMapAt,
@@ -13,7 +13,7 @@ import { tripMapLocationStatus, tripMapStatus, tripMapStatusLabels, tripMapToday
   type TripMapStatus } from "./trip-map-status";
 
 interface TripWorldMapProps {
-  readonly requests: readonly TripRequest[];
+  readonly requests: readonly TripMapEntry[];
   readonly people: readonly WorkspacePerson[];
   readonly onOpenRequest: (id: string) => void;
   readonly onClose: () => void;
@@ -21,7 +21,7 @@ interface TripWorldMapProps {
 
 interface TripMapLocation {
   readonly place: TripPlace;
-  readonly requests: readonly TripRequest[];
+  readonly requests: readonly TripMapEntry[];
   readonly sharesCityPoint: boolean;
 }
 
@@ -29,7 +29,7 @@ const coordinate = (place: TripPlace) => ({
   x: (place.longitude + 180) * 1000 / 360,
   y: (90 - place.latitude) * 500 / 180,
 });
-const period = (request: TripRequest) => `${formatRussianDate(new Date(`${request.startDate}T00:00:00`))} — ${formatRussianDate(new Date(`${request.endDate}T00:00:00`))}`;
+const period = (request: TripMapEntry) => `${formatRussianDate(new Date(`${request.startDate}T00:00:00`))} — ${formatRussianDate(new Date(`${request.endDate}T00:00:00`))}`;
 const plural = (count: number, one: string, few: string, many: string) => {
   const rest = count % 100;
   if (rest >= 11 && rest <= 14) return many;
@@ -96,8 +96,8 @@ export function TripWorldMap({ requests, people, onOpenRequest, onClose }: TripW
   ), [approved, employeeFilter, statusFilter, placeFilter, today]);
   const filtersActive = Boolean(employeeFilter || statusFilter !== "all" || placeFilter.trim());
   const { locations, withoutPoint } = useMemo(() => {
-    const grouped = new Map<string, { place: TripPlace; requests: TripRequest[] }>();
-    const unresolved: TripRequest[] = [];
+    const grouped = new Map<string, { place: TripPlace; requests: TripMapEntry[] }>();
+    const unresolved: TripMapEntry[] = [];
     if (!index) return { locations: [] as TripMapLocation[], withoutPoint: unresolved };
     for (const request of filtered) {
       const resolved = resolveTripDestinations(index, request.destination);

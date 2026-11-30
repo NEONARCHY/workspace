@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { Button, DialogSurface, Input, Textarea } from "@fluentui/react-components";
 import { Add24Regular, ArrowClockwise24Regular, Attach20Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import type {
-  ApprovalRequestSummary, AssistantActionDraft,
+  ApprovalRequestLink, AssistantActionDraft,
   ProjectHubItem, ProjectHubItemInput, ProjectHubOverview, ProjectHubProject,
   ProjectHubProjectInput, ProjectHubRequest, ProjectHubWorkstream, WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
@@ -44,7 +44,7 @@ interface Props {
   readonly canCreateProject: boolean;
   readonly canCreateRequest: boolean;
   readonly canViewFunding: boolean;
-  readonly paymentRequests?: readonly ApprovalRequestSummary[];
+  readonly paymentRequests?: readonly ApprovalRequestLink[];
   readonly canCreatePaymentRequest?: boolean;
   readonly onOpenPaymentRequest?: (requestId: string) => void;
   readonly onCreatePaymentRequest?: (projectId: string, workstreamId: string) => void;
@@ -54,7 +54,7 @@ interface Props {
 }
 
 const emptyHub: ProjectHubOverview = { projects: [], workstreams: [], items: [], requests: [] };
-const noPaymentRequests: readonly ApprovalRequestSummary[] = [];
+const noPaymentRequests: readonly ApprovalRequestLink[] = [];
 const itemStatus: Record<ProjectHubItem["status"], string> = {
   planned: "Запланировано", active: "В работе", completed: "Завершено",
   rejected: "Отклонено", cancelled: "Отменено",

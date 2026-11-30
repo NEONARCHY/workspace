@@ -2641,6 +2641,46 @@ export interface WorkflowDefinition {
   readonly edges: readonly WorkflowEdgeDefinition[];
 }
 
+export type ApprovalArchiveStatus = "completed" | "cancelled" | "finished";
+
+export type ApprovalArchiveScope = "all" | "mine";
+
+export interface ArchivePage<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly offset: number;
+}
+
+export type TripMapEntry = Pick<
+  TripRequest,
+  "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
+>;
+
+export interface ApprovalArchiveCounts {
+  readonly completed: number;
+  readonly cancelled: number;
+}
+
+export interface WorkspaceApprovalArchiveCounts {
+  readonly payments: ApprovalArchiveCounts;
+  readonly trips: ApprovalArchiveCounts;
+}
+
+export interface ApprovalRequestDetail {
+  readonly request: ApprovalRequestSummary;
+  readonly attachments: readonly WorkspaceAttachment[];
+}
+
+export interface ApprovalRequestLink {
+  readonly id: string;
+  readonly title: string;
+  readonly number: string;
+  readonly statusLabel: string;
+  readonly stageLabel: string;
+  readonly calendarEventId?: string | null;
+  readonly details: Pick<PaymentRequestDetails, "projectId" | "workstreamId" | "projectItemId">;
+}
+
 export interface WorkspaceBootstrap {
   readonly personalPreferences: PersonalPreferences;
   readonly currentUser: WorkspacePerson;
@@ -2656,6 +2696,8 @@ export interface WorkspaceBootstrap {
   readonly messages: readonly ChatMessage[];
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];
