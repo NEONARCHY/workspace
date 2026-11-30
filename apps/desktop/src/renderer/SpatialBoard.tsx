@@ -7,7 +7,7 @@ import { useCardTilt } from "./useCardTilt";
 import { SpatialRecordHandoffContext, type SpatialRecordDestination } from "./spatial-record-handoff";
 
 interface CardRecord { node: HTMLElement; content: ReactNode; className: string; label: string; lane: string }
-interface CardPosition { left: number; top: number }
+interface CardPosition { lane: string; left: number; top: number }
 interface DropTransaction extends SpatialRecordDestination {
   readonly focusOrigin: HTMLElement | null;
   outcome: "pending" | "confirmed" | "rejected";
@@ -30,14 +30,14 @@ interface BoardContext {
 const Context = createContext<BoardContext | null>(null);
 const useBoard = () => { const board = useContext(Context); if (!board) throw new Error("SpatialCard requires SpatialBoard"); return board; };
 
-function cardLayoutPosition(element: HTMLElement): CardPosition {
+function cardLayoutPosition(element: HTMLElement, lane: string): CardPosition {
   // Offset coordinates describe layout without viewport scroll or visual transforms.
   let left = element.offsetLeft, top = element.offsetTop;
   for (let parent = element.offsetParent; parent instanceof HTMLElement; parent = parent.offsetParent) {
     left += parent.offsetLeft + parent.clientLeft;
     top += parent.offsetTop + parent.clientTop;
   }
-  return { left, top };
+  return { lane, left, top };
 }
 const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
   const directions = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
@@ -331,11 +331,15 @@ export function SpatialCard({ id, lane, label, disabled, children, className = "
   useLayoutEffect(() => {
     const element = node.current;
     if (!element?.offsetWidth) return;
-    const next = cardLayoutPosition(element);
+    const next = cardLayoutPosition(element, lane);
     const previous = board.positions.get(id);
     board.positions.set(id, next);
-    if (board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    // Removing a card can clamp its source lane's scroll before layout effects run.
+    // Explicit moves already settle through the drag overlay using live geometry.
+    const changedLane = previous !== undefined && previous.lane !== lane;
+    if (changedLane || board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       movement.current?.cancel();
+      movement.current = undefined;
       return;
     }
     if (!previous || !element.animate) return;
