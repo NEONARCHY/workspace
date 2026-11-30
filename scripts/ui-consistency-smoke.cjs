@@ -30,7 +30,8 @@ const registrySuite = process.argv.includes("--registry") || toolbarSuite || sur
 const workdaySuite = process.argv.includes("--workday");
 const promptSuite = process.argv.includes("--hisobot-prompt");
 const topbarSuite = process.argv.includes("--topbar") || workdaySuite;
-const reportingSuite = process.argv.includes("--reporting");
+const efficiencyLayoutSuite = process.argv.includes("--efficiency-layout");
+const reportingSuite = process.argv.includes("--reporting") || efficiencyLayoutSuite;
 const planningSuite = process.argv.includes("--planning") || topbarSuite || promptSuite || calendarSurfacesSuite || surfaceFollowupSuite || mobileQueuesSuite || personalSuite;
 const onlyWidth = Number(process.env.UI_QA_WIDTH || 0);
 assert([0, 320, 360, 390, 430, 720, 1024, 1440].includes(onlyWidth));
@@ -61,6 +62,7 @@ if (referentLoadingSuite) sections.splice(0, sections.length, { id: 'referent', 
 if (messageWindowSuite) sections.splice(0, sections.length, { id: 'messenger', label: 'Мессенджер', root: '.messenger-view' });
 if (calendarSurfacesSuite) sections.splice(0, sections.length, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' });
 if (taskSpacingSuite) sections.splice(1);
+if (efficiencyLayoutSuite) sections.splice(0, sections.length, { id: 'efficiency', label: 'Эффективность', navLabel: 'Задачи', root: '.tasks-view' });
 if (surfaceFollowupSuite) sections.splice(0, sections.length, { id: 'overview', label: 'Обзор команды', root: '.team-dashboard' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' });
 if (mobileQueuesSuite) sections.splice(0, sections.length, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' });
 if (grantsSpacingSuite) sections.splice(0, 1);
@@ -69,6 +71,8 @@ if (pinSuite) sections.splice(0, sections.length, { id: 'messenger', label: 'М�
 if (gutterSuite) sections.splice(0, sections.length, { id: 'home', label: 'Главная', root: '.personal-home' }, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' }, { id: 'notifications', label: 'Уведомления', root: '.notifications-view' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' }, { id: 'referent', label: 'AI Referent', root: '.ai-referent-view' }, { id: 'payments', label: 'Заявки на оплату', root: '.approvals-view' });
 const referentLoadingWidths = [[1440, 960, "dark"], [1440, 960, "light"], [390, 844, "dark"], [320, 800, "dark"], [720, 480, "dark"]]
   .filter(([, , theme]) => !process.env.UI_QA_THEME || theme === process.env.UI_QA_THEME);
+const efficiencyLayoutWidths = phase === 'before' ? [[1440, 960, 'light']]
+  : [[1440, 960, 'dark'], [1440, 960, 'light'], [1024, 768, 'dark'], [390, 844, 'dark'], [320, 800, 'dark'], [720, 480, 'dark']];
 const settle = async page => page.evaluate(async () => {
   await document.fonts.ready;
   await Promise.race([Promise.all(document.getAnimations().filter(a => Number(a.effect?.getComputedTiming().endTime) < 2000).map(a => a.finished.catch(() => undefined))), new Promise(r => setTimeout(r, 900))]);
@@ -170,7 +174,7 @@ async function measure(page, selector) {
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   const results = [], errors = [];
   try {
-    for (const [width, height, theme] of galleryOnly ? [] : (referentLoadingSuite ? referentLoadingWidths : mobileQueuesSuite ? [[1440, 960, "dark"], [1440, 960, "light"], [320, 800, "dark"], [360, 800, "dark"], [390, 844, "dark"], [430, 900, "dark"], [390, 844, "light"], [720, 480, "dark"]] : [[1440, 960, "dark"], [1440, 960, "light"], [1024, 768, "dark"], [390, 844, "dark"], ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (peopleSuite || operationsSuite || documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[320, 800, "dark"]] : []), ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[720, 480, "dark"]] : [])]).filter(([width]) => !onlyWidth || width === onlyWidth)) {
+    for (const [width, height, theme] of galleryOnly ? [] : (efficiencyLayoutSuite ? efficiencyLayoutWidths : referentLoadingSuite ? referentLoadingWidths : mobileQueuesSuite ? [[1440, 960, "dark"], [1440, 960, "light"], [320, 800, "dark"], [360, 800, "dark"], [390, 844, "dark"], [430, 900, "dark"], [390, 844, "light"], [720, 480, "dark"]] : [[1440, 960, "dark"], [1440, 960, "light"], [1024, 768, "dark"], [390, 844, "dark"], ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (peopleSuite || operationsSuite || documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[320, 800, "dark"]] : []), ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[720, 480, "dark"]] : [])]).filter(([width]) => !onlyWidth || width === onlyWidth)) {
       const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", hasTouch: mobileQueuesSuite && width <= 430, isMobile: mobileQueuesSuite && width <= 430 });
       const page = await context.newPage(); page.setDefaultTimeout(15000);
       if (messageWindowSuite && phase === 'before') await page.route('**/src/renderer/MessengerView.tsx*', async route => {
@@ -307,6 +311,7 @@ async function measure(page, selector) {
       });
       await page.goto(origin);
       data = fixtures(await page.evaluate(async () => { const d = await import("/src/renderer/test-fixtures/demo-data.ts"), h = await import("/src/renderer/test-fixtures/personal-home-fixture.ts"), c = await import("/qa/context-fixtures.ts"); return { people: d.people, initialTasks: d.initialTasks, home: h.homeFixture("malika", Date.parse("2026-11-26T09:30:00Z")), personalEfficiency: h.homeEfficiency("malika"), recognition: h.homeRecognition("malika"), contextRates: c.contextRates, contextWeather: c.contextWeather }; }));
+      if (efficiencyLayoutSuite) require('./ui-efficiency-layout-checks.cjs').extendFixture(data.reporting.efficiency);
       if (promptSuite) data.home.notifications = [...data.home.notifications, { id: "qa-hisobot-reminder", kind: "hisobot", title: "AI Hisobot", body: "Черновик отчёта готов", priority: "attention", section: "ai_hisobot", requiresAction: true, isReminder: true, occurredAt: "2026-11-26T12:40:00Z" }];
       if (calendarSurfacesSuite) {
         data.home.tasks = Array.from({ length: 96 }, (_, i) => ({ ...data.tasks[i % data.tasks.length], id: `qa-calendar-task-${i}`, title: `Рабочая задача ${String(i + 1).padStart(2, '0')}`, status: 'in_progress', assigneeId: data.user.id, dueAt: `2026-11-${i < 35 ? '26' : '27'}T09:00:00Z` }));
@@ -422,6 +427,11 @@ async function measure(page, selector) {
         }
         await page.setViewportSize({ width, height });
         await settle(page);
+        if (efficiencyLayoutSuite) {
+          const evidence = await require('./ui-efficiency-layout-checks.cjs').check(page, { phase, width, theme, output });
+          results.push({ section: section.id, width, height, theme, ...evidence });
+          console.log('PASS efficiency layout ' + theme + '-' + width); continue;
+        }
         if (referentLoading) {
           const evidence = await referentLoading.check(page, { phase, width, theme, output, registryGate });
           results.push({ section: section.id, width, height, theme, ...evidence });
@@ -1095,7 +1105,7 @@ async function measure(page, selector) {
     if (gutterSuite) return;
     if (chatPaginationSuite) return;
     if (pinSuite) return;
-    if (referentInitialSuite || referentLoadingSuite || messageWindowSuite) return;
+    if (referentInitialSuite || referentLoadingSuite || messageWindowSuite || efficiencyLayoutSuite) return;
     if (promptSuite) return;
     await fs.writeFile(path.join(output, "index.html"), `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yuksalish — сравнение интерфейса</title>
       <style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#111318;color:#eceef4;font:15px/1.5 system-ui}main{max-width:1600px;margin:auto}h1{font-size:28px}p,figcaption{color:#bfc6d3}select{margin:0 0 24px;padding:12px;border-radius:8px;background:#252a33;color:inherit}section{margin:0 0 32px}h2{font-size:20px}article{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0;min-width:0}img{display:block;width:100%;height:auto;border-radius:12px}figcaption{margin-bottom:8px}@media(max-width:700px){article{grid-template-columns:1fr}body{padding:12px}}</style>
