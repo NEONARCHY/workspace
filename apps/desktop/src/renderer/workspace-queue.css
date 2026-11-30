@@ -706,6 +706,7 @@ html:root body .app-provider .monthly-reports-page.workspace-queue .monthly-repo
 body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-history { margin-top: 12px; padding-top: 12px; }
 body .app-provider .tasks-view.workspace-queue.efficiency-mode,
 body .app-provider .tasks-view.workspace-queue.efficiency-mode .tasks-main { overflow: visible; }
+body .app-provider .tasks-view.workspace-queue.efficiency-mode .tasks-main { gap: var(--ws-queue-space); }
 body .app-provider .tasks-view.workspace-queue .efficiency-view { display: grid; flex: none; align-content: start; gap: var(--ws-queue-space); padding: 0 0 12px; overflow: visible; }
 html:root body .app-provider .tasks-view.workspace-queue .eff-commandbar.compact { position: static; display: flex; justify-content: space-between; min-height: 44px; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; backdrop-filter: none; }
 body .app-provider .tasks-view.workspace-queue .eff-commandbar :is(.workspace-select.workspace-select, .eff-help-button) { min-height: 44px; }
@@ -725,7 +726,10 @@ body .app-provider .tasks-view.workspace-queue .eff-kicker { font-size: 12px; fo
 body .app-provider .tasks-view.workspace-queue :is(.eff-method-card p, .eff-coverage-card p, .eff-people-heading p, .eff-metric small) { font-size: 12px; }
 body .app-provider .tasks-view.workspace-queue .eff-method-card h2 { text-wrap: auto; }
 body .app-provider .tasks-view.workspace-queue .eff-deadline-explanation { margin: 0; border: 0; background: var(--ws-muted-surface); }
-body .app-provider .tasks-view.workspace-queue .eff-people-heading { gap: 12px; margin-bottom: 12px; }
+body .app-provider .tasks-view.workspace-queue .eff-people-heading { gap: 12px; margin-bottom: 12px; padding: 0; }
+body .app-provider .tasks-view.workspace-queue .eff-table :is(th, td):first-child { padding-inline-start: 4px; }
+body .app-provider .tasks-view.workspace-queue .eff-table th { box-shadow: none; }
+body .app-provider .tasks-view.workspace-queue .eff-table-person { gap: 8px; }
 body .app-provider .tasks-view.workspace-queue .eff-people-heading .workspace-search { --search-height: 44px; }
 @media (max-width: 760px) {
   body .app-provider .ai-hisobot-view.workspace-queue .hisobot-today-layout { grid-template-columns: minmax(0, 1fr); }
