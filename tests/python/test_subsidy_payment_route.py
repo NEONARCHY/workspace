@@ -133,13 +133,14 @@ async def test_subsidy_stage_label_keeps_approvers_and_ordinary_stage_unchanged(
 @pytest.mark.anyio
 async def test_subsidy_selection_requires_one_active_askar_account() -> None:
     connection = AsyncMock()
+    connection.scalar.return_value = None
     template_id, askar_id = uuid4(), uuid4()
     assert await _payment_route_variant_payload(
         connection, template_id, str(uuid4()), "Другой проект",
     ) == {}
-    connection.scalar.assert_not_called()
+    connection.scalar.assert_awaited_once()
 
-    connection.scalar.return_value = "deputy_chair"
+    connection.scalar.side_effect = [None, "deputy_chair", None, "deputy_chair"]
     rows = Mock()
     rows.mappings.return_value.all.return_value = [
         {"id": askar_id, "username": "askar_mamatxanov", "full_name": "Аскар Маматханов"},
@@ -250,7 +251,8 @@ async def test_subsidy_payment_uses_askar_and_other_projects_keep_deputy() -> No
                 await connection.execute(update(approval_requests).where(
                     approval_requests.c.id == ordinary_id,
                 ).values(actor_overrides={"deputy_chair": str(davronbek.id)}))
-                for actor, status in ((askar, 404), (davronbek, 404), (admin, 403)):
+                # Lyutfiddinov can read the queue, but only Rajabov can decide.
+                for actor, status in ((askar, 404), (davronbek, 403), (admin, 403)):
                     with pytest.raises(WorkspaceRepositoryError) as forbidden:
                         await act_on_request(
                             connection, actor, ordinary_id, ApprovalActionRequest(action="approve"),

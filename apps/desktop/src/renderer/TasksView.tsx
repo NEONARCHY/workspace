@@ -1,11 +1,14 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { TaskPersonAvatar } from "./TaskPersonAvatar";
 import { TaskProposalImportLauncher } from "./TaskProposalImport";
-import { canManageAnyTask } from "./task-permissions";
+import { useBrowserCompactLayout } from "./browser-layout";
+import { canChangeTaskDeadline, canManageAnyTask } from "./task-permissions";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SlidingSegmented } from "./SlidingSegmented";
+import { IncomingDocumentsView } from "./IncomingDocumentsView";
 
 import type {
   AssistantActionDraft,
@@ -25,6 +28,8 @@ import type {
 } from "@yuksalish/contracts";
 import {
   Badge,
+  Tab,
+  TabList,
   Button,
   Checkbox,
   ProgressBar,
@@ -32,6 +37,11 @@ import {
   PopoverSurface,
   PopoverTrigger,
   DialogSurface,
+  DialogActions,
+  DialogBody,
+  DialogContent,
+  DialogTitle,
+  Field,
   Textarea,
   useRestoreFocusTarget,
 } from "@fluentui/react-components";
@@ -44,6 +54,7 @@ import {
   Dismiss24Regular,
   Edit24Regular,
   Search20Regular,
+  Filter20Regular,
   Attach24Regular,
 } from "@fluentui/react-icons";
 
@@ -161,6 +172,7 @@ function TaskSectionHeading({ title, help, meta }: {
 const kanbanStatuses = ["new", "in_progress", "awaiting_review", "overdue", "completed"] as const;
 type TaskFilter = "active" | "mine" | "review" | "overdue" | "completed" | "extensions";
 type TaskMode = "list" | "kanban" | "calendar" | "efficiency" | "plans";
+const taskModes = [["list", "Список"], ["kanban", "Kanban"], ["calendar", "Календарь"], ["plans", "Планы"], ["efficiency", "Эффективность"]] as const;
 
 const taskFilterLabels: Readonly<Record<TaskFilter, string>> = {
   active: "Активные",
@@ -198,6 +210,8 @@ interface CyclePayload {
 }
 
 interface TasksViewProps {
+  readonly canViewIncomingLetters?: boolean;
+  readonly separateLetterTasks?: boolean;
   readonly dialogOnly?: boolean;
   readonly onDialogClose?: () => void;
   readonly assistantDraft?: AssistantActionDraft;
@@ -236,6 +250,7 @@ interface TasksViewProps {
   readonly onAcceptResult: (task: WorkspaceTask) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
   readonly onSetEfficiencyExclusion: (task: WorkspaceTask, excluded: boolean, reasonCode?: TaskEfficiencyExclusionReason, reasonText?: string) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
   readonly onExtendDeadline: (task: WorkspaceTask, proposedDueAt: string) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
+  readonly onRequestDeadline?: (task: WorkspaceTask, proposedDueAt: string, reason: string) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
   readonly onDecideDeadline?: (task: WorkspaceTask, requestId: string, approved: boolean) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
   readonly onUploadAttachments: (task: WorkspaceTask, files: readonly File[]) => void | Promise<void>;
   readonly onDownloadAttachment: (attachment: WorkspaceAttachment) => void | Promise<void>;
@@ -251,6 +266,48 @@ function localDateTime(value?: string | null): string {
 }
 
 export function TasksView(props: TasksViewProps) {
+  const [section, setSection] = useState<"tasks" | "letters">("tasks");
+  const [lettersVisited, setLettersVisited] = useState(false);
+  const [openedLetterTask, setOpenedLetterTask] = useState<string>();
+  const domainTabsRef = useRef<HTMLDivElement>(null);
+  const restoreDomainFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (restoreDomainFocus.current) {
+      domainTabsRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
+      restoreDomainFocus.current = false;
+    }
+  }, [section]);
+  const personalLetters = useMemo(() => props.tasks.filter(task => isPersonalIncomingTask(task, props.currentUserId)), [props.tasks, props.currentUserId]);
+  const refreshKey = useMemo(() => personalLetters.map(task => JSON.stringify([task.id, task.status, task.dueAt, task.assigneeId,
+    task.participants, task.resultText, task.description, task.latestReturn])).join("|")
+    + props.attachments.map(file => file.id).join("|"), [personalLetters, props.attachments]);
+  if (props.dialogOnly || !props.token || props.canViewIncomingLetters === false) {
+    return <TaskWorkspaceView {...props} />;
+  }
+  const domainNavigation = <TabList ref={domainTabsRef} className="task-domain-tabs" aria-label="Разделы задач" selectedValue={section}
+      onTabSelect={(_, data) => { restoreDomainFocus.current = data.value !== section; setSection(data.value === "letters" ? "letters" : "tasks");
+        if (data.value === "letters") setLettersVisited(true); }}>
+      <Tab value="tasks">Задачи</Tab>
+      <Tab value="letters">Мои письма <span className="task-domain-count">{personalLetters.length}</span></Tab>
+    </TabList>;
+  return <div className="task-domain-workspace">
+    {section === "letters" && <div className="task-domain-letter-navigation">{domainNavigation}</div>}
+    <div className="task-domain-panel" hidden={section !== "tasks"}><TaskWorkspaceView {...props} separateLetterTasks domainNavigation={section === "tasks" ? domainNavigation : undefined} /></div>
+    {lettersVisited ? <div className="task-domain-panel" hidden={section !== "letters"}>
+      <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments} personal refreshKey={refreshKey}
+        onOpenTask={async id => { await props.onRefreshTasks?.(); setOpenedLetterTask(id); }} />
+    </div> : null}
+    {openedLetterTask ? <TaskWorkspaceView {...props} key={openedLetterTask} dialogOnly focusTaskId={openedLetterTask}
+      onDialogClose={() => setOpenedLetterTask(undefined)} /> : null}
+  </div>;
+}
+
+function isPersonalIncomingTask(task: WorkspaceTask, userId: string): boolean {
+  return Boolean(task.incomingDocumentId && (task.authorId === userId || task.assigneeId === userId
+    || task.participants.some(person => person.userId === userId)));
+}
+
+function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?: ReactNode }) {
   const {
     tasks, attachments, people, departments, currentUserId, focusTaskId, onCreateTask, onCreateSubtask, onChangeStatus, onUpdateTask, onDeleteTask,
     onSetParticipant, onRemoveParticipant, onAddChecklistItem, onToggleChecklistItem,
@@ -263,6 +320,9 @@ export function TasksView(props: TasksViewProps) {
   const { assistantDraft, dialogOnly = false, onDialogClose } = props;
   const decisionSurface = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<TaskMode>("list");
+  const phoneLayout = useBrowserCompactLayout(true, "(max-width: 700px)");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const mobileFiltersId = useId();
   const [settingsTaskId, setSettingsTaskId] = useState("");
   const settingsId = useId();
   const [proposalRevision, setProposalRevision] = useState(0);
@@ -283,6 +343,7 @@ export function TasksView(props: TasksViewProps) {
     setSettingsTaskId("");
     if (id !== selectedId) {
       setEditing(false); setExtendingDeadline(false); setCycleEditing(false); setDateError("");
+      setDeadlineReason("");
       setChecklistTitle(""); setCommentBody(""); setParticipantId(""); setDependencyId("");
       setEfficiencyAction(""); setEfficiencyReasonText(""); setReturnDialogOpen(false);
       setResultText(""); setResultError(""); setCreatingSubtask(false); setSubtaskTitle(""); setSubtaskDueAt("");
@@ -343,7 +404,10 @@ export function TasksView(props: TasksViewProps) {
   const [efficiencyReasonText, setEfficiencyReasonText] = useState("");
   const [extendingDeadline, setExtendingDeadline] = useState(false);
   const [extendedDueAt, setExtendedDueAt] = useState("");
+  const [deadlineReason, setDeadlineReason] = useState("");
   const [deadlineBusy, setDeadlineBusy] = useState(false);
+  const deadlineSubmissionLock = useRef(false);
+  const deadlineReasonInput = useRef<HTMLTextAreaElement>(null);
   const [resultText, setResultText] = useState("");
   const [resultError, setResultError] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -440,7 +504,10 @@ export function TasksView(props: TasksViewProps) {
   }
 
   const deadlineNow = useTaskDeadlineClock(tasks);
-  const planTasks = useMemo(() => tasksForPlan(tasks, plans, planFilter), [tasks, plans, planFilter]);
+  const planTasks = useMemo(() => tasksForPlan(
+    props.separateLetterTasks && !planFilter ? tasks.filter(task => !isPersonalIncomingTask(task, currentUserId)) : tasks,
+    plans, planFilter,
+  ), [tasks, plans, planFilter, props.separateLetterTasks, currentUserId]);
   const visibleTasks = useMemo(() => {
     const search = query.trim().toLocaleLowerCase("ru");
     const names = new Map(people.map((person) => [person.id, person.name]));
@@ -500,8 +567,19 @@ export function TasksView(props: TasksViewProps) {
   const canReopenTask = selectedTask?.status === "completed" && props.canReopenCompletedTasks === true;
   const canAcceptResult = selectedTask !== undefined && selectedTask.authorId === currentUserId
     && selectedTask.status === "awaiting_review";
-  const canExtendDeadline = selectedTask !== undefined && canManageParticipants
+  const canChangeDeadline = canChangeTaskDeadline(selectedTask, currentUserId);
+  const canExtendDeadline = selectedTask !== undefined && canChangeDeadline
     && !!selectedTask.dueAt && !["completed", "cancelled"].includes(selectedTask.status);
+  const canRequestDeadline = selectedTask !== undefined && !canChangeDeadline
+    && !!props.onRequestDeadline && !!selectedTask.dueAt
+    && (selectedTask.assigneeId === currentUserId || coAssignee)
+    && !["completed", "cancelled"].includes(selectedTask.status)
+    && !pendingTaskDeadlineRequest(selectedTask);
+  useEffect(() => {
+    if (!detailOpen || !canRequestDeadline || !extendingDeadline) return;
+    const frame = requestAnimationFrame(() => deadlineReasonInput.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [detailOpen, canRequestDeadline, extendingDeadline]);
   const selectedSubtasks = selectedTask === undefined ? [] : tasks.filter((task) => task.parentTaskId === selectedTask.id);
   const selectedParent = selectedTask?.parentTaskId ? tasks.find((task) => task.id === selectedTask.parentTaskId) : undefined;
   const personById = (id: string) => people.find((person) => person.id === id);
@@ -547,7 +625,9 @@ export function TasksView(props: TasksViewProps) {
         ...(editProjectId !== "__legacy__" && editProjectId !== (selectedTask.projectId ?? "")
           ? { projectId: editProjectId || null } : {}),
         assigneeId: editAssigneeId, priority: editPriority,
-        dueAt: editDueAt ? new Date(editDueAt).toISOString() : null,
+        dueAt: canChangeDeadline
+          ? (editDueAt ? new Date(editDueAt).toISOString() : null)
+          : selectedTask.dueAt ?? null,
         ...(editPlanIds !== null ? { planIds: editPlanIds } : {}),
       });
       if (updated !== undefined) {
@@ -652,17 +732,31 @@ export function TasksView(props: TasksViewProps) {
   };
 
   const extendDeadline = async () => {
-    if (!selectedTask?.dueAt || deadlineBusy) return;
+    if (!selectedTask?.dueAt || deadlineSubmissionLock.current
+      || (!canExtendDeadline && !canRequestDeadline)) return;
     const proposed = new Date(extendedDueAt);
     if (!Number.isFinite(proposed.getTime()) || proposed.getTime() <= Math.max(new Date().getTime(), new Date(selectedTask.dueAt).getTime())) {
       setDateError("Выберите дату и время позже текущего срока и настоящего момента.");
       return;
     }
+    const reason = deadlineReason.trim();
+    if (canRequestDeadline && !reason) {
+      setDateError("Укажите причину переноса срока для постановщика.");
+      return;
+    }
+    deadlineSubmissionLock.current = true;
     setDeadlineBusy(true);
     setDateError("");
     try {
-      if (await onExtendDeadline(selectedTask, proposed.toISOString())) setExtendingDeadline(false);
+      const updated = canExtendDeadline
+        ? await onExtendDeadline(selectedTask, proposed.toISOString())
+        : await props.onRequestDeadline?.(selectedTask, proposed.toISOString(), reason);
+      if (updated) { setExtendingDeadline(false); setDeadlineReason(""); }
+      else setDateError("Изменение не сохранено. Повторите попытку.");
+    } catch (cause) {
+      setDateError(cause instanceof Error ? cause.message : "Не удалось отправить изменение срока.");
     } finally {
+      deadlineSubmissionLock.current = false;
       setDeadlineBusy(false);
     }
   };
@@ -741,34 +835,44 @@ export function TasksView(props: TasksViewProps) {
     }
   };
 
+  const changeMode = (next: TaskMode) => {
+    setMode(next);
+    if (next === "plans") setDetailOpen(false);
+    if (next === "efficiency" && efficiency === undefined && !efficiencyLoading) void onLoadEfficiency();
+  };
   const taskViewSwitch = <SlidingSegmented className="view-switch" role="group" aria-label="Представление задач">
-    <button className={mode === "list" ? "active" : ""} aria-pressed={mode === "list"} onClick={() => setMode("list")} type="button">Список</button>
-    <button className={mode === "kanban" ? "active" : ""} aria-pressed={mode === "kanban"} onClick={() => setMode("kanban")} type="button">Kanban</button>
-    <button className={mode === "calendar" ? "active" : ""} aria-pressed={mode === "calendar"} onClick={() => setMode("calendar")} type="button">Календарь</button>
-    <button className={mode === "plans" ? "active" : ""} aria-pressed={mode === "plans"} onClick={() => { setMode("plans"); setDetailOpen(false); }} type="button">Планы</button>
-    <button className={mode === "efficiency" ? "active" : ""} aria-pressed={mode === "efficiency"} onClick={() => { setMode("efficiency"); if (efficiency === undefined && !efficiencyLoading) void onLoadEfficiency(); }} type="button">Эффективность</button>
+    {taskModes.map(([key, label]) => <button key={key} className={mode === key ? "active" : ""} aria-pressed={mode === key} onClick={() => changeMode(key)} type="button">{label}</button>)}
   </SlidingSegmented>;
-  const newTaskButton = <Button {...newTaskFocusTarget} className="ws-section-header-primary" appearance="primary" icon={<Add24Regular />} onClick={() => { setAssistantTaskFields({}); setCreating(true); }}>Новая задача</Button>;
+  const newTaskButton = <Button {...newTaskFocusTarget} className="ws-section-header-primary" appearance="primary" aria-label="Новая задача" title="Новая задача" icon={<Add24Regular />} onClick={() => { setAssistantTaskFields({}); setCreating(true); }}>{phoneLayout ? null : "Новая задача"}</Button>;
   const [calendarToolbarTarget, setCalendarToolbarTarget] = useState<HTMLDivElement | null>(null);
+  const [mobileSortTarget, setMobileSortTarget] = useState<HTMLDivElement | null>(null);
 
   return (
-    <section data-dialog-only={dialogOnly || undefined} className={`workspace-view tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
+    <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
 {!dialogOnly && <>
       <div className="tasks-main">
-        <WorkspaceSectionHeader motif="tasks" className="section-toolbar">
-          <div><h1>Задачи</h1><p>Карточки, команда, сроки и зависимости</p></div>
+        <WorkspaceSectionHeader motif="tasks" className={`section-toolbar${props.domainNavigation ? " task-header-with-domains" : ""}`}>
+          {phoneLayout && props.domainNavigation}
+          <div className="task-header-copy"><h1>Задачи</h1><p>Карточки, команда, сроки и зависимости</p></div>
           <div className="task-toolbar-actions">
-            <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />
-            {props.token ? <TaskProposals compact key={focusTaskId ?? "proposals"} token={props.token}
+            {!phoneLayout && props.domainNavigation}
+            {!phoneLayout && <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />}
+            {props.token ? <TaskProposals compact iconOnly={phoneLayout} key={focusTaskId ?? "proposals"} token={props.token}
               currentUserId={currentUserId} people={people} tasks={tasks} revision={proposalRevision}
               focusId={focusTaskId} onRefresh={props.onRefreshTasks}
               onOpenTask={(id) => { setSelectedId(id); setDetailOpen(true); }}
             /> : null}
-            {props.token ? <TaskProposalImportLauncher token={props.token} people={people} tasks={tasks}
+            {props.token ? <TaskProposalImportLauncher compact={phoneLayout} token={props.token} people={people} tasks={tasks}
               onSubmitted={() => setProposalRevision(value => value + 1)} /> : null}
             {newTaskButton}
-            {taskViewSwitch}
+            {!phoneLayout && taskViewSwitch}
           </div>
+          {phoneLayout && <>
+            <WorkspaceSelect className="mobile-queue-select task-mobile-view" aria-label="Вид задач" value={mode} onChange={event => { const next = taskModes.find(([key]) => key === event.target.value); if (next) changeMode(next[0]); }}>
+              {taskModes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </WorkspaceSelect>
+            <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />
+          </>}
         </WorkspaceSectionHeader>
 
         {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-workbench-summary" aria-label="Сводка задач">
@@ -777,20 +881,29 @@ export function TasksView(props: TasksViewProps) {
           <div className="task-focus-object overdue"><span>Риск срока</span><strong>{taskCounts.overdue}</strong><small>{taskCounts.overdue ? "нужно обратить внимание" : "всё идёт по плану"}</small></div>
         </div> : null}
 
-        {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-filters">
-          <SlidingSegmented className="task-filter-tabs" role="group" aria-label="Фильтры задач">
+        {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-filters workspace-queue-toolbar">
+          <div className="workspace-queue-controls">
+          {phoneLayout && <WorkspaceSelect className="mobile-queue-select" aria-label="Статус задач" value={filter} onChange={event => { const next = (Object.keys(taskFilterLabels) as TaskFilter[]).find(key => key === event.target.value); if (next) setFilter(next); }}>
+            {(Object.keys(taskFilterLabels) as TaskFilter[]).map(key => <option key={key} value={key}>{taskFilterLabels[key]} · {taskCounts[key]}</option>)}
+          </WorkspaceSelect>}
+          {(!phoneLayout || mobileFiltersOpen) && <div className="workspace-queue-options" id={mobileFiltersId}>
+          <WorkspaceSelect className="task-role-filter" aria-label="Моя роль в задаче" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">Все роли</option><option value="author">Я постановщик</option><option value="assignee">Я исполнитель</option><option value="co_assignee">Я соисполнитель</option><option value="observer">Я наблюдатель</option></WorkspaceSelect>
+          <WorkspaceSelect className="task-role-filter" aria-label="Фильтр по плану" value={planFilter} onChange={(event) => setPlanFilter(event.target.value)} disabled={plansLoading || Boolean(plansError)}><option value="">Все планы</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title}</option>)}</WorkspaceSelect>
+          </div>}
+          {!phoneLayout && <SlidingSegmented className="task-filter-tabs workspace-queue-filters" role="group" aria-label="Фильтры задач">
           {(Object.keys(taskFilterLabels) as TaskFilter[]).map((key) => (
             <button className={filter === key ? "active" : ""} aria-label={taskFilterLabels[key]} aria-pressed={filter === key} key={key} onClick={() => setFilter(key)} type="button"><span>{taskFilterLabels[key]}</span><b aria-hidden="true">{taskCounts[key]}</b></button>
           ))}
-          </SlidingSegmented>
-          <WorkspaceSelect className="task-role-filter" aria-label="Моя роль в задаче" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">Все роли</option><option value="author">Я постановщик</option><option value="assignee">Я исполнитель</option><option value="co_assignee">Я соисполнитель</option><option value="observer">Я наблюдатель</option></WorkspaceSelect>
-          <WorkspaceSelect className="task-role-filter" aria-label="Фильтр по плану" value={planFilter} onChange={(event) => setPlanFilter(event.target.value)} disabled={plansLoading || Boolean(plansError)}><option value="">Все планы</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title}</option>)}</WorkspaceSelect>
+          </SlidingSegmented>}
+          {phoneLayout && mode === "list" && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}
+          </div>
           <Input className="task-search" aria-label="Поиск задач" contentBefore={<Search20Regular />} placeholder="Название, проект, исполнитель" value={query} onChange={(_, data) => setQuery(data.value)} />
+          {phoneLayout && <Button className="task-mobile-filter-toggle" icon={<Filter20Regular />} aria-label="Фильтры задач" title="Роль и план" aria-expanded={mobileFiltersOpen} aria-controls={mobileFiltersId} data-active={roleFilter !== "all" || Boolean(planFilter) || undefined} onClick={() => setMobileFiltersOpen(open => !open)} />}
         </div> : null}
 
         {mode !== "plans" && plansError ? <WorkspaceNotice tone="error" className="task-plan-error" role="alert" actions={<><Button appearance="secondary" onClick={() => setPlansRevision((revision) => revision + 1)}>Повторить</Button></>}>{plansError} </WorkspaceNotice> : null}
 
-        {mode === "efficiency" ? <EfficiencyView token={props.token} overview={efficiency} loading={efficiencyLoading} error={efficiencyError} onPeriodChange={onLoadEfficiency} /> : mode === "plans" ? <TaskPlansView plans={plans} tasks={tasks} people={people} token={props.token} currentUserId={currentUserId} loading={plansLoading} error={plansError} onRetry={() => setPlansRevision((revision) => revision + 1)} onCreate={createPlan} onUpdate={updatePlan} onStatusChange={changePlanStatus} onImported={async () => { setPlansRevision((revision) => revision + 1); await props.onRefreshTasks?.(); }} onSelect={(planId) => { setPlanFilter(planId); setFilter("active"); setMode("list"); }} /> : mode === "list" ? <TaskRecords tasks={visibleTasks} plans={plans} plansLoading={plansLoading} plansError={plansError} people={people} token={props.token} currentUserId={currentUserId} selectedId={detailOpen ? selectedTask?.id : undefined} filterKey={`${filter}:${query}:${roleFilter}:${planFilter}`} onSelect={setSelectedId} /> : mode === "calendar" ? <TaskCalendarView tasks={visibleTasks} onSelect={setSelectedId} toolbarTarget={calendarToolbarTarget} /> : (
+        {mode === "efficiency" ? <EfficiencyView token={props.token} overview={efficiency} loading={efficiencyLoading} error={efficiencyError} onPeriodChange={onLoadEfficiency} /> : mode === "plans" ? <TaskPlansView plans={plans} tasks={tasks} people={people} token={props.token} currentUserId={currentUserId} loading={plansLoading} error={plansError} onRetry={() => setPlansRevision((revision) => revision + 1)} onCreate={createPlan} onUpdate={updatePlan} onStatusChange={changePlanStatus} onImported={async () => { setPlansRevision((revision) => revision + 1); await props.onRefreshTasks?.(); }} onSelect={(planId) => { setPlanFilter(planId); setFilter("active"); setMode("list"); }} /> : mode === "list" ? <TaskRecords tasks={visibleTasks} plans={plans} plansLoading={plansLoading} plansError={plansError} people={people} token={props.token} currentUserId={currentUserId} selectedId={detailOpen ? selectedTask?.id : undefined} filterKey={`${filter}:${query}:${roleFilter}:${planFilter}`} onSelect={setSelectedId} compact={phoneLayout} compactToolsTarget={mobileSortTarget} /> : mode === "calendar" ? <TaskCalendarView tasks={visibleTasks} onSelect={setSelectedId} toolbarTarget={calendarToolbarTarget} /> : (
           <SpatialBoard canDrop={(id, status) => { const task = visibleTasks.find(item => item.id === id); return !!task && canEditTask(task) && !["awaiting_review", "completed", "cancelled"].includes(task.status) && ["new", "in_progress"].includes(status) && task.status !== status; }} onMove={(id, status) => onChangeStatus(id, status as TaskStatus)}>
           <div className="task-kanban" role="region" tabIndex={0} aria-label="Kanban задач: горизонтальная прокрутка">
             {kanbanStatuses.map((status) => {
@@ -841,7 +954,7 @@ export function TasksView(props: TasksViewProps) {
       <DialogSurface ref={decisionSurface} className="task-record-dialog" aria-label={selectedTask.title}><div className="task-record-workspace"><aside className="task-detail task-card-full">
         <div className="task-detail-sticky-header">
         <Button className="task-detail-close" appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть задачу" onClick={() => setDetailOpen(false)} />
-        {dateError ? <div className="auth-error" role="alert">{dateError}</div> : null}
+        {dateError && !(canRequestDeadline && extendingDeadline) ? <div className="auth-error" role="alert">{dateError}</div> : null}
         <div className="task-detail-heading"><div><div className="task-detail-context"><span className="detail-kicker">{selectedTask.project || "Без проекта"}</span><span className="task-detail-context-type">Карточка задачи</span></div><h2>{selectedTask.title}</h2></div><div className="task-detail-heading-actions">{canEdit ? <Button appearance="subtle" icon={<Edit24Regular />} onClick={startEditing}>Редактировать карточку</Button> : null}</div></div>
         {selectedTask.sourceMessageId && sourceNoticeTaskId === selectedTask.id ? <WorkspaceNotice tone="info" className="source-link-note" role="status" actions={<><button type="button" aria-label="Закрыть уведомление" onClick={() => setSourceNoticeTaskId(null)}><Dismiss16Regular /></button></>}>
           <span>Создана из сообщения · связь сохранена</span>
@@ -849,11 +962,11 @@ export function TasksView(props: TasksViewProps) {
         <div className="detail-meta">
           <TaskMetaPerson userId={selectedTask.authorId} person={personById(selectedTask.authorId)} label="Постановщик" token={props.token} />
           <TaskMetaPerson userId={selectedTask.assigneeId} person={personById(selectedTask.assigneeId)} label="Ответственный" token={props.token} />
-          <div className="task-deadline-meta"><Calendar24Regular /><span className="task-meta-copy"><small>Срок</small><strong>{taskDeadlineLabel(selectedTask)}</strong>{canExtendDeadline && <Button className="task-deadline-trigger" size="small" appearance="subtle" aria-expanded={extendingDeadline} disabled={deadlineBusy} onClick={() => {
+          <div className="task-deadline-meta"><Calendar24Regular /><span className="task-meta-copy"><small>Срок</small><strong>{taskDeadlineLabel(selectedTask)}</strong>{(canExtendDeadline || canRequestDeadline) && <Button className="task-deadline-trigger" size="small" appearance="subtle" aria-expanded={extendingDeadline} disabled={deadlineBusy} onClick={() => {
           const base = Math.max(Date.now(), new Date(selectedTask.dueAt!).getTime());
           setExtendedDueAt(localDateTime(new Date(base + 24 * 60 * 60_000).toISOString()));
           setExtendingDeadline(value => !value);
-        }}>Продлить срок</Button>}</span></div></div>
+        }}>{canExtendDeadline ? "Продлить срок" : "Запросить продление"}</Button>}</span></div></div>
         {selectedTask.participants.some((participant) => participant.role === "co_assignee") ? <div className="task-detail-co-assignees">
           <span>Соисполнители</span>
           <div className="task-detail-co-assignee-list">{selectedTask.participants.filter((participant) => participant.role === "co_assignee").map((participant) => {
@@ -866,11 +979,11 @@ export function TasksView(props: TasksViewProps) {
         </div> : null}
         </div>
         {pendingDeadline ? <TaskDeadlineDecision key={pendingDeadline.id} task={selectedTask} request={pendingDeadline}
-          people={people} canDecide={canManageParticipants} onDecide={props.onDecideDeadline}
+          people={people} canDecide={canChangeDeadline} onDecide={props.onDecideDeadline}
           onResolved={() => lifecycleRef.current?.focus()} /> : null}
         <div className={`detail-section task-review-section status-${selectedTask.status}`}><TaskSectionHeading title="Результат и проверка" help="Исполнитель сдаёт результат постановщику. Постановщик принимает задачу или возвращает её с причиной; оба решения сопровождаются уведомлением." meta={reviewStatusLabel(selectedTask.status)} />
           {selectedTask.status === "awaiting_review" ? <p className="task-review-hint">Результат отправлен. Ожидает решения постановщика.</p> : null}
-          {selectedTask.latestReturn && selectedTask.status !== "completed" ? <WorkspaceNotice tone="warning" className="task-return-note"><strong>{returnReasonLabels[selectedTask.latestReturn.reasonCode] ?? "Возвращено на доработку"}</strong>{selectedTask.latestReturn.reasonText ? <p>{selectedTask.latestReturn.reasonText}</p> : null}<small>{new Date(selectedTask.latestReturn.createdAt).toLocaleString("ru-RU")}</small></WorkspaceNotice> : null}
+          {selectedTask.latestReturn && selectedTask.status !== "completed" ? <WorkspaceNotice tone="warning" className="task-return-note"><strong>{returnReasonLabels[selectedTask.latestReturn.reasonCode] ?? "Возвращено на доработку"}</strong>{selectedTask.latestReturn.reasonText ? <p>{selectedTask.latestReturn.reasonText}</p> : null}<small>{formatRussianDateTime(new Date(selectedTask.latestReturn.createdAt))}</small></WorkspaceNotice> : null}
           {selectedTask.resultText ? <div className="task-submitted-result"><small>Переданный результат</small><p>{selectedTask.resultText}</p></div> : null}
           {canSubmitResult ? <div className="task-result-composer">
             <Textarea aria-label="Результат задачи" placeholder="Опишите выполненную работу и добавьте всё, что нужно проверить" value={resultText} onChange={(_, data) => { setResultText(data.value); setResultError(""); }} />
@@ -886,7 +999,7 @@ export function TasksView(props: TasksViewProps) {
         <div ref={lifecycleRef} tabIndex={-1} className="task-lifecycle-summary"><span>Статус <TaskHelp title="Статус задачи">Показывает текущий этап. Действия рядом доступны только тем, у кого есть право менять состояние задачи.</TaskHelp></span><Badge appearance="tint" color={selectedTask.status === "completed" ? "success" : selectedTask.status === "overdue" ? "danger" : selectedTask.status === "awaiting_review" ? "warning" : "informative"}>{statusLabels[selectedTask.status]}</Badge>{canEdit && selectedTask.status === "new" ? <Button appearance="subtle" onClick={() => void onChangeStatus(selectedTask.id, "in_progress")}>Начать работу</Button> : canManageParticipants && ["in_progress", "overdue"].includes(selectedTask.status) ? <Button appearance="subtle" onClick={() => void onChangeStatus(selectedTask.id, "cancelled")}>Отменить задачу</Button> : null}</div>
         {canExtendDeadline && extendingDeadline ? <div className="task-deadline-control">
           <div className="task-deadline-editor" role="region" aria-label="Продление срока">
-            <label>Новый срок<WorkspaceDateTimePicker ariaLabel="Новый срок задачи" value={extendedDueAt} min={localDateTime(selectedTask.dueAt)} onChange={setExtendedDueAt} /></label>
+            <label>Новый срок<WorkspaceDateTimePicker ariaLabel="Новый срок задачи" value={extendedDueAt} min={localDateTime(selectedTask.dueAt)} onChange={setExtendedDueAt} disabled={deadlineBusy} /></label>
             <Button appearance="primary" disabled={deadlineBusy} onClick={() => void extendDeadline()}>{deadlineBusy ? "Сохраняем…" : "Сохранить срок"}</Button>
             <Button appearance="subtle" disabled={deadlineBusy} onClick={() => setExtendingDeadline(false)}>Отмена</Button>
           </div>
@@ -915,7 +1028,7 @@ export function TasksView(props: TasksViewProps) {
             onChange={setEditPlanIds} disabled={editBusy} readOnly={!canManageParticipants} />
           <div className="task-people-scope-field"><span>Ответственный</span>{departments ? <EmployeeScopeSwitch value={editAssigneeScope} onChange={(next) => { setEditAssigneeScope(next); setEditAssigneeId(""); }} label="Группа ответственных" /> : null}<WorkspaceSelect aria-label="Ответственный задачи" value={editAssigneeId} onChange={(event) => setEditAssigneeId(event.target.value)}><option value="">Выберите сотрудника</option>{people.filter((person) => inEmployeeScope(person, editAssigneeScope)).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</WorkspaceSelect></div>
           <label><span>Приоритет</span><WorkspaceSelect aria-label="Приоритет задачи" variant="priority" value={editPriority} onChange={(event) => setEditPriority(event.target.value as WorkspaceTask["priority"])}><option value="low">Низкий</option><option value="normal">Обычный</option><option value="high">Высокий</option><option value="urgent">Срочный</option></WorkspaceSelect></label>
-          <label><span>Срок</span><WorkspaceDateTimePicker ariaLabel="Срок задачи" value={editDueAt} onChange={setEditDueAt} /></label>
+          <label><span>Срок</span><WorkspaceDateTimePicker ariaLabel="Срок задачи" value={editDueAt} onChange={setEditDueAt} disabled={!canChangeDeadline || editBusy} />{!canChangeDeadline ? <small>Срок меняет постановщик. Исполнитель может запросить продление.</small> : null}</label>
           {editError && <WorkspaceNotice tone="error" role="alert">{editError}</WorkspaceNotice>}
           <div className="task-editor-actions"><Button appearance="primary" disabled={editBusy} onClick={() => void saveTask()}>{editBusy ? "Сохраняем…" : "Сохранить карточку"}</Button><Button appearance="subtle" disabled={editBusy} onClick={() => setEditing(false)}>Отмена</Button></div>
         </fieldset> : null}
@@ -923,7 +1036,7 @@ export function TasksView(props: TasksViewProps) {
 
         {!editing ? <div className="detail-section task-description-section"><TaskSectionHeading title="Описание" help="Здесь указаны цель и условия задачи. Изменить их можно через действие «Редактировать карточку», если у вас есть право редактирования." /><p>{selectedTask.description || "Описание пока не добавлено."}</p></div> : null}
 
-        <div className="detail-section task-comments-section"><TaskSectionHeading title="Комментарии" help="Обсуждение задачи доступно её участникам по действующим правам. Комментарий сохранится в истории задачи и будет виден коллегам с доступом." meta={selectedTask.comments.length} /><div className="task-comment-list">{selectedTask.comments.map((comment) => <div className="task-comment" key={comment.id}><EmployeeProfileLink userId={comment.authorUserId} personName={personById(comment.authorUserId)?.name ?? "Сотрудник"}><TaskPersonAvatar person={personById(comment.authorUserId)} token={props.token} size={28} /></EmployeeProfileLink><span><EmployeeProfileLink userId={comment.authorUserId} personName={personById(comment.authorUserId)?.name ?? "Сотрудник"}><strong>{personById(comment.authorUserId)?.name}</strong></EmployeeProfileLink><small>{new Date(comment.createdAt).toLocaleString("ru-RU")}</small><p>{comment.body}</p>{onReactToComment ? <FeedReactions reactions={comment.reactions ?? []} disabled={false} currentUserId={currentUserId} onToggle={(emoji, reacted) => void onReactToComment(selectedTask, comment.id, emoji, reacted)} /> : null}</span></div>)}</div><div className="task-comment-composer"><Textarea aria-label="Новый комментарий" placeholder="Написать комментарий" value={commentBody} onChange={(_event, data) => setCommentBody(data.value)} /><Button appearance="primary" onClick={() => void addComment()} disabled={!commentBody.trim()}>Отправить</Button></div></div>
+        <div className="detail-section task-comments-section"><TaskSectionHeading title="Комментарии" help="Обсуждение задачи доступно её участникам по действующим правам. Комментарий сохранится в истории задачи и будет виден коллегам с доступом." meta={selectedTask.comments.length} /><div className="task-comment-list">{selectedTask.comments.map((comment) => <div className="task-comment" key={comment.id}><EmployeeProfileLink userId={comment.authorUserId} personName={personById(comment.authorUserId)?.name ?? "Сотрудник"}><TaskPersonAvatar person={personById(comment.authorUserId)} token={props.token} size={28} /></EmployeeProfileLink><span><EmployeeProfileLink userId={comment.authorUserId} personName={personById(comment.authorUserId)?.name ?? "Сотрудник"}><strong>{personById(comment.authorUserId)?.name}</strong></EmployeeProfileLink><small>{formatRussianDateTime(new Date(comment.createdAt))}</small><p>{comment.body}</p>{onReactToComment ? <FeedReactions reactions={comment.reactions ?? []} disabled={false} currentUserId={currentUserId} onToggle={(emoji, reacted) => void onReactToComment(selectedTask, comment.id, emoji, reacted)} /> : null}</span></div>)}</div><div className="task-comment-composer"><Textarea aria-label="Новый комментарий" placeholder="Написать комментарий" value={commentBody} onChange={(_event, data) => setCommentBody(data.value)} /><Button appearance="primary" onClick={() => void addComment()} disabled={!commentBody.trim()}>Отправить</Button></div></div>
         <TaskHistory key={selectedTask.id} token={props.token} taskId={selectedTask.id} revision={selectedTask} />
         <div className="task-secondary-settings">
           <Button appearance="subtle" aria-expanded={settingsTaskId === selectedTask.id} aria-controls={settingsId}
@@ -961,7 +1074,7 @@ export function TasksView(props: TasksViewProps) {
             <div className="task-section-heading"><h3>Повторение</h3><TaskHelp title="Повторение">Правило автоматически создаёт следующую задачу по расписанию. Готовность и комментарии текущей задачи в новую не копируются.</TaskHelp></div>
             {canEdit ? <span className="cycle-actions"><Button appearance="subtle" onClick={startCycleEditing}>{selectedTask.cycle ? "Настроить" : "Добавить цикл"}</Button>{selectedTask.cycle ? <Button appearance="subtle" onClick={() => void toggleCycle()}>{selectedTask.cycle.isEnabled ? "Отключить" : "Включить"}</Button> : null}</span> : null}
           </div>
-          {selectedTask.cycle ? <div className={`cycle-summary ${selectedTask.cycle.isEnabled ? "" : "disabled"}`}><span><strong>{selectedTask.cycle.isEnabled ? "" : "Отключено · "}{cycleLabel(selectedTask.cycle)}</strong><small>Следующая задача: {selectedTask.cycle.nextRunAt ? new Date(selectedTask.cycle.nextRunAt).toLocaleString("ru-RU") : "не запланирована"}</small></span></div> : <p>Задача не повторяется.</p>}
+          {selectedTask.cycle ? <div className={`cycle-summary ${selectedTask.cycle.isEnabled ? "" : "disabled"}`}><span><strong>{selectedTask.cycle.isEnabled ? "" : "Отключено · "}{cycleLabel(selectedTask.cycle)}</strong><small>Следующая задача: {selectedTask.cycle.nextRunAt ? formatRussianDateTime(new Date(selectedTask.cycle.nextRunAt)) : "не запланирована"}</small></span></div> : <p>Задача не повторяется.</p>}
           {cycleEditing ? <div className="cycle-form">
             <div className="cycle-form-main">
               <label><span>Правило</span><WorkspaceSelect aria-label="Период повторения" value={cycleKind} onChange={(event) => setCycleKind(event.target.value as typeof cycleKind)}><option value="daily">Каждые несколько дней</option><option value="weekly">Каждые несколько недель</option><option value="monthly">Каждые несколько месяцев</option><option value="calendar">Выбранные дни календаря</option></WorkspaceSelect></label>
@@ -994,6 +1107,41 @@ export function TasksView(props: TasksViewProps) {
           reopen={canReopenTask}
           taskTitle={selectedTask.title} onClose={() => setReturnDialogOpen(false)}
           onSubmit={returnForRevision} />
+        <Dialog open={detailOpen && canRequestDeadline && extendingDeadline}
+          onOpenChange={(_event, data) => { if (!data.open && !deadlineBusy) setExtendingDeadline(false); }}>
+          <DialogSurface className="task-deadline-request-dialog" aria-busy={deadlineBusy}>
+            <DialogBody>
+              <DialogTitle action={{ className: "task-deadline-request-close", children:
+                <Button appearance="subtle" shape="circular" icon={<Dismiss24Regular />}
+                  aria-label="Закрыть запрос продления" disabled={deadlineBusy}
+                  onClick={() => setExtendingDeadline(false)} /> }}>
+                Запросить продление срока
+              </DialogTitle>
+              <DialogContent>
+                <section className="task-deadline-request-fields" role="region" aria-label="Запрос продления срока">
+                  <strong>{selectedTask.title}</strong>
+                  <p>Срок изменится после одобрения постановщика.</p>
+                  <Field label="Новый срок" required>
+                    <WorkspaceDateTimePicker ariaLabel="Новый срок задачи" value={extendedDueAt}
+                      min={localDateTime(selectedTask.dueAt)} onChange={setExtendedDueAt} disabled={deadlineBusy} />
+                  </Field>
+                  <Field label="Причина переноса" required>
+                    <Textarea textarea={{ ref: deadlineReasonInput }} aria-label="Причина переноса срока" value={deadlineReason} rows={4}
+                      maxLength={2000} disabled={deadlineBusy}
+                      onChange={(_event, data) => setDeadlineReason(data.value)} />
+                  </Field>
+                  {dateError ? <WorkspaceNotice tone="error" role="alert">{dateError}</WorkspaceNotice> : null}
+                </section>
+              </DialogContent>
+              <DialogActions>
+                <Button appearance="subtle" disabled={deadlineBusy} onClick={() => setExtendingDeadline(false)}>Отмена</Button>
+                <Button appearance="primary" disabled={deadlineBusy} onClick={() => void extendDeadline()}>
+                  {deadlineBusy ? "Сохраняем…" : "Отправить постановщику"}
+                </Button>
+              </DialogActions>
+            </DialogBody>
+          </DialogSurface>
+        </Dialog>
       </DialogSurface>
       </Dialog> : null}
       {pendingTaskDelete ? <ConfirmActionDialog

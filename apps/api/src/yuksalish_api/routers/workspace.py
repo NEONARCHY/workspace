@@ -80,6 +80,7 @@ from yuksalish_api.repository import (
     dismiss_notification,
     extend_task_deadline,
     get_attachment,
+    get_trip_request,
     list_task_project_options,
     load_feed_post,
     load_task_history,
@@ -116,9 +117,11 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
-from yuksalish_api.tables import ai_referent_letters, trip_requests, users
+from yuksalish_api.tables import ai_referent_letters, attachments, trip_requests, users
 from yuksalish_api.trip_document_service import issue_order, prepare_signed_brief
 from yuksalish_api.trip_hr_service import apply_resolution, complete_order
+from yuksalish_api.trip_order_revision_permissions import REVISION_ACTIONS
+from yuksalish_api.trip_order_revision_service import act_on_order_revision
 from yuksalish_api.web_security import is_allowed_web_origin
 from yuksalish_api.workspace_schemas import (
     AbsenceActionRequest,
@@ -1325,41 +1328,52 @@ async def post_trip_action(
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> TripRequestResponse:
     permission_action: ModuleAction = (
-        "edit" if payload.action in {"submit", "resubmit", "withdraw", "annul"} else "approve"
+        "edit" if payload.action in {
+            "submit", "resubmit", "withdraw", "annul", "revise_order", "cancel_revision",
+            "update_order_details",
+        } else "approve"
     )
     await ensure_module_action(connection, current_user, "trip_approvals", permission_action)
     try:
-        if payload.action in {"submit", "resubmit", "approve", "complete"}:
-            route = (await connection.execute(select(
-                trip_requests.c.workflow_version, trip_requests.c.hr_processing_required,
-                trip_requests.c.stage,
-            ).where(trip_requests.c.id == request_id))).mappings().first()
-            if route and route["hr_processing_required"] and payload.action == "complete":
-                await complete_order(
-                    connection, current_user, _object_storage(request), request_id, payload,
-                )
-            elif route and route["hr_processing_required"] and payload.action == "approve" \
-                    and route["stage"] in {"manager_approval", "hr"}:
-                await apply_resolution(
-                    connection, current_user, _object_storage(request), request_id,
-                )
-            elif route and route["workflow_version"] >= 2 and payload.action != "complete":
-                if payload.action in {"submit", "resubmit"}:
-                    await prepare_signed_brief(
+        if payload.action in REVISION_ACTIONS:
+            await act_on_order_revision(
+                connection, current_user, _object_storage(request), request_id, payload,
+            )
+            result = await get_trip_request(connection, current_user, request_id)
+        else:
+            if payload.action in {"submit", "resubmit", "approve", "complete"}:
+                route = (await connection.execute(select(
+                    trip_requests.c.workflow_version, trip_requests.c.hr_processing_required,
+                    trip_requests.c.stage,
+                ).where(trip_requests.c.id == request_id))).mappings().first()
+                if route and route["hr_processing_required"] and payload.action == "complete":
+                    await complete_order(
+                        connection, current_user, _object_storage(request), request_id, payload,
+                    )
+                elif route and route["hr_processing_required"] and payload.action == "approve" \
+                        and route["stage"] in {"manager_approval", "hr"}:
+                    await apply_resolution(
                         connection, current_user, _object_storage(request), request_id,
                     )
-                else:
-                    if route["stage"] == "manager_approval":
-                        await issue_order(
+                elif route and route["workflow_version"] >= 2 and payload.action != "complete":
+                    if payload.action in {"submit", "resubmit"}:
+                        await prepare_signed_brief(
                             connection, current_user, _object_storage(request), request_id,
                         )
-        result = await act_on_trip_request(connection, current_user, request_id, payload)
+                    else:
+                        if route["stage"] == "manager_approval":
+                            await issue_order(
+                                connection, current_user, _object_storage(request), request_id,
+                            )
+            result = await act_on_trip_request(connection, current_user, request_id, payload)
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     except ObjectStorageError as error:
         raise HTTPException(503, "Хранилище приказов недоступно") from error
     except IntegrityError as error:
-        if "uq_trip_hr_order_number" not in str(error.orig):
+        if not any(name in str(error.orig) for name in (
+            "uq_trip_hr_order_number", "uq_trip_order_registration",
+        )):
             raise
         raise HTTPException(
             409, "Номер и серия приказа уже зарегистрированы в этом году",
@@ -1647,9 +1661,21 @@ async def put_attachment(
     image_width, image_height = await asyncio.to_thread(
         image_dimensions, bytes(content), content_type,
     )
+    digest = hashlib.sha256(content).hexdigest()
     storage_key = f"{owner_type}/{owner_id}/{uuid4()}"
     if owner_type == "ai_referent_letter":
-        storage_key = f"{owner_type}/{owner_id}/{hashlib.sha256(content).hexdigest()}"
+        # The letter row is locked. Reuse exact retries, including legacy keys,
+        # but give renamed files and different document roles their own object.
+        existing_key = await connection.scalar(
+            select(attachments.c.storage_key).where(
+                attachments.c.owner_type == owner_type,
+                attachments.c.owner_id == owner_id,
+                attachments.c.sha256 == digest,
+                attachments.c.file_name == safe_name,
+                attachments.c.document_role == document_role,
+            ).limit(1)
+        )
+        storage_key = existing_key or f"{owner_type}/{owner_id}/{digest}/{uuid4()}"
     storage = _object_storage(request)
     try:
         await storage.put(storage_key, bytes(content), content_type)
@@ -1661,7 +1687,7 @@ async def put_attachment(
             file_name=safe_name,
             content_type=content_type,
             byte_size=len(content),
-            sha256=hashlib.sha256(content).hexdigest(),
+            sha256=digest,
             storage_key=storage_key,
             document_role=document_role,
             media_kind=media_kind,

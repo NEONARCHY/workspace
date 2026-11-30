@@ -100,6 +100,7 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
             call("POST", "/letters", author, expected=201, json=create) for _ in range(2)
         ))
         letter = drafts[0]
+        letter_ids = [UUID(letter["id"])]
         assert drafts[1]["id"] == letter["id"]
         assert [item["route"] for item in letter["mailingRecipients"]] == [
             "exat", "webmail", "webmail",
@@ -139,6 +140,17 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         assert await claim(version=0) is None
         prep = await claim()
         assert prep["kind"] == "prepare" and prep["mailing"]
+        if reconcile:
+            await complete(prep, "unknown")
+            failed_prep = await call("GET", path, reviewer)
+            assert failed_prep["status"] == "failed"
+            assert "retry_delivery" in failed_prep["availableActions"]
+            failed_prep_states = {item["status"] for item in failed_prep["mailingRecipients"]}
+            assert failed_prep_states == {"draft"}
+            await action("retry_delivery", reviewer)
+            retry_prep = await claim()
+            assert retry_prep["kind"] == "prepare" and retry_prep["id"] != prep["id"]
+            prep = retry_prep
         await call("PUT", f"/agent/files/outgoing/{letter['id']}", params={
             "agentId": "mailing-test", "leaseToken": prep["leaseToken"], "jobId": prep["id"],
             "name": f"signed/{prep['id']}.pdf",
@@ -147,6 +159,32 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         assert await claim() is None
         await action("send", operator, expected=409)
         await action("release_delivery", author)
+        if not reconcile:
+            single = await call("POST", "/letters", author, expected=201, json={
+                "subject": "Synthetic single letter", "route": "exat",
+                "recipientOrganization": entries[0]["organization"],
+                "recipientAddress": entries[0]["address"],
+                "reviewerUserId": create["reviewerUserId"],
+            })
+            letter_ids.append(UUID(single["id"]))
+            single_path = f"/letters/{single['id']}"
+            upload = await client.put(
+                f"/api/v1/attachments/ai_referent_letter/{single['id']}", headers=author,
+                params={"fileName": "single.docx", "documentRole": "primary"}, content=b"PK single",
+            )
+            assert upload.status_code == 201, upload.text
+            await pass_preflight(client, retry_engine, single["id"], author, "mailing-test-agent")
+            single = await call("GET", single_path, author)
+            submitted = await call("POST", single_path + "/actions", author, json={
+                "action": "submit", "expectedRevision": single["revision"],
+            })
+            await call("POST", single_path + "/actions", reviewer, json={
+                "action": "approve", "expectedRevision": submitted["revision"],
+            })
+            single_prep = await claim(version=0)
+            assert single_prep["letterId"] == single["id"]
+            assert single_prep["kind"] == "prepare" and "mailing" not in single_prep
+            await complete(single_prep, "failed")
         await action("send", author, expected=403)
         before = await call("GET", path, operator)
         request = {"action": "send", "mailing": True,
@@ -219,5 +257,5 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
                 )
             )).all()) == 3
             await connection.execute(delete(ai_referent_letters).where(
-                ai_referent_letters.c.id == UUID(letter["id"]),
+                ai_referent_letters.c.id.in_(letter_ids),
             ))

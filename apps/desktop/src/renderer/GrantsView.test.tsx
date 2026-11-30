@@ -1,8 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import type { GrantDetail, WorkspacePerson } from "@yuksalish/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GrantsView } from "./GrantsView";
+import { disposeTabster, getTabster } from "tabster";
+import { mockVisibleWindowLayout } from "./test-fixtures/visible-window";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), detail: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(),
@@ -40,11 +42,33 @@ async function open() {
   return await screen.findByRole("dialog", { name: request.title });
 }
 beforeEach(() => {
+  mockVisibleWindowLayout();
   vi.clearAllMocks();
   api.list.mockResolvedValue([request]); api.detail.mockResolvedValue(request);
   api.settings.mockResolvedValue({ leaderUserId: people[3].id, chairUserId: people[4].id, revision: 2 });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); const tabster = getTabster(window); if (tabster) disposeTabster(tabster, true); vi.restoreAllMocks(); });
+
+it("coalesces focus reads and never lets an older list undo a saved decision", async () => {
+  show(); const dialog = await open();
+  let complete!: (rows: readonly GrantDetail[]) => void;
+  api.list.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+  fireEvent(window, new Event("focus")); fireEvent(window, new Event("focus"));
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2));
+  const saved = { ...request, status: "leader_review", revision: 5, allowedActions: ["comment"] };
+  api.act.mockResolvedValue(saved); api.detail.mockResolvedValue(saved); api.list.mockResolvedValue([saved]);
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Результат работы для постановщика" }), { target: { value: "Заявка и бюджет готовы" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Отправить на проверку" }));
+  await waitFor(() => expect(api.act).toHaveBeenCalledOnce());
+  await within(dialog).findByText("Изменения сохранены");
+  await act(async () => complete([request]));
+  await waitFor(() => expect(api.list).toHaveBeenCalledTimes(3));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: request.title })).not.toBeInTheDocument());
+  const table = await screen.findByRole("table", { name: "Заявки на гранты" });
+  expect(table).toHaveTextContent("Проверка руководителя");
+  expect(table).not.toHaveTextContent("В работе");
+});
 
 it("opens the complete card and its managed chat without offering executor approval", async () => {
   show(); const dialog = await open();
@@ -228,4 +252,23 @@ it("shows the new deputy-first result route without an extra author-review step"
   expect(within(route).queryByText("Постановщик")).not.toBeInTheDocument();
   expect(within(route).getByText("Заместитель")).toBeInTheDocument();
   expect(within(dialog).getByRole("textbox", { name: "Результат работы для заместителя" })).toBeInTheDocument();
+});
+
+it("saves a deadline extension inside the card while preserving its review stage and result", async () => {
+  const reviewing: GrantDetail = { ...request, status: "chair_review", resultText: "Бюджет подготовлен",
+    allowedActions: ["extend_deadline"] };
+  const saved: GrantDetail = { ...reviewing, dueAt: "2099-11-05T09:00:00Z", revision: 5 };
+  api.list.mockResolvedValue([reviewing]); api.detail.mockResolvedValue(reviewing);
+  api.act.mockImplementation(async () => { api.detail.mockResolvedValue(saved); return saved; });
+  show(0); const dialog = await open();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Продлить срок" }));
+  fireEvent.change(within(dialog).getByLabelText("Новый срок гранта"), { target: { value: "2099-11-05T14:00" } });
+  fireEvent.change(within(dialog).getByLabelText("Причина продления *"), { target: { value: "Ожидаем документы партнёра" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Подтвердить продление" }));
+  expect(await within(dialog).findByRole("status")).toHaveTextContent("Изменения срока сохранены");
+  expect(api.act).toHaveBeenCalledWith("grant-token", request.id, expect.objectContaining({
+    action: "extend_deadline", expectedRevision: 4, text: "Ожидаем документы партнёра",
+  }));
+  expect(within(dialog).getByText("Бюджет подготовлен")).toBeVisible();
+  expect(within(dialog).getAllByText("Проверка председателя").length).toBeGreaterThan(0);
 });

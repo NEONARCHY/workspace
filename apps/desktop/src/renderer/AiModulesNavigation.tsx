@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight20Regular, Sparkle24Regular } from "@fluentui/react-icons";
+import { Apps24Regular, ChevronRight20Regular } from "@fluentui/react-icons";
 import type { NavigationKey } from "@yuksalish/contracts";
 import { moveBefore } from "./personal-organization";
 import { defaultSidebarTheme, type SidebarTheme } from "./sidebar-theme";
@@ -72,6 +72,13 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      // A foreground menu/dialog owns Escape, even when this sidebar group is open.
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .fui-PopoverSurface')
+        && !panelRef.current?.contains(target)) return;
+      if (!triggerRef.current?.contains(target) && !panelRef.current?.contains(target)
+        && [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .fui-PopoverSurface')]
+          .some(surface => !surface.contains(panelRef.current) && !panelRef.current?.contains(surface) && surface.getClientRects().length > 0)) return;
       event.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
@@ -112,7 +119,7 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
     <button ref={triggerRef} className={`rail-action rail-ai-trigger${active ? " has-active-module" : ""}`} type="button"
       aria-label="ИИ-модули" title="ИИ-модули" aria-expanded={open} aria-haspopup={inlinePanel ? undefined : "dialog"}
       aria-controls={inlinePanel || open ? "rail-ai-modules" : undefined} onClick={toggle}>
-      <span className="rail-icon"><Sparkle24Regular /></span>
+      <span className="rail-icon"><Apps24Regular /></span>
       <span className="rail-label">ИИ-модули</span>
       <ChevronRight20Regular className="rail-ai-chevron" aria-hidden="true" />
     </button>

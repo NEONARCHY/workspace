@@ -5,7 +5,7 @@ from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import and_, delete, func, insert, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -25,6 +25,15 @@ from .calendar_audience import calendar_audience_ids, can_invite_calendar_audien
 from .efficiency_service import METHODOLOGY_VERSION, record_task_event
 from .employee_availability import ensure_trip_available
 from .errors import WorkspaceRepositoryError as WorkspaceRepositoryError
+from .incoming_document_tables import incoming_document_executions
+from .payment_routes import (
+    ROUTE_ACTORS,
+    ROUTE_STEP,
+    is_payment_deputy,
+    payment_route_actor,
+    payment_route_actors,
+    payment_route_step,
+)
 from .personal_preferences import get_preferences as get_personal_preferences
 from .position_policy import is_executive_leader
 from .tables import (
@@ -75,6 +84,7 @@ from .tables import (
     workspace_notifications,
     workspace_projects,
 )
+from .task_visibility import task_visibility_condition
 from .trip_brief_generator import generate_trip_brief, validate_edited_trip_brief
 from .workday_service import working_user_ids
 from .workspace_schemas import (
@@ -113,6 +123,7 @@ from .workspace_schemas import (
     NotificationPreferencesUpdate,
     NotificationResponse,
     PaymentRequestDetails,
+    PaymentRouteApprover,
     PersonResponse,
     PinFeedPostRequest,
     ProjectResponse,
@@ -142,6 +153,7 @@ from .workspace_schemas import (
     TripAction,
     TripActionHistoryResponse,
     TripActionRequest,
+    TripDocumentVersionResponse,
     TripRequestResponse,
     TripStatus,
     TripWriteRequest,
@@ -163,6 +175,7 @@ PERSON_COLORS = ("#0f6cbd", "#6b5b95", "#0e7a0d", "#9b3a4d", "#8a4f12")
 SUBSIDY_ROUTE_VARIANT: Literal["subsidy"] = "subsidy"
 PAYMENT_DEPUTY_APPROVAL_NODE = "deputy_chair"
 PAYMENT_DEPUTY_USERNAME = "umid_rajabov"
+PAYMENT_QUEUE_VIEWER_USERNAMES = frozenset({"davronbek_lyutfiddinov"})
 SUBSIDY_APPROVAL_LABEL = "Утверждение первым заместителем председателя"
 STATUS_LABELS = {
     "draft": "Черновик",
@@ -213,12 +226,14 @@ def _initials(full_name: str) -> str:
 
 
 def person_from_record(row: Record, color_index: int = 0) -> PersonResponse:
+    mode = row.get("admin_mode_enabled") if row["role"] in {"admin", "superadmin"} else None
     return PersonResponse(
         id=str(row["id"]),
         username=row["username"],
         name=row["full_name"],
         initials=_initials(row["full_name"]),
-        role=row["role"],
+        role="employee" if mode is False else row["role"],
+        admin_mode_enabled=mode,
         department_id=(str(row["department_id"]) if row.get("department_id") else None),
         position_id=(str(row["position_id"]) if row.get("position_id") else None),
         job_title=row["job_title"],
@@ -341,9 +356,15 @@ def _task(
         checklist_done=checklist_done,
         checklist_total=len(checklist),
         source_message_id=(str(row["source_message_id"]) if row["source_message_id"] else None),
+        incoming_document_id=(
+            str(row["incoming_document_id"]) if row.get("incoming_document_id") else None
+        ),
         calendar_event_id=(str(row["calendar_event_id"]) if row.get("calendar_event_id") else None),
         result_text=row["result_text"],
-        parent_task_id=(str(row["parent_task_id"]) if row.get("parent_task_id") else None),
+        parent_task_id=(
+            str(row["parent_task_id"])
+            if row.get("parent_task_id") and parent_task_title is not None else None
+        ),
         parent_task_title=parent_task_title,
         chat_id=str(chat_id) if chat_id else None,
         latest_return=latest_return,
@@ -462,6 +483,11 @@ def _approval_request(
             SUBSIDY_ROUTE_VARIANT
             if payload.get("payment_route_variant") == SUBSIDY_ROUTE_VARIANT else None
         ),
+        payment_approval_route=(
+            [PaymentRouteApprover(**actor) for actor in payment_route_actors(payload) or []]
+            if payment_route_actors(payload) is not None else None
+        ),
+        payment_approval_step=payment_route_step(payload),
         active_node_keys=list(row["active_node_keys"] or []),
         active_stages=list(active_stages),
         stage_label=(
@@ -608,7 +634,7 @@ def _approval_deadline_control(
 def _is_ordinary_payment_deputy_stage(request_row: Record, node_key: str) -> bool:
     return node_key == PAYMENT_DEPUTY_APPROVAL_NODE and (
         (request_row.get("payload") or {}).get("payment_route_variant") != SUBSIDY_ROUTE_VARIANT
-    )
+    ) and payment_route_actors(request_row.get("payload") or {}) is None
 
 
 def _can_act_from_config(
@@ -617,6 +643,11 @@ def _can_act_from_config(
     node_key: str,
     config: Mapping[str, Any],
 ) -> bool:
+    request_payload = request_row.get("payload") or {}
+    if (node_key == PAYMENT_DEPUTY_APPROVAL_NODE
+            and payment_route_actors(request_payload) is not None):
+        actor = payment_route_actor(request_payload)
+        return actor is not None and str(current_user.id) == actor["user_id"]
     if _is_ordinary_payment_deputy_stage(request_row, node_key):
         return current_user.username.casefold() == PAYMENT_DEPUTY_USERNAME
     if current_user.role in {"admin", "superadmin"}:
@@ -790,13 +821,19 @@ def _can_delete_trip(row: Record, current_user: AuthenticatedUser) -> bool:
 def _trip_allowed_actions(
     row: Record, current_user: AuthenticatedUser, chair_user_id: UUID | None = None,
     deputy_user_id: UUID | None = None,
+    hr_user_id: UUID | None = None,
 ) -> list[TripAction]:
     stage = row["stage"]
     status = row["status"]
     if status == "annulled":
         return []
     if status == "approved":
-        return ["annul"] if _can_manage_trip(row, current_user) else []
+        from .trip_order_revision_permissions import order_revision_actions
+
+        actions = order_revision_actions(row, current_user, chair_user_id, hr_user_id)
+        if not row.get("order_revision_stage") and _can_manage_trip(row, current_user):
+            return ["annul", *actions]
+        return actions
     management_actions: list[TripAction] = (
         ["withdraw"] if status == "running" and not row.get("order_pdf_key")
         and (row["workflow_version"] >= 2 or row.get("hr_processing_required")
@@ -831,6 +868,28 @@ def _trip_allowed_actions(
     return management_actions
 
 
+async def _trip_document_versions(
+    connection: AsyncConnection, request_ids: Sequence[UUID],
+) -> dict[UUID, list[TripDocumentVersionResponse]]:
+    from .tables import trip_document_revisions
+
+    versions: dict[UUID, list[TripDocumentVersionResponse]] = {}
+    if not request_ids:
+        return versions
+    rows = (await connection.execute(select(trip_document_revisions).where(
+        trip_document_revisions.c.request_id.in_(request_ids),
+        trip_document_revisions.c.kind.in_(["order", "resolution", "brief"]),
+    ).order_by(trip_document_revisions.c.created_at.desc()))).mappings().all()
+    for row in rows:
+        facts = row["facts"] or {}
+        versions.setdefault(row["request_id"], []).append(TripDocumentVersionResponse(
+            id=str(row["id"]), kind=row["kind"], number=str(facts.get("number") or ""),
+            series=str(facts.get("series") or ""), issued=str(facts.get("issued") or ""),
+            created_at=row["created_at"],
+        ))
+    return versions
+
+
 def _trip_request(
     row: Record,
     current_user: AuthenticatedUser,
@@ -839,6 +898,8 @@ def _trip_request(
     chat_id: UUID | None = None,
     chair_user_id: UUID | None = None,
     deputy_user_id: UUID | None = None,
+    hr_user_id: UUID | None = None,
+    document_versions: Sequence[TripDocumentVersionResponse] = (),
 ) -> TripRequestResponse:
     return TripRequestResponse(
         id=str(row["id"]),
@@ -852,6 +913,10 @@ def _trip_request(
         resolution_at=row.get("resolution_at"),
         order_series=row.get("order_series") or "",
         order_purpose=row.get("order_purpose") or "",
+        order_manually_registered=bool(row.get("order_manually_registered")),
+        order_revision_stage=row.get("order_revision_stage"),
+        order_revision_hr_user_id=(row.get("order_revision_snapshot") or {}).get("hrUserId"),
+        document_versions=list(document_versions),
         purpose=row["purpose"],
         destination=row["destination"],
         start_date=row["start_date"],
@@ -884,7 +949,9 @@ def _trip_request(
         can_edit=_can_manage_trip(row, current_user) and row["stage"] == "launch"
         and row["status"] in {"draft", "needs_revision"},
         can_delete=_can_delete_trip(row, current_user),
-        allowed_actions=_trip_allowed_actions(row, current_user, chair_user_id, deputy_user_id),
+        allowed_actions=_trip_allowed_actions(
+            row, current_user, chair_user_id, deputy_user_id, hr_user_id,
+        ),
         chat_id=str(chat_id) if chat_id else None,
         actions=list(actions),
         created_at=row["created_at"],
@@ -1182,6 +1249,10 @@ async def _active_stages_for_requests(
                 ApprovalStageResponse(
                     key=node["node_key"],
                     label=(
+                        f"Согласование: {actor['name']}"
+                        if key == PAYMENT_DEPUTY_APPROVAL_NODE
+                        and (actor := payment_route_actor(request_row.get("payload") or {}))
+                        else
                         SUBSIDY_APPROVAL_LABEL
                         if key == PAYMENT_DEPUTY_APPROVAL_NODE
                         and (request_row.get("payload") or {}).get("payment_route_variant")
@@ -1210,7 +1281,12 @@ async def _visible_approval_requests(
         request_rows = (await connection.execute(
             select(approval_requests).order_by(approval_requests.c.updated_at.desc()),
         )).mappings().all()
-    if not request_rows or current_user.role in {"admin", "superadmin"}:
+    # Named read access is independent of workflow decision assignments.
+    if (
+        not request_rows
+        or current_user.role in {"admin", "superadmin"}
+        or current_user.username.casefold() in PAYMENT_QUEUE_VIEWER_USERNAMES
+    ):
         return list(request_rows)
     template_ids = {row["template_id"] for row in request_rows}
     nodes = (
@@ -1240,6 +1316,10 @@ async def _visible_approval_requests(
     return [
         row for row in request_rows
         if row["requester_user_id"] == current_user.id
+        or any(
+            actor["user_id"] == str(current_user.id)
+            for actor in payment_route_actors(row.get("payload") or {}) or []
+        )
         or any(
             _can_act_from_config(current_user, row, node["node_key"], node["config"] or {})
             for node in nodes_by_template.get(row["template_id"], [])
@@ -1555,7 +1635,7 @@ async def _published_payment_template(connection: AsyncConnection) -> RowMapping
 async def _task_detail_maps(
     connection: AsyncConnection,
     task_rows: Sequence[Record],
-    current_user: AuthenticatedUser | None = None,
+    current_user: AuthenticatedUser,
 ) -> tuple[
     dict[UUID, list[TaskParticipantResponse]],
     dict[UUID, list[TaskChecklistItemResponse]],
@@ -1658,7 +1738,10 @@ async def _task_detail_maps(
     )
     dependency_ids = list({row["depends_on_task_id"] for row in dependency_rows})
     dependency_task_rows = (
-        (await connection.execute(select(tasks).where(tasks.c.id.in_(dependency_ids))))
+        (await connection.execute(select(tasks).where(
+            tasks.c.id.in_(dependency_ids),
+            task_visibility_condition(current_user),
+        )))
         .mappings()
         .all()
         if dependency_ids
@@ -1684,7 +1767,10 @@ async def _task_detail_maps(
     parent_rows = (
         (
             await connection.execute(
-                select(tasks.c.id, tasks.c.title).where(tasks.c.id.in_(parent_ids))
+                select(tasks.c.id, tasks.c.title).where(
+                    tasks.c.id.in_(parent_ids),
+                    task_visibility_condition(current_user),
+                )
             )
         )
         .mappings()
@@ -1790,9 +1876,16 @@ async def _task_detail_maps(
 async def _task_response(
     connection: AsyncConnection,
     task_id: UUID,
-    current_user: AuthenticatedUser | None = None,
+    current_user: AuthenticatedUser,
 ) -> TaskResponse:
-    row = (await connection.execute(select(tasks).where(tasks.c.id == task_id))).mappings().first()
+    # Callers authorize the action before building its response. A permitted
+    # reassignment can remove the actor's future access; related titles must
+    # still use the actor's current scope in that final response.
+    row = (await connection.execute(select(
+        tasks, incoming_document_executions.c.source_id.label("incoming_document_id"),
+    ).outerjoin(
+        incoming_document_executions, incoming_document_executions.c.task_id == tasks.c.id,
+    ).where(tasks.c.id == task_id))).mappings().first()
     if row is None:
         raise WorkspaceRepositoryError(404, "Task was not found")
     (
@@ -2128,7 +2221,10 @@ async def _sync_notifications_for_user(
             trip_row, current_user, trip_chair_user_id,
             _trip_row_deputy_id(trip_row, trip_deputy_user_id, legacy_trip_deputy_id),
         )
-        if not any(action not in {"withdraw", "annul"} for action in allowed_actions):
+        if not any(action not in {
+            "withdraw", "annul", "revise_order", "cancel_revision", "update_order_details",
+        }
+                   for action in allowed_actions):
             continue
         event_key = (
             f"trip:{trip_row['id']}:{trip_row['stage']}:{trip_row['updated_at'].isoformat()}"
@@ -2140,7 +2236,8 @@ async def _sync_notifications_for_user(
             event_key=event_key,
             kind="trip",
             priority="attention",
-            title="Командировка требует действия",
+            title="Приказ требует переоформления" if trip_row.get("order_revision_stage")
+            else "Командировка требует действия",
             body=f"{trip_row['destination']} · {TRIP_STAGE_LABELS[trip_row['stage']]}",
             section="trip_approvals",
             entity_id=trip_row["id"],
@@ -2151,7 +2248,10 @@ async def _sync_notifications_for_user(
     unresolved_rows = (
         (
             await connection.execute(
-                select(workspace_notifications.c.id, workspace_notifications.c.event_key).where(
+                select(
+                    workspace_notifications.c.id, workspace_notifications.c.event_key,
+                    workspace_notifications.c.section, workspace_notifications.c.entity_id,
+                ).where(
                     workspace_notifications.c.user_id == current_user.id,
                     workspace_notifications.c.requires_action.is_(True),
                     workspace_notifications.c.resolved_at.is_(None),
@@ -2161,10 +2261,20 @@ async def _sync_notifications_for_user(
         .mappings()
         .all()
     )
+    visible_process_ids = {
+        "tasks": {row["id"] for row in task_rows},
+        "payment_requests": {row["id"] for row in request_rows},
+        "trip_approvals": {row["id"] for row in trip_rows},
+    }
     stale_ids = [
         item["id"]
         for item in unresolved_rows
         if item["event_key"] not in active_attention_keys
+        # Suspending privileges hides administrative work; it does not resolve
+        # that work or change another device's administrator notification queue.
+        and (current_user.admin_mode_enabled is not False
+             or item["section"] not in visible_process_ids
+             or item["entity_id"] in visible_process_ids[item["section"]])
         and not item["event_key"].startswith("hr:")
         and not item["event_key"].startswith("ai-letter:")
         and not item["event_key"].startswith("hisobot:")
@@ -2208,6 +2318,14 @@ async def _sync_notifications_for_user(
     from .hisobot_service import collapse_hisobot_notification_backlog
 
     await collapse_hisobot_notification_backlog(connection, now, user_id=current_user.id)
+    from .support_service import _is_support_operator
+
+    visible_absence_ids = select(absence_requests.c.id)
+    if current_user.role not in {"admin", "superadmin"}:
+        visible_absence_ids = visible_absence_ids.where(or_(
+            absence_requests.c.requester_user_id == current_user.id,
+            absence_requests.c.direct_manager_user_id == current_user.id,
+        ))
     rows = (
         (
             await connection.execute(
@@ -2215,6 +2333,8 @@ async def _sync_notifications_for_user(
                 .where(
                     workspace_notifications.c.user_id == current_user.id,
                     workspace_notifications.c.dismissed_at.is_(None),
+                    true() if _is_support_operator(current_user)
+                    else ~workspace_notifications.c.event_key.like("support:created:%"),
                     or_(
                         and_(
                             workspace_notifications.c.section == "messenger",
@@ -2254,7 +2374,8 @@ async def _sync_notifications_for_user(
                             ),
                         ),
                         workspace_notifications.c.section == "calendar",
-                        workspace_notifications.c.section == "absences",
+                        and_(workspace_notifications.c.section == "absences",
+                             workspace_notifications.c.entity_id.in_(visible_absence_ids)),
                         workspace_notifications.c.section == "hr",
                         workspace_notifications.c.section == "project_hub",
                         workspace_notifications.c.section == "project_funding",
@@ -2339,6 +2460,12 @@ async def _load_visible_notification_row(
     )
     if row is None:
         raise WorkspaceRepositoryError(404, "Notification was not found")
+    if (
+        row["section"] == "tasks" and row["entity_id"] is not None
+        and not row["event_key"].startswith("task-proposal:")
+    ):
+        await ensure_module_action(connection, current_user, "tasks", "view")
+        await _task_access_row(connection, current_user, row["entity_id"])
     if row["section"] == "payment_requests":
         await ensure_module_action(connection, current_user, "payment_requests", "view")
         await validate_attachment_owner(
@@ -2819,6 +2946,10 @@ async def load_workspace(
     )
     people = [person_from_record(row, index) for index, row in enumerate(people_rows)]
     current = next(person for person in people if person.id == str(current_user.id))
+    current = current.model_copy(update={
+        "role": current_user.role, "admin_mode_enabled": current_user.admin_mode_enabled,
+    })
+    people = [current if person.id == current.id else person for person in people]
     position_rows = (
         (
             await connection.execute(
@@ -2832,16 +2963,13 @@ async def load_workspace(
     )
     published_payment_template = await _published_payment_template(connection)
 
-    task_statement = select(tasks).order_by(tasks.c.updated_at.desc())
-    if current_user.role == "employee":
-        participant_task_ids = select(task_participants.c.task_id).where(
-            task_participants.c.user_id == current_user.id
-        )
-        task_statement = task_statement.where(
-            (tasks.c.author_user_id == current_user.id)
-            | (tasks.c.primary_assignee_user_id == current_user.id)
-            | tasks.c.id.in_(participant_task_ids)
-        )
+    task_statement = select(
+        tasks, incoming_document_executions.c.source_id.label("incoming_document_id"),
+    ).outerjoin(
+        incoming_document_executions, incoming_document_executions.c.task_id == tasks.c.id,
+    ).where(
+        task_visibility_condition(current_user),
+    ).order_by(tasks.c.updated_at.desc())
     task_rows = (await connection.execute(task_statement)).mappings().all()
     (
         task_participants_by_task,
@@ -2897,6 +3025,9 @@ async def load_workspace(
     trip_chair_user_id = await connection.scalar(
         select(hr_settings.c.chair_user_id).where(hr_settings.c.id == 1)
     )
+    trip_hr_user_id = await connection.scalar(
+        select(hr_settings.c.hr_user_id).where(hr_settings.c.id == 1)
+    )
     trip_deputy_user_id = await _trip_deputy_user_id(connection)
     legacy_trip_deputy_id = await _trip_directory_deputy_id(connection)
     trip_statement = select(trip_requests).where(
@@ -2910,10 +3041,15 @@ async def load_workspace(
             (trip_requests.c.requester_user_id == current_user.id)
             | trip_requests.c.id.in_(participating_trip_ids)
             | (trip_requests.c.hr_processor_user_id == current_user.id)
+            | ((trip_requests.c.status == "approved") & (
+                (trip_requests.c.order_revision_snapshot["hrUserId"].astext == str(current_user.id))
+                | (trip_hr_user_id == current_user.id)
+            ))
         )
         if current_user.id == trip_chair_user_id:
             visible_trips = visible_trips | (
-                ((trip_requests.c.workflow_version >= 2) | trip_requests.c.hr_processing_required)
+                ((trip_requests.c.workflow_version >= 2) | trip_requests.c.hr_processing_required
+                 | trip_requests.c.order_revision_stage.is_not(None))
                 & (trip_requests.c.stage != "launch")
             )
         if current_user.id == legacy_trip_deputy_id:
@@ -2928,6 +3064,7 @@ async def load_workspace(
         )
         trip_statement = trip_statement.where(visible_trips)
     trip_rows = (await connection.execute(trip_statement)).mappings().all()
+    trip_versions = await _trip_document_versions(connection, [row["id"] for row in trip_rows])
     trip_employee_ids, trip_actions = await _trip_detail_maps(
         connection,
         [row["id"] for row in trip_rows],
@@ -3001,10 +3138,8 @@ async def load_workspace(
         chat_members.c.user_id == current_user.id
     )
     accessible_chat_ids = member_chat_ids
-    if current_user.role in {"admin", "superadmin"} or is_executive_leader(
-        current_user.job_title
-    ):
-        leadership_contexts = ["project", "project_hub", "trip", "task"]
+    leadership_contexts = messenger_service.leadership_chat_contexts(current_user)
+    if leadership_contexts:
         accessible_chat_ids = select(chats.c.id).where(
             chats.c.id.in_(member_chat_ids)
             | chats.c.context_type.in_(leadership_contexts)
@@ -3063,8 +3198,15 @@ async def load_workspace(
     ]
     send_permissions = {chat.id: chat.permissions.send_messages for chat in chat_responses}
     pin_permissions = {
-        chat.id: bool(chat.permissions.manage_messages)
-        or (chat.kind == "direct" and chat.permissions.send_messages)
+        chat.id: messenger_service.can_pin_messages(
+            chat.kind,
+            chat.permissions,
+            is_member=any(member.user_id == current.id for member in chat.members),
+        )
+        for chat in chat_responses
+    }
+    manage_message_permissions = {
+        chat.id: messenger_service.can_manage_messages(chat.kind, chat.permissions)
         for chat in chat_responses
     }
     reaction_map, pin_map = await messenger_service.message_detail_maps(
@@ -3088,6 +3230,7 @@ async def load_workspace(
             current_user,
             can_send=send_permissions.get(str(row["chat_id"]), False),
             can_pin=pin_permissions.get(str(row["chat_id"]), False),
+            can_delete_others=manage_message_permissions.get(str(row["chat_id"]), False),
             reactions=reaction_map.get(row["id"]),
             pin=pin_map.get(row["id"]),
             forwarded=forward_map.get(row["id"]),
@@ -3232,6 +3375,7 @@ async def load_workspace(
                 trip_chat_ids.get(row["id"]),
                 trip_chair_user_id,
                 _trip_row_deputy_id(row, trip_deputy_user_id, legacy_trip_deputy_id),
+                trip_hr_user_id, trip_versions.get(row["id"], []),
             )
             for row in trip_rows
         ]
@@ -3387,23 +3531,31 @@ async def search_messages(
     read_ids = await messenger_service.read_message_ids(
         connection, current_user, [row["id"] for row in rows]
     )
-    return [
-        messenger_service.message_response(
-            row,
-            current_user,
-            can_send=messenger_service.member_permissions(row).send_messages,
-            reply_quote=quote_map.get(row["id"]),
-            can_pin=messenger_service.can_manage_messages(row, row),
-            reactions=reaction_map.get(row["id"]),
-            pin=pin_map.get(row["id"]),
-            forwarded=forward_map.get(row["id"]),
-            zoom_invitation=invitations.get(row["id"]),
-            read_by_recipient=row["id"] in read_ids,
-        )
-        for row in rows
+    results = []
+    for row in rows:
         # Unavailable excerpts must not be discoverable by probing search keywords.
-        if (origin := forward_map.get(row["id"])) is None or origin.available
-    ]
+        origin = forward_map.get(row["id"])
+        if origin is not None and not origin.available:
+            continue
+        permissions = messenger_service.member_permissions(row)
+        results.append(
+            messenger_service.message_response(
+                row,
+                current_user,
+                can_send=permissions.send_messages,
+                reply_quote=quote_map.get(row["id"]),
+                can_pin=messenger_service.can_pin_messages(
+                    row["kind"], permissions, is_member=True
+                ),
+                can_delete_others=messenger_service.can_manage_messages(row["kind"], permissions),
+                reactions=reaction_map.get(row["id"]),
+                pin=pin_map.get(row["id"]),
+                forwarded=origin,
+                zoom_invitation=invitations.get(row["id"]),
+                read_by_recipient=row["id"] in read_ids,
+            )
+        )
+    return results
 
 
 async def _feed_post_response(
@@ -4221,7 +4373,9 @@ async def _task_access_row(
     edit: bool = False,
     manage: bool = False,
 ) -> Record:
-    row = (await connection.execute(select(tasks).where(tasks.c.id == task_id))).mappings().first()
+    row = (await connection.execute(select(tasks).where(
+        tasks.c.id == task_id, task_visibility_condition(current_user),
+    ))).mappings().first()
     if row is None:
         raise WorkspaceRepositoryError(404, "Task was not found")
     participant_roles = (
@@ -4240,14 +4394,10 @@ async def _task_access_row(
     privileged = current_user.role in {"admin", "superadmin"} or (
         current_user.role == "manager" and not is_executive
     )
-    privileged_reader = privileged or is_executive
     is_author = row["author_user_id"] == current_user.id
     is_assignee = row["primary_assignee_user_id"] == current_user.id
-    can_read = privileged_reader or is_author or is_assignee or bool(participant_roles)
     can_edit = privileged or is_author or is_assignee or "co_assignee" in participant_roles
     can_manage = privileged or is_author
-    if not can_read:
-        raise WorkspaceRepositoryError(404, "Task was not found")
     if manage and not can_manage:
         raise WorkspaceRepositoryError(403, "Task participants cannot be managed by this user")
     if edit and not can_edit:
@@ -4740,7 +4890,7 @@ async def create_task(
     await queue_task(connection, task_id)
     if selected_plans:
         await _replace_task_plan_links(connection, current_user, task_id, selected_plans)
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def _create_task_cycle(
@@ -4809,7 +4959,7 @@ async def update_task(
         await _task_access_row(connection, current_user, task_id, manage=True)
         selected_plans = await validate_task_plan_ids(connection, current_user, payload.plan_ids)
     if task_row["due_at"] != payload.due_at:
-        await _task_access_row(connection, current_user, task_id, manage=True)
+        _require_task_deadline_author(task_row, current_user)
     assignee_id = await _active_user_id(connection, payload.assignee_id)
     selected_project_id = task_row["project_hub_project_id"]
     project_label = payload.project.strip() or "Без проекта"
@@ -4895,7 +5045,14 @@ async def update_task(
     )
     if selected_plans is not None:
         await _replace_task_plan_links(connection, current_user, task_id, selected_plans)
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
+
+
+def _require_task_deadline_author(row: Record, user: AuthenticatedUser) -> None:
+    if row["author_user_id"] != user.id:
+        raise WorkspaceRepositoryError(
+            403, "Изменить срок или согласовать перенос может только постановщик задачи.",
+        )
 
 
 def _forward_deadline(current_due_at: datetime | None, proposed_due_at: datetime) -> None:
@@ -4964,11 +5121,12 @@ async def extend_task_deadline(
     task_id: UUID,
     payload: ExtendTaskDeadline,
 ) -> TaskResponse:
-    await _task_access_row(connection, current_user, task_id, manage=True)
+    await _task_access_row(connection, current_user, task_id)
     row = (
         (await connection.execute(select(tasks).where(tasks.c.id == task_id).with_for_update()))
         .mappings().one()
     )
+    _require_task_deadline_author(row, current_user)
     if row["status"] in {"completed", "cancelled"}:
         raise WorkspaceRepositoryError(409, "A closed task cannot be extended")
     _forward_deadline(row["due_at"], payload.proposed_due_at)
@@ -4990,7 +5148,7 @@ async def extend_task_deadline(
     await _resume_overdue_task_after_extension(
         connection, row, task_id, current_user, payload.proposed_due_at, now,
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def _notify_task_deadline_request(
@@ -5059,7 +5217,7 @@ async def request_task_deadline_extension(
         connection, row, request_id, current_user.full_name,
         payload.proposed_due_at, payload.reason, now,
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def decide_task_deadline_extension(
@@ -5069,11 +5227,12 @@ async def decide_task_deadline_extension(
     request_id: UUID,
     payload: DecideTaskDeadlineExtension,
 ) -> TaskResponse:
-    await _task_access_row(connection, current_user, task_id, manage=True)
+    await _task_access_row(connection, current_user, task_id)
     row = (
         (await connection.execute(select(tasks).where(tasks.c.id == task_id).with_for_update()))
         .mappings().one()
     )
+    _require_task_deadline_author(row, current_user)
     request_row = (await connection.execute(select(task_deadline_requests).where(
         task_deadline_requests.c.id == request_id,
         task_deadline_requests.c.task_id == task_id,
@@ -5082,7 +5241,7 @@ async def decide_task_deadline_extension(
         raise WorkspaceRepositoryError(404, "Extension request was not found")
     desired = "approved" if payload.approved else "rejected"
     if request_row["status"] == desired:
-        return await _task_response(connection, task_id)
+        return await _task_response(connection, task_id, current_user)
     if request_row["status"] != "pending":
         raise WorkspaceRepositoryError(409, "This request has already been resolved")
     if row["status"] in {"completed", "cancelled"} or row["due_at"] != request_row["old_due_at"]:
@@ -5122,7 +5281,7 @@ async def decide_task_deadline_extension(
             body=row["title"], section="tasks", entity_id=task_id,
             requires_action=False, occurred_at=now,
         )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def delete_task(
@@ -5164,6 +5323,13 @@ async def delete_task(
         )
         frontier = descendants - task_ids
         task_ids.update(frontier)
+
+    if await connection.scalar(select(incoming_document_executions.c.source_id).where(
+        incoming_document_executions.c.task_id.in_(task_ids),
+    ).limit(1)):
+        raise WorkspaceRepositoryError(
+            409, "Это поручение входящего письма. Вместо удаления отмените задачу."
+        )
 
     task_chat_ids = set(
         (
@@ -5244,7 +5410,7 @@ async def change_task_status(
             "Use result submission or result acceptance for this status",
         )
     if payload.status == task_row["status"]:
-        return await _task_response(connection, task_id)
+        return await _task_response(connection, task_id, current_user)
     allowed_transitions = {
         "new": {"in_progress", "cancelled"},
         "in_progress": {"new", "cancelled"},
@@ -5286,7 +5452,7 @@ async def change_task_status(
             )
         else:
             await record_task_event(event_type="task_status_changed", **base_event)
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def _ensure_task_can_be_submitted(
@@ -5432,7 +5598,7 @@ async def submit_task_result(
             requires_action=False,
             occurred_at=now,
         )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def accept_task_result(
@@ -5488,7 +5654,7 @@ async def accept_task_result(
             requires_action=False,
             occurred_at=now,
         )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def return_task_for_revision(
@@ -5540,7 +5706,7 @@ async def return_task_for_revision(
             requires_action=user_id in executor_ids,
             occurred_at=now,
         )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def reopen_completed_task(
@@ -5624,7 +5790,7 @@ async def set_task_efficiency_exclusion(
             and (latest["reason_text"] or "") == payload.reason_text.strip()
         )
     ):
-        return await _task_response(connection, task_id)
+        return await _task_response(connection, task_id, current_user)
     now = datetime.now(UTC)
     await record_task_event(
         connection,
@@ -5639,7 +5805,7 @@ async def set_task_efficiency_exclusion(
         reason_code=payload.reason_code if payload.excluded else None,
         reason_text=payload.reason_text.strip() or None,
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def set_task_participant(
@@ -5690,7 +5856,7 @@ async def set_task_participant(
         author_user_id=task_row["author_user_id"],
         assignee_user_id=task_row["primary_assignee_user_id"],
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def remove_task_participant(
@@ -5731,7 +5897,7 @@ async def remove_task_participant(
         author_user_id=task_row["author_user_id"],
         assignee_user_id=task_row["primary_assignee_user_id"],
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def add_task_checklist_item(
@@ -5761,7 +5927,7 @@ async def add_task_checklist_item(
             updated_at=now,
         )
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def update_task_checklist_item(
@@ -5783,7 +5949,7 @@ async def update_task_checklist_item(
         raise WorkspaceRepositoryError(404, "Checklist item was not found")
     if completed == payload.is_completed:
         # A retried check must not move yesterday's work into today's report.
-        return await _task_response(connection, task_id)
+        return await _task_response(connection, task_id, current_user)
     now = datetime.now(UTC)
     await connection.execute(
         update(task_checklist_items)
@@ -5795,7 +5961,7 @@ async def update_task_checklist_item(
             updated_at=now,
         )
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def delete_task_checklist_item(
@@ -5811,7 +5977,7 @@ async def delete_task_checklist_item(
             task_checklist_items.c.task_id == task_id,
         )
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def add_task_comment(
@@ -5929,7 +6095,7 @@ async def set_task_dependency(
             created_at=datetime.now(UTC),
         )
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def remove_task_dependency(
@@ -5945,7 +6111,7 @@ async def remove_task_dependency(
             task_dependencies.c.depends_on_task_id == depends_on_task_id,
         )
     )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 def _next_calendar_occurrence(
@@ -6049,7 +6215,7 @@ async def set_task_cycle(
         await connection.execute(
             update(task_cycles).where(task_cycles.c.id == cycle_id).values(**values)
         )
-    return await _task_response(connection, task_id)
+    return await _task_response(connection, task_id, current_user)
 
 
 async def materialize_due_task_cycles(
@@ -6577,7 +6743,35 @@ async def _payment_route_variant_payload(
     template_id: UUID,
     project_id: str | None,
     project_name: str,
-) -> dict[str, str]:
+) -> dict[str, Any]:
+    if project_id:
+        configured = await connection.scalar(
+            select(project_hub_projects.c.payment_approver_user_ids)
+            .where(project_hub_projects.c.id == UUID(project_id))
+            .with_for_update(read=True)
+        )
+        if configured is not None:
+            node = await connection.scalar(select(approval_nodes.c.node_key).where(
+                approval_nodes.c.template_id == template_id,
+                approval_nodes.c.node_key == PAYMENT_DEPUTY_APPROVAL_NODE,
+                approval_nodes.c.kind == "approval",
+            ))
+            if node is None:
+                raise WorkspaceRepositoryError(409, "Маршрут не содержит этап заместителей")
+            candidates = (await connection.execute(select(
+                users.c.id, users.c.full_name, users.c.job_title,
+            ).where(users.c.id.in_([UUID(value) for value in configured]),
+                    users.c.status == "active"))).mappings().all() if configured else []
+            by_id = {str(person["id"]): person for person in candidates}
+            if len(by_id) != len(configured) or not all(
+                is_payment_deputy(person["job_title"]) for person in candidates
+            ):
+                raise WorkspaceRepositoryError(
+                    409, "Проверьте активных заместителей в маршруте оплаты проекта",
+                )
+            return {ROUTE_ACTORS: [
+                {"user_id": value, "name": by_id[value]["full_name"]} for value in configured
+            ]}
     if not project_id or project_name.strip().casefold() != "субсидия":
         return {}
     subsidy_node = await connection.scalar(
@@ -6940,25 +7134,12 @@ async def update_approval_request(
         connection, submitted_details["budget_article_id"], project_id,
     )
     previous_route_payload = row["payload"] or {}
-    route_variant_payload = (
-        {
-            key: previous_route_payload[key]
-            for key in ("payment_route_variant", "subsidy_approver_user_id")
-            if key in previous_route_payload
-        }
-        if project_id and project_id == previous_route_payload.get("project_id")
-        else await _payment_route_variant_payload(
-            connection, row["template_id"], project_id, project_name,
-        )
-    )
-    if row["status"] == "running" and route_variant_payload != {
+    # Once submitted, route identity is immutable even after a project change or resubmission.
+    route_variant_payload = {
         key: previous_route_payload[key]
-        for key in ("payment_route_variant", "subsidy_approver_user_id")
+        for key in ("payment_route_variant", "subsidy_approver_user_id", ROUTE_ACTORS)
         if key in previous_route_payload
-    }:
-        raise WorkspaceRepositoryError(
-            409, "Return this request for revision before changing its approval route",
-        )
+    }
     calendar_event_id = await _validated_payment_event_id(
         connection, current_user, submitted_details["calendar_event_id"],
         submitted_details["payment_purpose"], project_id,
@@ -6979,7 +7160,7 @@ async def update_approval_request(
         "responsible_user_id": str(responsible_id),
         "employee_ids": employee_ids,
     }
-    for key in ("payment_route_variant", "subsidy_approver_user_id"):
+    for key in ("payment_route_variant", "subsidy_approver_user_id", ROUTE_ACTORS):
         updated_payload.pop(key, None)
     updated_payload.update(route_variant_payload)
     title = payload.title.strip()
@@ -7660,6 +7841,9 @@ async def _trip_response(
     chair_user_id = await connection.scalar(select(hr_settings.c.chair_user_id).where(
         hr_settings.c.id == 1,
     ))
+    hr_user_id = await connection.scalar(select(hr_settings.c.hr_user_id).where(
+        hr_settings.c.id == 1,
+    ))
     deputy_user_id = await _trip_deputy_user_id(connection)
     legacy_deputy_id = (
         await _trip_directory_deputy_id(connection)
@@ -7673,8 +7857,13 @@ async def _trip_response(
         and row["requester_user_id"] != current_user.id
         and current_user.id not in employees.get(request_id, [])
         and current_user.id != row.get("hr_processor_user_id")
+        and not (row["status"] == "approved" and (
+            current_user.id == hr_user_id or str(current_user.id)
+            == (row.get("order_revision_snapshot") or {}).get("hrUserId")
+        ))
         and not (
-            (row["workflow_version"] >= 2 or row.get("hr_processing_required"))
+            (row["workflow_version"] >= 2 or row.get("hr_processing_required")
+             or row.get("order_revision_stage"))
             and row["stage"] != "launch"
             and current_user.id == chair_user_id
         )
@@ -7696,7 +7885,8 @@ async def _trip_response(
             chats.c.deleted_at.is_(None),
         )),
         chair_user_id,
-        effective_deputy_id,
+        effective_deputy_id, hr_user_id,
+        (await _trip_document_versions(connection, [request_id])).get(request_id, []),
     )
 
 
@@ -8325,6 +8515,11 @@ async def _resolve_workflow_targets(
         if target_row is None:
             continue
         target_kind = target_row["kind"]
+        if target == PAYMENT_DEPUTY_APPROVAL_NODE and payment_route_actors(request_payload) == []:
+            resolved.extend(await _resolve_workflow_targets(
+                connection, template_id, target, "approve", request_payload, seen,
+            ))
+            continue
         if target_kind == "condition":
             condition_edges = (
                 (
@@ -8375,6 +8570,8 @@ async def _resolve_workflow_targets(
                 .mappings()
                 .all()
             )
+            skipped_targets: list[tuple[str, str]] = []
+            remaining_branches: list[str] = []
             for branch in branch_edges:
                 branch_target = branch["target_node_key"]
                 branch_kind = await connection.scalar(
@@ -8384,7 +8581,25 @@ async def _resolve_workflow_targets(
                     )
                 )
                 if branch_kind is not None:
-                    resolved.append((branch_target, str(branch_kind)))
+                    if (branch_target == PAYMENT_DEPUTY_APPROVAL_NODE
+                            and payment_route_actors(request_payload) == []):
+                        skipped_targets.extend(await _resolve_workflow_targets(
+                            connection, template_id, branch_target, "approve",
+                            request_payload, seen,
+                        ))
+                    else:
+                        remaining_branches.append(branch_target)
+                        resolved.append((branch_target, str(branch_kind)))
+            if skipped_targets:
+                # A skipped deputy must not open a shared join before another branch approves.
+                pending_joins = set((await connection.execute(select(
+                    approval_edges.c.target_node_key,
+                ).where(
+                    approval_edges.c.template_id == template_id,
+                    approval_edges.c.source_node_key.in_(remaining_branches),
+                    approval_edges.c.outcome == "approve",
+                ))).scalars().all()) if remaining_branches else set()
+                resolved.extend(item for item in skipped_targets if item[0] not in pending_joins)
             continue
         if target_kind == "start":
             resolved.extend(
@@ -8493,7 +8708,14 @@ async def act_on_request(
         )
         if target is None or target["kind"] not in {"approval", "correction"}:
             raise WorkspaceRepositoryError(422, "The destination is not a movable workflow stage")
+        if (payload.node_key == PAYMENT_DEPUTY_APPROVAL_NODE
+                and payment_route_actors(row["payload"] or {}) == []):
+            raise WorkspaceRepositoryError(409, "Этап заместителей пропущен в этой заявке")
         is_administrator = current_user.role in {"admin", "superadmin"}
+        if (payment_route_actors(row["payload"] or {}) is not None and not is_administrator):
+            raise WorkspaceRepositoryError(
+                403, "Используйте решение этапа: маршрут заявки закреплён при подаче",
+            )
         move_active_nodes: Sequence[str] = row["active_node_keys"] or []
         can_move_current = any(
             [
@@ -8525,6 +8747,7 @@ async def act_on_request(
             .values(
                 status="needs_revision" if target["kind"] == "correction" else "running",
                 active_node_keys=[payload.node_key],
+                payload={**(row["payload"] or {}), ROUTE_STEP: 0},
                 actor_overrides={},
                 updated_at=now,
                 finished_at=None,
@@ -8572,6 +8795,9 @@ async def act_on_request(
         raise WorkspaceRepositoryError(403, "This user cannot decide on the selected stage")
     delegated_to_user_id = None
     if payload.action == "delegate":
+        if (active_node == PAYMENT_DEPUTY_APPROVAL_NODE
+                and payment_route_actors(row["payload"] or {}) is not None):
+            raise WorkspaceRepositoryError(403, "Состав согласующих закреплён в заявке")
         if _is_ordinary_payment_deputy_stage(row, active_node):
             raise WorkspaceRepositoryError(
                 403, "Решение заместителя принимает Умид Ражабов."
@@ -8596,6 +8822,9 @@ async def act_on_request(
     finished_at = None
     next_nodes = list(active_nodes)
     actor_overrides = dict(row.get("actor_overrides") or {})
+    request_payload = dict(row["payload"] or {})
+    route = payment_route_actors(request_payload)
+    route_step = payment_route_step(request_payload)
     if payload.action == "delegate":
         actor_overrides[active_node] = str(delegated_to_user_id)
     elif payload.action == "cancel":
@@ -8608,7 +8837,13 @@ async def act_on_request(
         finished_at = now
     elif payload.action in {"clarify", "delegate"}:
         pass
+    elif (payload.action == "approve" and active_node == PAYMENT_DEPUTY_APPROVAL_NODE
+          and route and route_step + 1 < len(route)):
+        request_payload[ROUTE_STEP] = route_step + 1
+        actor_overrides.pop(active_node, None)
     else:
+        if payload.action in {"return", "resubmit"} and route is not None:
+            request_payload[ROUTE_STEP] = 0
         outcome = (
             "resubmit"
             if payload.action == "resubmit"
@@ -8621,8 +8856,11 @@ async def act_on_request(
             row["template_id"],
             active_node,
             outcome,
-            row["payload"] or {},
+            request_payload,
         )
+        if (route is not None and active_node != PAYMENT_DEPUTY_APPROVAL_NODE
+                and any(key == PAYMENT_DEPUTY_APPROVAL_NODE for key, _ in targets)):
+            request_payload[ROUTE_STEP] = 0
         if not targets:
             raise WorkspaceRepositoryError(409, f"No route for action {payload.action}")
         next_nodes = [node for node in active_nodes if node != active_node]
@@ -8681,6 +8919,7 @@ async def act_on_request(
         .where(approval_requests.c.id == request_id)
         .values(
             status=status,
+            payload=request_payload,
             active_node_keys=next_nodes,
             actor_overrides=actor_overrides,
             updated_at=now,

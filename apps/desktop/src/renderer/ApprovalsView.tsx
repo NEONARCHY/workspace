@@ -1,3 +1,4 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { TaskPersonAvatar as PersonAvatar } from "./TaskPersonAvatar";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -314,7 +315,8 @@ interface PaymentFormState {
 
 function isSubsidyProjectSelection(projectId: string, targets: PaymentProjectTargets): boolean {
   return !!projectId && targets.projects.some((project) =>
-    project.id === projectId && project.title.trim().toLocaleLowerCase("ru-RU") === "субсидия");
+    project.id === projectId && project.paymentApproverUserIds == null
+    && project.title.trim().toLocaleLowerCase("ru-RU") === "субсидия");
 }
 
 export function emptyPaymentForm(currentUserId: string): PaymentFormState {
@@ -713,7 +715,13 @@ function approvalAdvancePlan(
     && !activeStage.canAct
   ) return undefined;
   const action = request.status === "needs_revision" ? "resubmit" : "approve";
-  const targetKeys = resolveVisibleTargets(workflow, request, activeStage.key, action);
+  if (activeStage.key === "deputy_chair" && request.paymentApprovalRoute
+    && (request.paymentApprovalStep ?? 0) + 1 < request.paymentApprovalRoute.length) return undefined;
+  const targets = resolveVisibleTargets(workflow, request, activeStage.key, action);
+  const waitingJoins = new Set(workflow.edges.filter((edge) => edge.outcome === "approve"
+    && edge.source !== "deputy_chair" && targets.includes(edge.source)).map((edge) => edge.target));
+  const targetKeys = targets.flatMap((key) => key === "deputy_chair" && request.paymentApprovalRoute?.length === 0
+    ? resolveVisibleTargets(workflow, request, key, "approve").filter((target) => !waitingJoins.has(target)) : [key]);
   return targetKeys.length === 0 ? undefined : { nodeKey: activeStage.key, action, targetKeys };
 }
 
@@ -735,12 +743,13 @@ const deadlineEventLabels = {
   escalation: "Эскалация отправлена",
 } as const;
 
+const moneyFormat = new Intl.NumberFormat("ru-RU");
 function formatMoney(amount: number, currency: string): string {
-  return `${new Intl.NumberFormat("ru-RU").format(amount)} ${currency}`;
+  return `${moneyFormat.format(amount)} ${currency}`;
 }
 
 function formatDateTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString("ru-RU") : "Не указано";
+  return value ? formatRussianDateTime(new Date(value)) : "Не указано";
 }
 
 interface PaymentFieldsProps {
@@ -827,7 +836,9 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
         {form.budgetArticleId && projectBudgetArticles.some((article) => article.id === form.budgetArticleId && article.currency !== form.currency) ? (
           <p className="payment-currency-hint">Валюта оплаты отличается от валюты плана статьи. Расход сохранится в выбранной валюте; автоматического пересчёта и уменьшения остатка плана не будет.</p>
         ) : null}
-        {isSubsidyProjectSelection(form.projectId, targets) ? (
+        {revision ? <p>Маршрут согласования сохранён при подаче заявки и не меняется вместе с настройками проекта.</p> : targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds != null ? (
+          <p>После главбуха: {(targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds ?? []).map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").concat("Председатель").join(" → ")}. Остальные этапы сохраняются.</p>
+        ) : isSubsidyProjectSelection(form.projectId, targets) ? (
           <p className="payment-subsidy-route-hint">Для проекта «Субсидия» этап руководства согласует первый заместитель председателя Аскар Маматханов.</p>
         ) : null}
       </section>
@@ -1535,7 +1546,8 @@ export function ApprovalsView({
     const target = boardColumns.find(column => column.key === columnKey);
     const targetNode = workflow?.nodes?.find((node) => node.id === columnKey);
     const canManuallyMove = !!request && !!targetNode && ["approval", "correction"].includes(targetNode.kind)
-      && (canManage || request.activeStages.some((stage) => stage.canAct));
+      && (canManage || request.paymentApprovalRoute == null && request.activeStages.some((stage) => stage.canAct))
+      && !(columnKey === "deputy_chair" && request.paymentApprovalRoute?.length === 0);
     const canAdvance = !!plan?.targetKeys.includes(columnKey);
     if (!request || (!canAdvance && !canManuallyMove) || !target) return;
     setMovingRequestId(request.id);
@@ -1593,7 +1605,7 @@ export function ApprovalsView({
   }, [canManage, mode, redoWorkflowChange, undoWorkflowChange]);
 
   return (
-    <section data-dialog-only={dialogOnly || undefined} className="workspace-view approvals-view workflow-process-view" aria-label="Согласования">
+    <section data-dialog-only={dialogOnly || undefined} className="workspace-view workspace-queue approvals-view workflow-process-view" aria-label="Согласования">
 {!dialogOnly && <>
       <WorkspaceSectionHeader motif="payments" className="section-toolbar approvals-toolbar workflow-hero-header">
         <div>
@@ -1701,13 +1713,13 @@ export function ApprovalsView({
       {mode === "requests" ? (
         <div className="approval-workspace">
 {!dialogOnly && <>
-          <div className="approval-view-toolbar ws2-process-toolbar">
+          <div className="approval-view-toolbar ws2-process-toolbar workspace-queue-toolbar">
+            <div className="workspace-queue-controls">
             <SlidingSegmented className="ws2-segmented" role="group" aria-label="Вид заявок">
               <button type="button" className={presentation === "kanban" ? "active" : ""} aria-pressed={presentation === "kanban"} onClick={() => setPresentation("kanban")}>Канбан</button>
               <button type="button" className={presentation === "list" ? "active" : ""} aria-pressed={presentation === "list"} onClick={() => setPresentation("list")}>Список</button>
             </SlidingSegmented>
-            <Input contentBefore={<Search20Regular />} className="approval-search" aria-label="Поиск заявок" placeholder="Номер, название или проект" value={requestQuery} onChange={(_event, data) => setRequestQuery(data.value)} />
-            <SlidingSegmented className="ws2-segmented" role="group" aria-label="Фильтр заявок">
+            <SlidingSegmented className="ws2-segmented workspace-queue-filters" role="group" aria-label="Фильтр заявок">
               {([
                 ["all", "Все", filterCounts.all],
                 ["actionable", "Нужно моё решение", filterCounts.actionable],
@@ -1728,6 +1740,8 @@ export function ApprovalsView({
                 </button>
               ))}
             </SlidingSegmented>
+            </div>
+            <Input contentBefore={<Search20Regular />} className="approval-search" aria-label="Поиск заявок" placeholder="Номер, название или проект" value={requestQuery} onChange={(_event, data) => setRequestQuery(data.value)} />
           </div>
           {actionError && !selectedRequest ? (
             <WorkspaceNotice tone="error" className="approval-board-notice approval-action-error" role="alert" actions={<><button type="button" onClick={() => setActionError("")} aria-label="Скрыть ошибку перехода">×</button></>}>
@@ -1745,7 +1759,8 @@ export function ApprovalsView({
             const canAdvance = plan?.targetKeys.includes(target) ?? false;
             const node = workflow?.nodes?.find((item) => item.id === target);
             const canManuallyMove = !!node && ["approval", "correction"].includes(node.kind)
-              && (canManage || request.activeStages.some((stage) => stage.canAct));
+              && (canManage || request.paymentApprovalRoute == null && request.activeStages.some((stage) => stage.canAct))
+              && !(target === "deputy_chair" && request.paymentApprovalRoute?.length === 0);
             return canAdvance || canManuallyMove;
           }} onMove={moveRequest}>
           <div ref={boardScrollRef} className="approval-kanban" role="region" tabIndex={0} aria-label="Доска заявок по стадиям">
@@ -1916,8 +1931,10 @@ export function ApprovalsView({
                   hint="После отправки заявку увидит исполнитель первой стадии."
                   stages={<div className="record-stages" tabIndex={0} role="region" aria-label="Стадии процесса оплаты">{boardColumns.map((column) => {
                     const subsidy = isSubsidyProjectSelection(requestDetails.projectId, paymentTargets);
+                    const deputies = paymentTargets.projects.find((project) => project.id === requestDetails.projectId)?.paymentApproverUserIds;
+                    if (column.key === "deputy_chair" && deputies?.length === 0) return null;
                     return <span key={column.key} style={{ "--record-stage-color": subsidy && column.key === "deputy_chair" ? "#b78a53" : approvalStagePalette(column).background } as CSSProperties}>
-                      {subsidy && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
+                      {column.key === "deputy_chair" && deputies ? deputies.map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").join(" → ") : subsidy && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
                     </span>;
                   })}</div>}
                   aside={<>
@@ -2053,7 +2070,7 @@ export function ApprovalsView({
                 </SlidingSegmented>
 
                 {detailTab === "route" ? <div ref={stageRibbonRef} className="approval-stage-ribbon detail-route" role="region" tabIndex={0} aria-label="Стадии заявки">
-                  {boardColumns.map((column, index) => (
+                  {boardColumns.map((column, index) => column.key === "deputy_chair" && selectedRequest.paymentApprovalRoute?.length === 0 ? null : (
                     <span
                       key={column.key}
                       className={
@@ -2064,7 +2081,9 @@ export function ApprovalsView({
                             : ""
                       }
                     >
-                      {selectedRequest.routeVariant === "subsidy" && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
+                      {column.key === "deputy_chair" && selectedRequest.paymentApprovalRoute
+                        ? selectedRequest.paymentApprovalRoute.map((actor) => actor.name).join(" → ")
+                        : selectedRequest.routeVariant === "subsidy" && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
                     </span>
                   ))}
                 </div> : null}

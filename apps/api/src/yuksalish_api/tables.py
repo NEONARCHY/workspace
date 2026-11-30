@@ -371,6 +371,7 @@ auth_sessions = sa.Table(
     sa.Column("user_id", uuid_type),
     sa.Column("refresh_token_hash", sa.String(64)),
     sa.Column("client_kind", sa.String(16), nullable=False, server_default="desktop"),
+    sa.Column("admin_mode_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
     sa.Column("csrf_token_hash", sa.String(64), nullable=True),
     sa.Column("device_label", sa.String(160)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
@@ -826,6 +827,7 @@ project_hub_projects = sa.Table(
     sa.Column("code", sa.String(48)),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
+    sa.Column("payment_approver_user_ids", postgresql.JSONB()),
     sa.Column("manager_user_id", uuid_type),
     sa.Column("start_date", sa.Date()),
     sa.Column("end_date", sa.Date()),
@@ -954,6 +956,9 @@ trip_requests = sa.Table(
     sa.Column("resolved_brief_sha256", sa.String(64)),
     sa.Column("order_series", sa.String(24)),
     sa.Column("order_purpose", sa.Text()),
+    sa.Column("order_manually_registered", sa.Boolean()),
+    sa.Column("order_revision_stage", sa.String(16)),
+    sa.Column("order_revision_snapshot", postgresql.JSONB()),
     sa.Column("deputy_approver_user_id", uuid_type),
     sa.Column("deleted_at", sa.DateTime(timezone=True)),
     sa.Column("purpose", sa.Text()),
@@ -994,6 +999,16 @@ trip_order_counters = sa.Table(
     metadata,
     sa.Column("year", sa.Integer(), primary_key=True),
     sa.Column("last_sequence", sa.Integer()),
+)
+
+trip_order_registrations = sa.Table(
+    "trip_order_registrations", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("request_id", uuid_type),
+    sa.Column("order_year", sa.Integer()),
+    sa.Column("order_number", sa.String(40)),
+    sa.Column("order_series", sa.String(24)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
 trip_document_revisions = sa.Table(

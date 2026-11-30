@@ -127,29 +127,50 @@ the prior result. Reopening a subtask requires its parent to be open. «Марш
 keeps the previous closure and adds «Задача возвращена в работу» with actor, time,
 transition, and explanation. Deploy migration `0124_task_reopen_permission` before updating the API and clients.
 
-- Managers, administrators and superadministrators can read and edit all tasks,
-  except a manager holding the exact executive chairman position: that position
-  grants visibility, not blanket editing/management rights. The chairman retains
+- Only administrators, superadministrators, the chairman, central deputies
+  (including the first deputy / executive director), and HR can read all tasks.
+  HR is recognised by the personnel position or the explicit HR appointment in
+  the HR settings. The manager role alone never grants a global task list.
+- Other managers see their own participation and tasks involving their direct
+  and indirect reports within the same department. A department head can read
+  tasks involving department employees. Reporting chains cannot cross the
+  department boundary; without a department only personal participation applies.
+  The department's Hisobot reporting contact alone does not grant supervision.
+  Organisation-wide leaders, HR and administrators do not become subordinates
+  of a department head merely by sharing a department.
+- The same server-side predicate protects the workspace list, direct task cards,
+  plans' task links, history, files, linked parent/dependency titles, efficiency
+  detail and stale notifications. An ordinary employee sees only authored,
+  assigned, co-assigned or observed tasks. Changes to reporting or department
+  membership take effect on the next request; no stored task history is rewritten.
+- Existing edit and management rights apply only after the task read check.
+  The executive chairman position grants visibility, not blanket editing or
+  management rights. The chairman retains
   author, assignee and co-assignee rights on tasks where he has those roles.
   The desktop mirrors this existing API rule for editing, uploads, checklist,
   Kanban dragging, participants, deadlines, return and efficiency controls.
   The personal review inbox and result acceptance remain author-only for everyone.
-- An employee sees a task only when they are its author, primary assignee,
+- An ordinary employee sees a task only when they are its author, primary assignee,
   co-assignee or observer. This rule is enforced by the workspace query and every
   task endpoint, not only by the desktop filters.
 - The author and primary assignee can read and edit their task.
 - A co-assignee can work on the card; an observer can read and comment.
-- Only the author or an authorized manager can change the deadline directly.
-  Executors request a later deadline from the task chat instead of silently editing it.
+- Only the task author can change the deadline directly, including setting or removing it.
+  Executors request a later deadline from the card or chat instead of silently editing it.
 - Only the author, manager or administrator can change participants.
 - Only the author or an administrator can permanently delete a task. Deletion also
   removes its subtasks, managed task chats, attachment metadata and efficiency events,
   while an audit event records who deleted the root task.
 - Chat membership consists of the author, current assignee, co-assignees and
   observers. Managerial task visibility alone does not reveal the conversation.
-  Workspace administrators and superadministrators have permanent read access to
-  every managed task chat without being added to its participant list; ordinary
-  managers still need task participation.
+  Workspace administrators, superadministrators, the chairman and all central
+  deputies (including the first deputy / executive director) can see every managed
+  task chat without being added to its participant list. Deputies who do not
+  participate have read-only access to messages and their attachments; participants
+  retain their existing permissions. Ordinary managers still need participation.
+  This title-based exception grants no access to private/group conversations or
+  other managed contexts, and does not change task editing/approval rights.
+  Update the API to enable this rule; no migration or desktop rebuild is required.
 
 Task creation and each generated recurrence create exactly one `kind=task` chat in
 the same transaction. The partial unique index on `(context_type, context_id)` makes
@@ -203,9 +224,9 @@ request is pending, its fields, repeated submission and dismissal are blocked.
 Task deletion also removes its task chat and immutable message versions through
 a transaction-scoped purge guard; ordinary message history remains append-only.
 
-An executor or co-assignee can request a later deadline from the task chat with
+An executor or co-assignee can request a later deadline from the task card or chat with
 a reason and local date/time picker. The request and its message are stored in
-one transaction. The author or authorized manager accepts or rejects it in the
+one transaction. Only the task author accepts or rejects it in the
 chat message; the message then shows the persisted decision to every chat
 participant. A task has at most one pending request, duplicate decisions are
 idempotent, and a direct deadline change or task closure supersedes a pending
@@ -231,8 +252,10 @@ by the current employee, and combines with text/role/plan filters. List rows sho
 a compact request badge to all task readers, with personal decision wording for
 the author. Rejected, approved, superseded, closed and stale-deadline requests
 are not counted. The task card uses the existing protected decision endpoint;
-authorized managers retain their prior rights but do not receive every author's
-inbox notification.
+the author's identity is checked again for every decision. Manager, administrator
+and superadministrator roles do not grant direct deadline changes or approval
+of another author's request. The same rule applies to the general task editor,
+the direct extension endpoint and both task-card and messenger controls.
 
 Delivered result and task files precede lifecycle/configuration content in DOM
 and keyboard reading order. The task description, comments and history remain

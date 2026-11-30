@@ -84,11 +84,22 @@ import "./notification-bell.css";
 import "./topbar-insights.css";
 import "./mobile-density.css";
 import "./page-scroll-layout.css";
+import "./workspace-queue.css";
+import "./registry-workspace.css";
+import "./workspace-topbar.css";
+import "./workday-actions.css";
+import "./workspace-surfaces.css";
 import { initializeColorTheme } from "./color-theme";
 import { observePopupInputMode } from "./popup-input-mode";
 import { observeFieldCaptionActivation } from "./field-caption-activation";
 import { workspacePlatform } from "./platform-adapter";
 import "./floating-messenger.css";
+import "./communications-workspace.css";
+import "./sidebar-workspace.css";
+import "./calendar-refinement.css";
+import "./mobile-queues.css";
+import "./personal-workspace.css";
+import "./workspace-tab-focus.css";
 import { observeBrowserViewport } from "./browser-layout";
 
 if (workspacePlatform.kind === "web") {

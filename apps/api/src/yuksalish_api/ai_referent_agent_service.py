@@ -157,11 +157,11 @@ async def claim_job(
         .limit(1)
     ):
         return None
-    # A prepared letter awaiting the final review has no open Exat compose window.
-    # Only an operator-held compose window blocks another prepare on this PC.
+    # A mailing prepares its PDF without opening an Exat compose window.
+    # Only a single letter held for the operator blocks another prepare on this PC.
     waiting_for_operator = await connection.scalar(
         select(letters.c.id)
-        .where(letters.c.status == "referent_review_pending")
+        .where(letters.c.status == "referent_review_pending", letters.c.is_mailing.is_(False))
         .limit(1)
     )
     job = (
@@ -488,6 +488,10 @@ async def complete_job(
         if job["kind"] != expected_kind:
             raise HTTPException(422, "Результат не соответствует заданию.")
         status = "cancelled" if outcome == "cancelled" else "operator_revision"
+    elif outcome == "unknown" and job["kind"] == "prepare" and row.get("is_mailing"):
+        # Mailing preparation cannot send to any recipient. The reviewer can
+        # retry preparation without using the external-delivery reconciliation.
+        status = "failed"
     else:
         # Even a reported send failure may have happened after the external click.
         status = (

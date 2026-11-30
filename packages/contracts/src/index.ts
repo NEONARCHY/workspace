@@ -282,6 +282,8 @@ export interface WorkspacePerson {
   readonly name: string;
   readonly initials: string;
   readonly role: string;
+  /** Present only for the current administrator's effective session. */
+  readonly adminModeEnabled?: boolean | null;
   readonly departmentId?: string | null;
   readonly positionId?: string | null;
   readonly jobTitle?: string | null;
@@ -1415,6 +1417,76 @@ export interface AIReferentJournalFile {
 
 export type AIReferentIncomingSource = "exat" | "webmail" | "import";
 
+export type IncomingDocumentFilter = "all" | "unassigned" | "active" | "review" | "completed" | "overdue";
+
+export interface IncomingDocumentExecution {
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly dueAt: string | null;
+  readonly assigneeId: string;
+  readonly assigneeName: string;
+  readonly authorId: string;
+}
+
+export interface IncomingDocument {
+  readonly id: string;
+  readonly revision: number;
+  readonly number: string;
+  readonly subject: string;
+  readonly sender: string;
+  readonly receivedAt: string | null;
+  /** Registration timestamp supplied by the source; never inferred from import time. */
+  readonly registeredAt?: string | null;
+  /** First persisted in Workspace; unchanged by later source synchronizations. */
+  readonly addedAt?: string | null;
+  readonly source: string;
+  readonly filesExpected: boolean;
+  readonly execution: IncomingDocumentExecution | null;
+  readonly canAssign: boolean;
+  readonly canOpenTask: boolean;
+}
+
+export interface IncomingDocumentFile {
+  readonly id: string;
+  readonly name: string;
+  readonly byteSize: number;
+  readonly sha256: string;
+}
+
+export interface IncomingDocumentDetail {
+  readonly document: IncomingDocument;
+  readonly files: readonly IncomingDocumentFile[];
+  readonly executionDetail?: IncomingExecutionDetail | null;
+}
+
+export interface IncomingExecutionDetail {
+  readonly description: string;
+  readonly resultText: string | null;
+  readonly coAssigneeIds: readonly string[];
+  readonly latestReturn: NonNullable<WorkspaceTask["latestReturn"]> | null;
+  readonly files: readonly WorkspaceAttachment[];
+  readonly canSubmit: boolean;
+  readonly canAccept: boolean;
+  readonly canReturn: boolean;
+}
+
+export interface IncomingDocumentPage {
+  readonly documents: readonly IncomingDocument[];
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+}
+
+export interface IncomingDocumentAssign {
+  readonly operationId: string;
+  readonly expectedRevision: number;
+  readonly instruction: string;
+  readonly assigneeId: string;
+  readonly coAssigneeIds: readonly string[];
+  readonly fileIds: readonly string[];
+  readonly dueAt: string;
+}
+
 export type EdoIncomingStatus = null | 1 | 2 | 3;
 export type EdoIncomingFilter = "unread" | "in_progress" | "completed" | "confirmed";
 
@@ -1631,7 +1703,7 @@ export interface AIReferentConfigurationUpdate {
 export type TelegramBotKey = "ai_referent" | "hisobot" | "takliflar" | "hudud_rating" | "ai_news_reader" | "workspace_notifications";
 
 export interface WorkspaceNoticeTarget {
-  readonly section: "tasks" | "payment_requests" | "ai_referent";
+  readonly section: WorkspaceSection;
   readonly entityId: string;
 }
 
@@ -1822,6 +1894,7 @@ export interface TaskReturn {
 export interface WorkspaceTask {
   readonly id: string;
   readonly title: string;
+  readonly incomingDocumentId?: string | null;
   readonly description?: string;
   readonly project: string;
   readonly projectId?: string | null;
@@ -2201,6 +2274,8 @@ export interface ProjectHubProject {
   readonly managerUserId: string;
   readonly responsibleUserIds: readonly string[];
   readonly approverUserIds: readonly string[];
+  /** null/omitted: legacy route; []: chairman directly; otherwise sequential deputies. */
+  readonly paymentApproverUserIds?: readonly string[] | null;
   readonly startDate?: string | null;
   readonly endDate?: string | null;
   readonly budget: number;
@@ -2217,7 +2292,7 @@ export interface ProjectHubProject {
 export type ProjectHubProjectInput = Pick<ProjectHubProject,
   "code" | "title" | "description" | "managerUserId" | "responsibleUserIds" |
   "approverUserIds" | "startDate" | "endDate" | "budget" | "currency" |
-  "accessStatus" | "lifecycleStatus"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
+  "accessStatus" | "lifecycleStatus" | "paymentApproverUserIds"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
 
 export interface ProjectHubWorkstream {
   readonly id: string;
@@ -2306,12 +2381,26 @@ export interface ProjectHubOverview {
 
 export type TripStage = "launch" | "deputy_approval" | "manager_approval" | "hr" | "approved" | "rejected";
 export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected" | "annulled";
-export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit" | "move" | "withdraw" | "annul" | "complete";
+export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit" | "move" | "withdraw" | "annul" | "complete"
+  | "update_order_details"
+  | "revise_order" | "approve_revision" | "complete_revision" | "cancel_revision";
+
+export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived";
+
+export interface TripDocumentVersion {
+  readonly id: string;
+  readonly kind: "order" | "resolution" | "brief";
+  readonly number: string;
+  readonly series: string;
+  readonly issued: string;
+  readonly createdAt: string;
+}
 
 export interface TripOrderInput {
   readonly orderNumber: string;
   readonly orderSeries: string;
   readonly orderPurpose: string;
+  readonly orderDate?: string;
 }
 
 export interface TripActionHistory {
@@ -2331,6 +2420,10 @@ export interface TripRequest {
   readonly resolutionAt?: string | null;
   readonly orderSeries?: string;
   readonly orderPurpose?: string;
+  readonly orderManuallyRegistered?: boolean;
+  readonly orderRevisionStage?: "chair" | "hr" | null;
+  readonly orderRevisionHrUserId?: string | null;
+  readonly documentVersions?: readonly TripDocumentVersion[];
   readonly id: string;
   readonly number: string;
   readonly requesterUserId: string;
@@ -2481,7 +2574,8 @@ export interface PaymentRequestDetails {
 
 export interface PaymentProjectTargets {
   readonly budgetArticles?: readonly ProjectBudgetArticle[];
-  readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string }[];
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string;
+    readonly paymentApproverUserIds?: readonly string[] | null }[];
   readonly workstreams: readonly { readonly id: string; readonly projectId: string; readonly title: string }[];
   readonly items: readonly { readonly id: string; readonly projectId: string; readonly workstreamId: string;
     readonly kind: "task" | "event"; readonly title: string }[];
@@ -2497,6 +2591,8 @@ export interface ApprovalRequestSummary {
   readonly status: ApprovalStatus;
   readonly statusLabel: string;
   readonly routeVariant?: "subsidy" | null;
+  readonly paymentApprovalRoute?: readonly { readonly userId: string; readonly name: string }[] | null;
+  readonly paymentApprovalStep?: number;
   readonly activeNodeKeys: readonly string[];
   readonly activeStages: readonly ApprovalStage[];
   readonly stageLabel: string;

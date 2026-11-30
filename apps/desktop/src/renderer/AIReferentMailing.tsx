@@ -77,6 +77,7 @@ export function AIReferentMailingEditor({ token, recipients, onChange, disabled 
   }
 
   return <section className="ai-referent-mailing-editor" aria-label="Адресаты рассылки">
+    <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
     <AIReferentRecipientPicker
       key={pickerVersion}
       token={token}
@@ -90,6 +91,7 @@ export function AIReferentMailingEditor({ token, recipients, onChange, disabled 
       }}
       onManualChange={(name, value) => { setDirectory(undefined); setOrganization(name); setAddress(value); }}
     />
+    </fieldset>
     {directory && directory.addresses.length > 1 ? <label>
       Адрес организации
       <WorkspaceSelect aria-label="Адрес организации" value={address} disabled={disabled} onChange={(event) => setAddress(event.target.value)}>

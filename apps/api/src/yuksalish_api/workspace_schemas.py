@@ -27,6 +27,7 @@ class PersonResponse(ApiModel):
     color: str
     status: Literal["pending", "active", "blocked", "archived"]
     avatar_version: str | None = None
+    admin_mode_enabled: bool | None = None
 
 
 class ProfileAvatarResponse(ApiModel):
@@ -485,6 +486,7 @@ class TaskResponse(ApiModel):
     checklist_done: int = 0
     checklist_total: int = 0
     source_message_id: str | None = None
+    incoming_document_id: str | None = None
     calendar_event_id: str | None = None
     result_text: str | None = None
     parent_task_id: str | None = None
@@ -930,6 +932,11 @@ class PaymentRequestDetails(ApiModel):
         return value
 
 
+class PaymentRouteApprover(ApiModel):
+    user_id: str
+    name: str
+
+
 class ApprovalRequestResponse(ApiModel):
     id: str
     workflow_id: str
@@ -940,6 +947,8 @@ class ApprovalRequestResponse(ApiModel):
     status: ApprovalStatus
     status_label: str
     route_variant: Literal["subsidy"] | None = None
+    payment_approval_route: list[PaymentRouteApprover] | None = None
+    payment_approval_step: int = 0
     active_node_keys: list[str]
     active_stages: list[ApprovalStageResponse] = Field(default_factory=list)
     stage_label: str
@@ -1162,6 +1171,11 @@ TripAction = Literal[
     "withdraw",
     "annul",
     "complete",
+    "revise_order",
+    "update_order_details",
+    "approve_revision",
+    "complete_revision",
+    "cancel_revision",
 ]
 
 AbsenceKind = Literal["vacation", "personal_time", "late_arrival", "sick_leave", "business_event"]
@@ -1370,20 +1384,17 @@ class TripActionHistoryResponse(ApiModel):
     actor_user_id: str
     from_stage: TripStage | None
     to_stage: TripStage
-    action: Literal[
-        "created",
-        "deleted",
-        "submit",
-        "approve",
-        "return",
-        "reject",
-        "resubmit",
-        "move",
-        "withdraw",
-        "annul",
-        "complete",
-    ]
+    action: Literal["created", "deleted"] | TripAction
     comment: str | None
+    created_at: datetime
+
+
+class TripDocumentVersionResponse(ApiModel):
+    id: str
+    kind: Literal["order", "resolution", "brief"]
+    number: str = ""
+    series: str = ""
+    issued: str = ""
     created_at: datetime
 
 
@@ -1398,6 +1409,10 @@ class TripRequestResponse(ApiModel):
     resolution_at: datetime | None = None
     order_series: str = ""
     order_purpose: str = ""
+    order_manually_registered: bool = False
+    order_revision_stage: Literal["chair", "hr"] | None = None
+    order_revision_hr_user_id: str | None = None
+    document_versions: list[TripDocumentVersionResponse] = Field(default_factory=list)
     purpose: str
     destination: str
     start_date: date
@@ -1480,18 +1495,25 @@ class TripActionRequest(ApiModel):
     order_number: str = Field(default="", max_length=40)
     order_series: str = Field(default="", max_length=24)
     order_purpose: str = Field(default="", max_length=4000)
+    order_date: date | None = None
 
     @model_validator(mode="after")
     def validate_order_fields(self) -> "TripActionRequest":
         self.order_number = self.order_number.strip()
         self.order_series = self.order_series.strip()
         self.order_purpose = self.order_purpose.strip()
-        if self.action == "complete" and (not self.order_number or not self.order_series):
+        if self.action in {"complete", "complete_revision", "update_order_details"} and (
+            not self.order_number or not self.order_series
+        ):
             raise ValueError("Укажите номер и серию приказа")
-        if self.action != "complete" and (
-            self.order_number or self.order_series or self.order_purpose
+        if self.action not in {"complete", "complete_revision", "update_order_details"} and (
+            self.order_number or self.order_series or self.order_purpose or self.order_date
         ):
             raise ValueError("Реквизиты приказа доступны только при кадровом оформлении")
+        if self.action == "update_order_details" and self.order_purpose:
+            raise ValueError("Кадровые реквизиты не изменяют цель утверждённой поездки")
+        if self.action in {"revise_order", "cancel_revision"} and not self.comment.strip():
+            raise ValueError("Укажите причину переоформления или отмены")
         return self
 
 

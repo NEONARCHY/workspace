@@ -3,15 +3,18 @@ import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { Input } from "./WorkspaceInput";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage, WorkspacePerson,
+  EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage, WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
 import {
   addEdoIncomingAssignment, completeEdoIncomingLetter, downloadEdoIncomingAttachment,
   loadEdoIncomingLetter, loadEdoIncomingLetters, loadEdoIncomingOfficePreview,
 } from "./workspace-api";
 import "./incoming-letters.css";
+import { Tab, TabList } from "@fluentui/react-components";
+import { IncomingDocumentsView } from "./IncomingDocumentsView";
 import { EdoIncomingAccess, edoVisibilityLabels } from "./EdoIncomingAccess";
 import { WorkspaceSelect } from "./WorkspaceSelect";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import type { FileViewerSource } from "./FileViewer";
 import { fileViewerKind } from "./file-viewer-kind";
 
@@ -41,14 +44,30 @@ function safeFileName(name: string): string {
   ).join("").slice(0, 180) || "document";
 }
 
-export function IncomingLettersView({ token, people, currentUserId, canEdit, focusLetterId, canManageAccess = false }: {
+interface IncomingLettersViewProps {
   readonly token: string;
   readonly people: readonly WorkspacePerson[];
+  readonly departments?: readonly WorkspaceDepartment[];
   readonly currentUserId: string;
   readonly canEdit: boolean;
   readonly focusLetterId?: number;
   readonly canManageAccess?: boolean;
-}) {
+  readonly onOpenTask?: (taskId: string) => Promise<void>;
+}
+
+export function IncomingLettersView(props: IncomingLettersViewProps) {
+  const [source, setSource] = useState<"workspace" | "edo">(() => props.focusLetterId ? "edo" : "workspace");
+  return <div className="incoming-workspace">
+    <TabList className="incoming-workspace-tabs" aria-label="Источник входящих писем" selectedValue={source}
+      onTabSelect={(_, data) => setSource(data.value === "edo" ? "edo" : "workspace")}>
+      <Tab value="workspace">Документооборот</Tab><Tab value="edo">Письма из ЭДО</Tab>
+    </TabList>
+    {source === "workspace" ? <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments} onOpenTask={props.onOpenTask} />
+      : <LegacyIncomingLettersView {...props} />}
+  </div>;
+}
+
+export function LegacyIncomingLettersView({ token, people, currentUserId, canEdit, focusLetterId, canManageAccess = false }: IncomingLettersViewProps) {
   const [managingAccess, setManagingAccess] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
@@ -216,9 +235,9 @@ export function IncomingLettersView({ token, people, currentUserId, canEdit, foc
     <EdoIncomingAccess token={token} people={people} />
   </section>;
 
-  return <section className="workspace-view edo-incoming" aria-label="Входящие письма">
-    <header className="edo-incoming-header">
-      <div><p className="edo-incoming-eyebrow">Документооборот · поручения</p><h1>Входящие письма</h1>
+  return <section className="workspace-view workspace-queue edo-incoming" aria-label="Входящие письма">
+    <WorkspaceSectionHeader motif="messages" className="edo-incoming-header">
+      <div><h1>Входящие письма</h1>
         <p>{edoVisibilityLabels[registry?.visibility ?? "assigned"]}. Выполнение передаётся обратно в ЭДО.</p></div>
       <div className="edo-access-actions">
       {canManageAccess ? <button type="button" className="edo-incoming-secondary" onClick={() => setManagingAccess(true)}>Доступ к письмам</button> : null}
@@ -226,7 +245,7 @@ export function IncomingLettersView({ token, people, currentUserId, canEdit, foc
         void refreshList(); if (selectedId !== undefined) void refreshDetail(selectedId);
       }} disabled={loading || detailLoading}>Обновить</button>
       </div>
-    </header>
+    </WorkspaceSectionHeader>
     <div className="edo-incoming-summary" aria-live="polite">
       <span><strong>{registry?.meta.total ?? "—"}</strong> найдено писем</span>
       <span><strong>{registry?.deadline_timezone_verified ? overdueOnPage : "—"}</strong> просрочено на этой странице</span>

@@ -1,11 +1,14 @@
+import { russianDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
 import { previewAIReferentLocalFile } from "./workspace-api";
 
 const LocalFileViewer = lazy(() => import("./FileViewer").then(module => ({ default: module.LocalFileViewer })));
 import { SlidingSegmented } from "./SlidingSegmented";
 import { employeeDisplayName } from "./employee-display-name";
+import { startVisiblePolling } from "./visible-polling";
+import { AIReferentToolbarActions } from "./AIReferentToolbarActions";
 
 import type {
   AIReferentAuthorityStatus,
@@ -90,6 +93,7 @@ import {
   uploadWorkspaceAttachment,
 } from "./workspace-api";
 
+type RegisterKind = "incoming" | "outgoing" | "sign_only" | "settings" | "visibility" | "addresses" | "archive" | "telegram";
 interface AIReferentViewProps {
   readonly dialogOnly?: boolean;
   readonly onDialogClose?: () => void;
@@ -207,7 +211,7 @@ function addressRoute(address: string): LetterForm["route"] | undefined {
 }
 
 function dateTime(value: string): string {
-  return new Intl.DateTimeFormat("ru-RU", {
+  return russianDateTimeFormatter({
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -222,36 +226,26 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const [localPreview, setLocalPreview] = useState<File>();
   const loadLocalOffice = useCallback((file: File, sheet: number, offset: number, signal?: AbortSignal) =>
     previewAIReferentLocalFile(token, file, sheet, offset, signal), [token]);
-  const [registerKind, setRegisterKind] = useState<"incoming" | "outgoing" | "sign_only" | "settings" | "visibility" | "addresses" | "archive" | "telegram">(preferOutgoing ? "outgoing" : "incoming");
+  const [registerKind, setRegisterKind] = useState<RegisterKind>(preferOutgoing ? "outgoing" : "incoming");
   const [participation, setParticipation] = useState<AIReferentParticipation>(preferOutgoing ? "mine" : "all");
+  const participationHintId = useId();
+  const participationHint = participation === "mine" ? "Письма, где вы автор или согласующий" : "Все исходящие письма, доступные вам по правам";
   const [visibility, setVisibility] = useState<AIReferentVisibility>();
   const [visibilityError, setVisibilityError] = useState("");
   const [visibilityAttempt, setVisibilityAttempt] = useState(0);
   const canIncoming = visibility !== undefined && visibility.incomingMode !== "none";
-  const incomingTab = canIncoming ? <button type="button" role="tab"
-    aria-selected={registerKind === "incoming"}
-    className={registerKind === "incoming" ? "active" : ""}
-    onClick={() => setRegisterKind("incoming")}>Входящие</button> : null;
 
   useEffect(() => {
-    let alive = true;
-    const refreshVisibility = () => {
-      void loadAIReferentVisibility(token).then((next) => {
-        if (!alive) return;
+    return startVisiblePolling(signal => loadAIReferentVisibility(token, signal), next => {
         setVisibility(next); setVisibilityError("");
         setRegisterKind((current) => (current === "incoming" && next.incomingMode === "none")
           || (current === "archive" && !next.canViewJournals)
           || (current === "visibility" && !next.canManageVisibility) ? "outgoing" : current);
-      }).catch((reason: unknown) => {
-        if (alive) {
+      }, reason => {
           setVisibility(undefined);
           setVisibilityError(reason instanceof Error ? reason.message : "Не удалось проверить видимость писем.");
-        }
-      });
-    };
-    refreshVisibility();
-    const timer = window.setInterval(refreshVisibility, 15000);
-    return () => { alive = false; window.clearInterval(timer); };
+          setRegisterKind(current => current === "incoming" ? "outgoing" : current);
+      }, 15000);
   }, [token, visibilityAttempt]);
   const [reviewerConfig, setReviewerConfig] = useState<AIReferentConfiguration>();
   const [reviewersLoading, setReviewersLoading] = useState(true);
@@ -266,6 +260,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const [authority, setAuthority] = useState<AIReferentAuthorityStatus>();
   const [authorityError, setAuthorityError] = useState("");
   const [query, setQuery] = useState("");
+  const [registerToolbarTarget, setRegisterToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState(0);
   const [filter, setFilter] = useState<"all" | AIReferentLetter["status"]>("all");
   const [selectedId, setSelectedId] = useState("");
@@ -276,14 +271,17 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const editRevision = useRef(1);
   const saveOperation = useRef("");
   const requestSequence = useRef(0);
+  const registryRead = useRef<{ key: string; controller: AbortController; promise: Promise<void> } | undefined>(undefined);
   const savedMetadata = useRef<{ readonly id: string; readonly fingerprint: string } | undefined>(undefined);
   const uploadedFiles = useRef(new Set<File>());
   const [confirmAction, setConfirmAction] = useState<AIReferentAction>();
+  const returnActionRef = useRef<HTMLButtonElement>(null);
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState("");
   const [editingLetter, setEditingLetter] = useState<AIReferentLetter>();
   const [form, setForm] = useState<LetterForm>(emptyForm);
+  const [mailingDraft, setMailingDraft] = useState<readonly MailingDraftRecipient[] | undefined>();
   const [manualRecipientChoice, setManualRecipientChoice] = useState<"hidden" | "ask" | "declined" | "saved">("hidden");
   const [manualRecipientBusy, setManualRecipientBusy] = useState(false);
   const [manualRecipientError, setManualRecipientError] = useState("");
@@ -322,33 +320,26 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
 
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
     const reload = () => {
       setReviewersLoading(true);
-      void loadAIReferentReviewers(token).then((result) => {
+      void loadAIReferentReviewers(token, controller.signal).then((result) => {
         if (alive) { setReviewerConfig(result); setReviewersError(""); }
       }).catch((reason: unknown) => {
         if (alive) setReviewersError(reason instanceof Error ? reason.message : "Не удалось загрузить согласующих.");
       }).finally(() => { if (alive) setReviewersLoading(false); });
     };
     reload();
-    return () => { alive = false; };
+    return () => { alive = false; controller.abort(); };
   }, [token, formOpen, reviewersAttempt]);
 
   useEffect(() => {
-    let alive = true;
-    const reload = () => {
-      void loadAIReferentAuthority(token).then((result) => {
-        if (alive) { setAuthority(result); setAuthorityError(""); }
-      }).catch((reason: unknown) => {
-        if (alive) {
+    return startVisiblePolling(signal => loadAIReferentAuthority(token, signal), result => {
+          setAuthority(result); setAuthorityError("");
+      }, reason => {
           setAuthority(undefined);
           setAuthorityError(reason instanceof Error ? reason.message : "Не удалось проверить режим AI Referent.");
-        }
-      });
-    };
-    reload();
-    const timer = setInterval(reload, 5000);
-    return () => { alive = false; clearInterval(timer); };
+      }, 5000);
   }, [token]);
 
   useEffect(() => {
@@ -387,26 +378,35 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   };
 
   const refresh = useCallback(async (quiet = false) => {
+    const key = JSON.stringify([token, query, filter, page, registerKind, participation]);
+    if (quiet && registryRead.current?.key === key) return registryRead.current.promise;
+    registryRead.current?.controller.abort();
+    const controller = new AbortController();
     const sequence = ++requestSequence.current;
+    const entry = { key, controller, promise: Promise.resolve() }; registryRead.current = entry;
     if (!quiet) { setLoading(true); setRegistryError(""); }
-    try {
-      const next = await loadAIReferentRegistry(token, { query, status: filter === "all" ? undefined : filter, offset: page * 50, workflowKind: registerKind === "sign_only" ? "sign_only" : "delivery", participation: registerKind === "outgoing" ? participation : undefined });
+    entry.promise = (async () => { try {
+      const next = await loadAIReferentRegistry(token, { query, status: filter === "all" ? undefined : filter, offset: page * 50, workflowKind: registerKind === "sign_only" ? "sign_only" : "delivery", participation: registerKind === "outgoing" ? participation : undefined }, controller.signal);
       if (registerKind === "outgoing" && participation === "mine" && next.participation !== "mine") {
         throw new Error("Сервер пока не поддерживает режим «Мои». Обновите сервер или выберите «Все» для просмотра доступного общего списка.");
       }
       if (sequence === requestSequence.current) { setRegistry(next); setRegistryError(""); }
     } catch (reason) {
-      if (sequence === requestSequence.current) setRegistryError(reason instanceof Error ? reason.message : "Не удалось загрузить письма.");
+      if (!controller.signal.aborted && sequence === requestSequence.current) setRegistryError(reason instanceof Error ? reason.message : "Не удалось загрузить письма.");
     } finally {
+      if (registryRead.current === entry) registryRead.current = undefined;
       if (sequence === requestSequence.current) setLoading(false);
-    }
+    } })();
+    return entry.promise;
   }, [token, query, filter, page, registerKind, participation]);
 
   useEffect(() => {
     if (registerKind !== "outgoing" && registerKind !== "sign_only") return;
     const debounce = setTimeout(() => { void refresh(); }, 250);
-    const timer = setInterval(() => { if (!busyRef.current) void refresh(true); }, 15000);
-    return () => { clearTimeout(debounce); clearInterval(timer); requestSequence.current += 1; };
+    const timer = setInterval(() => { if (!busyRef.current && !document.hidden) void refresh(true); }, 15000);
+    const visibility = () => { if (!document.hidden && !busyRef.current) void refresh(true); else if (document.hidden) { registryRead.current?.controller.abort(); registryRead.current = undefined; requestSequence.current += 1; } };
+    document.addEventListener("visibilitychange", visibility);
+    return () => { clearTimeout(debounce); clearInterval(timer); requestSequence.current += 1; registryRead.current?.controller.abort(); registryRead.current = undefined; document.removeEventListener("visibilitychange", visibility); };
   }, [refresh, registerKind]);
 
   useEffect(() => {
@@ -419,23 +419,14 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
 
   useEffect(() => {
     if (!selectedId) return;
-    let alive = true;
-    const reload = () => {
-      if (busyRef.current) return;
-      void loadAIReferentLetter(token, selectedId).then((letter) => {
-        if (alive) {
+    return startVisiblePolling(signal => loadAIReferentLetter(token, selectedId, signal), letter => {
           setDetail((current) => current?.id === letter.id && current.revision > letter.revision ? current : letter);
           if (letter.workflowKind === "sign_only") setRegisterKind("sign_only");
-        }
-      })
-        .catch((reason: unknown) => { if (alive) setError(reason instanceof Error ? reason.message : "Письмо недоступно."); });
-    };
-    reload();
-    const timer = setInterval(reload, 10000);
-    return () => { alive = false; clearInterval(timer); };
+      }, reason => setError(reason instanceof Error ? reason.message : "Письмо недоступно."), 10000, () => busyRef.current);
   }, [token, selectedId, detailRetry]);
 
   const replaceLetter = (updated: AIReferentLetter) => {
+    requestSequence.current += 1; registryRead.current?.controller.abort(); registryRead.current = undefined; setLoading(false);
     setDetail(updated);
     setRegistry((current) => current ? {
       ...current,
@@ -451,6 +442,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
     setEditingId("");
     setEditingLetter(undefined);
     setForm(emptyForm(workflowKind));
+    setMailingDraft(undefined);
     setManualRecipientChoice("hidden");
     setManualRecipientError("");
     setError("");
@@ -466,6 +458,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
     setEditingId(letter.id);
     setEditingLetter(letter);
     setForm(letterForm(letter));
+    setMailingDraft(letter.mailingRecipients ?? undefined);
     setManualRecipientChoice("hidden");
     setManualRecipientError("");
     setError("");
@@ -627,8 +620,24 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const visibleDocumentCount = selected?.workflowKind === "delivery" && selected.finalPdfFileId
     ? 1 + (selected.attachments.filter((attachment) => attachment.documentRole !== "primary").length)
     : selected?.attachments.length ?? 0;
+  const registerOptions: { key: RegisterKind; label: string }[] = [
+    { key: "outgoing", label: "Исходящие" }, { key: "sign_only", label: "На подпись" },
+  ];
+  if (canAdmin) registerOptions.push({ key: "settings", label: "Согласующие" });
+  if (visibility?.canManageVisibility) registerOptions.push({ key: "visibility", label: "Видимость писем" });
+  if (canAdmin) registerOptions.push({ key: "addresses", label: "Адресная книга" });
+  if (visibility?.canViewJournals) registerOptions.push({ key: "archive", label: "Архив и журналы" });
+  if (canIncoming) {
+    const incoming = { key: "incoming" as const, label: "Входящие" };
+    if (preferOutgoing) registerOptions.push(incoming); else registerOptions.unshift(incoming);
+  }
+  registerOptions.push({ key: "telegram", label: "Мой Telegram" });
+  const selectRegister = (next: RegisterKind) => {
+    setRegisterKind(next);
+    if (next === "outgoing" || next === "sign_only") { setFilter("all"); setPage(0); }
+  };
   return (
-    <section data-dialog-only={dialogOnly || undefined} className="workspace-view ai-referent-view" aria-label="AI Referent">
+    <section data-dialog-only={dialogOnly || undefined} className="workspace-view workspace-queue ai-referent-view" aria-label="AI Referent">
 {!dialogOnly && <>
       <header className="ai-referent-header ws-illustrated-header ws-section-header">
         <div className="ws-illustrated-header-copy">
@@ -636,6 +645,10 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
           <h1>AI Referent</h1>
           <p>Письма, согласования и архив — в одном рабочем пространстве.</p>
         </div>
+        {canCreate && !readOnly ? <div className="ai-referent-register-actions">
+          <Button className="ai-referent-register-action primary" appearance="primary" aria-label="Новое письмо" icon={<Add20Regular />} onClick={() => openCreate("delivery")}><span className="ai-referent-create-full">Новое письмо</span><span className="ai-referent-create-short" aria-hidden="true">Письмо</span></Button>
+          <Button className="ai-referent-register-action secondary" appearance="secondary" icon={<Document20Regular />} onClick={() => openCreate("sign_only")}>На подпись</Button>
+        </div> : null}
         <div className="ai-referent-header-art ws-illustrated-header-art" aria-hidden="true">
           <MailInbox48Regular className="ai-referent-header-mail mail-inbox" />
           <Mail32Regular className="ai-referent-header-mail mail-main" />
@@ -649,55 +662,28 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
         {authorityError ? `Режим только для просмотра: ${authorityError}` : authority?.detail || "Проверяем связь с роботом. Пока изменения недоступны."}
       </WorkspaceNotice> : null}
 
-      <div className="ai-referent-register-bar">
+      {(registerKind !== "incoming" || visibility || visibilityError) && <div className="ai-referent-register-bar">
         <SlidingSegmented className="ai-referent-register-tabs" role="tablist" aria-label="Реестры корреспонденции">
-          {!preferOutgoing ? incomingTab : null}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={registerKind === "outgoing"}
-            className={registerKind === "outgoing" ? "active" : ""}
-            onClick={() => { setRegisterKind("outgoing"); setFilter("all"); setPage(0); }}
-          >
-            Исходящие
-          </button>
-          <button type="button" role="tab" aria-selected={registerKind === "sign_only"}
-            className={registerKind === "sign_only" ? "active" : ""}
-            onClick={() => { setRegisterKind("sign_only"); setFilter("all"); setPage(0); }}>
-            На подпись
-          </button>
-          {canAdmin ? <button type="button" role="tab" aria-selected={registerKind === "settings"}
-            className={registerKind === "settings" ? "active" : ""}
-            onClick={() => setRegisterKind("settings")}>Согласующие</button> : null}
-          {visibility?.canManageVisibility ? <button type="button" role="tab" aria-selected={registerKind === "visibility"}
-            className={registerKind === "visibility" ? "active" : ""}
-            onClick={() => setRegisterKind("visibility")}>Видимость писем</button> : null}
-          {canAdmin ? <button type="button" role="tab" aria-selected={registerKind === "addresses"}
-            className={registerKind === "addresses" ? "active" : ""}
-            onClick={() => setRegisterKind("addresses")}>Адресная книга</button> : null}
-          {visibility?.canViewJournals ? <button type="button" role="tab" aria-selected={registerKind === "archive"} className={registerKind === "archive" ? "active" : ""} onClick={() => setRegisterKind("archive")}>Архив и журналы</button> : null}
-          {preferOutgoing ? incomingTab : null}
-          <button type="button" role="tab" aria-selected={registerKind === "telegram"} className={registerKind === "telegram" ? "active" : ""} onClick={() => setRegisterKind("telegram")}>Мой Telegram</button>
+          {registerOptions.map(option => <button key={option.key} type="button" role="tab" aria-selected={registerKind === option.key}
+            className={registerKind === option.key ? "active" : ""} onClick={() => selectRegister(option.key)}>{option.label}</button>)}
         </SlidingSegmented>
-        {canCreate && !readOnly ? <div className="ai-referent-register-actions">
-          <Button className="ai-referent-register-action primary" appearance="primary" icon={<Add20Regular />} onClick={() => openCreate("delivery")}>
-            Новое письмо
-          </Button>
-          <Button className="ai-referent-register-action secondary" appearance="secondary" icon={<Document20Regular />} onClick={() => openCreate("sign_only")}>
-            На подпись
-          </Button>
-        </div> : null}
-      </div>
+        <label className="ai-referent-register-select"><span className="sr-only">Раздел AI Referent</span>
+          <select aria-label="Раздел AI Referent" value={registerKind} onChange={event => {
+            const next = registerOptions.find(option => option.key === event.target.value); if (next) selectRegister(next.key);
+          }}>{registerOptions.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}</select>
+        </label>
+        <div ref={setRegisterToolbarTarget} className="ai-referent-register-tools" />
+      </div>}
 
       {visibilityError ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert" actions={<><Button onClick={() => setVisibilityAttempt((value) => value + 1)}>Повторить проверку доступа</Button></>}>{visibilityError} </WorkspaceNotice> : null}
       {registerKind === "settings" && canAdmin ? <AIReferentSettings token={token} people={people} readOnly={readOnly} /> :
         registerKind === "visibility" && visibility?.canManageVisibility ? <AIReferentIncomingAccess token={token} people={people} /> :
         registerKind === "addresses" && canAdmin ? <AIReferentAddressBook token={token} readOnly={readOnly} /> :
-        registerKind === "archive" && visibility?.canViewJournals ? <AIReferentArchive token={token} /> :
+        registerKind === "archive" && visibility?.canViewJournals ? <AIReferentArchive token={token} toolbarTarget={registerToolbarTarget} /> :
         registerKind === "telegram" ? <AIReferentTelegram token={token} /> :
         registerKind === "incoming" ? (canIncoming ? <>
           {visibility?.incomingMode === "assigned" ? <WorkspaceNotice tone="info" className="ai-referent-readonly">Здесь только письма, назначенные вам роботом Exat. Общий журнал скрыт.</WorkspaceNotice> : null}
-          <AIReferentIncomingRegister key={`${visibility?.incomingMode}:${visibility?.revision}:${focusRevision}`} token={token} focusLetterId={focusIncomingId} />
+          <AIReferentIncomingRegister key={`${visibility?.incomingMode}:${visibility?.revision}:${focusRevision}`} token={token} focusLetterId={focusIncomingId} toolbarTarget={registerToolbarTarget} />
         </> : <LoadingSkeleton layout="lines" rows={1} label="Проверяем доступ к входящим" />) : (
         <div className="ai-referent-page ai-referent-outgoing-page" key={registerKind}>
 
@@ -717,8 +703,9 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
         </button>
       </section>
 
-      {registerKind === "outgoing" ? <div className="ai-referent-participation-bar">
-        <SlidingSegmented className="ai-referent-filters" role="group" aria-label="Участие в исходящих письмах">
+      <div className={`ai-referent-toolbar ${registerKind === "outgoing" ? "ai-referent-outgoing-toolbar" : ""}`}>
+      {registerKind === "outgoing" ? <div className="ai-referent-participation-bar" title={participationHint}>
+        <SlidingSegmented className="ai-referent-filters ai-referent-participation-switch" role="group" aria-label="Участие в исходящих письмах" aria-describedby={participationHintId}>
           {([ ["mine", "Мои"], ["all", "Все"] ] as const).map(([value, label]) =>
             <button type="button" key={value} className={participation === value ? "active" : ""}
               aria-pressed={participation === value} onClick={() => {
@@ -728,9 +715,8 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                 setParticipation(value); setPage(0);
               }}>{label}</button>)}
         </SlidingSegmented>
-        <span>{participation === "mine" ? "Письма, где вы автор или согласующий" : "Все исходящие письма, доступные вам по правам"}</span>
+        <span className="sr-only" id={participationHintId}>{participationHint}</span>
       </div> : null}
-      <div className="ai-referent-toolbar">
         <AIReferentGooeySearch
           ariaLabel={registerKind === "sign_only" ? "Поиск пакетов на подпись" : "Поиск исходящих писем"}
           placeholder="Номер, тема, организация или сотрудник"
@@ -757,14 +743,14 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
               </button>
             ))}
           </div>
-          <Button
+          <AIReferentToolbarActions target={registerToolbarTarget}><Button
             appearance="subtle"
             icon={<ArrowClockwise20Regular />}
             disabled={loading || busy}
             onClick={() => void refresh()}
           >
             Обновить
-          </Button>
+          </Button></AIReferentToolbarActions>
         </div>
       </div>
 
@@ -856,18 +842,20 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   <Select aria-labelledby="referent-address-mode-label" disabled={busy || manualRecipientBusy}
                     value={form.mailingRecipients ? "mailing" : "single"} onChange={(event) => {
                       setError("");
-                      setForm((current) => ({ ...current, mailingRecipients: event.target.value === "mailing" ? [] : undefined }));
+                      const mailing = event.target.value === "mailing";
+                      if (mailing && !mailingDraft) setMailingDraft([]);
+                      setForm((current) => ({ ...current, mailingRecipients: mailing ? mailingDraft ?? [] : undefined }));
                     }}>
                     <option value="single">Один адресат</option>
                     <option value="mailing">Рассылка</option>
                   </Select>
                 </div> : null}
-                {form.mailingRecipients ? <AIReferentMailingEditor
+                {mailingDraft ? <div hidden={!form.mailingRecipients}><AIReferentMailingEditor
                   token={token}
-                  recipients={form.mailingRecipients}
-                  onChange={(mailingRecipients) => setForm((current) => ({ ...current, mailingRecipients }))}
+                  recipients={mailingDraft}
+                  onChange={(mailingRecipients) => { setMailingDraft(mailingRecipients); setForm((current) => ({ ...current, mailingRecipients })); }}
                   disabled={busy || readOnly}
-                /> : null}
+                /></div> : null}
                 {form.workflowKind === "delivery" && !form.mailingRecipients ? <AIReferentRecipientPicker
                   token={token}
                   organization={form.recipientOrganization}
@@ -1076,7 +1064,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   <label className="ai-referent-decision-comment">Комментарий к решению<Textarea value={decisionComment} onChange={(_e, d) => setDecisionComment(d.value)} /></label>
                 ) : null}
                 {selected.availableActions.includes("return_for_revision") && !readOnly ? <AIReferentAudioComposer key={`${selected.id}:${selected.revision}`} token={token} letter={selected} disabled={busy} value={selectedAudio} onChange={(audio) => setDecisionAudio(audio ? { letterId: selected.id, revision: selected.revision, audio } : undefined)} /> : null}
-                {error && confirmAction !== "retry_failed_delivery" ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert">{error}</WorkspaceNotice> : null}
+                {error && confirmAction !== "retry_failed_delivery" && confirmAction !== "return_for_revision" ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert">{error}</WorkspaceNotice> : null}
                 </DialogContent>
                 <DialogActions className="ai-referent-detail-actions">
                   {selected.canEdit && !readOnly ? <Button appearance="secondary" onClick={() => openEdit(selected)}>Редактировать</Button> : null}
@@ -1085,10 +1073,11 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   {!readOnly ? selected.availableActions.filter((action) => !isMailingRecipientAction(action)).map((action) => (
                     <Button
                       key={action}
+                      ref={action === "return_for_revision" ? returnActionRef : undefined}
                       appearance={action === "approve" || action === "queue_delivery" || action === "submit" ? "primary" : "secondary"}
                       icon={action === "approve" ? <Checkmark20Regular /> : undefined}
-                      disabled={busy || (action === "retry_failed_delivery" && decisionComment.trim().length < 12) || (["return_for_revision", "reject", "confirm_sent", "confirm_not_sent"].includes(action) && decisionComment.trim().length < 3 && !(action === "return_for_revision" && selectedAudio))}
-                      onClick={() => (selected.mailingRecipients && action === "release_delivery") || ["reject", "send", "cancel", "stop_mailing", "confirm_sent", "confirm_not_sent", "mark_sent", "replace_document", "prepare_replacement", "retry_failed_delivery"].includes(action) ? setConfirmAction(action) : void act(selected, action)}
+                      disabled={busy || (action === "retry_failed_delivery" && decisionComment.trim().length < 12) || (["reject", "confirm_sent", "confirm_not_sent"].includes(action) && decisionComment.trim().length < 3)}
+                      onClick={() => (selected.mailingRecipients && action === "release_delivery") || ["return_for_revision", "reject", "send", "cancel", "stop_mailing", "confirm_sent", "confirm_not_sent", "mark_sent", "replace_document", "prepare_replacement", "retry_failed_delivery"].includes(action) ? setConfirmAction(action) : void act(selected, action)}
                     >
                       {selected.workflowKind === "sign_only" ? ({ submit: "Отправить на подпись", approve: "Одобрить подпись", retry_delivery: "Повторить подпись", cancel: "Отменить заявку" } as Partial<Record<AIReferentAction, string>>)[action] ?? actionLabels[action] : selected.mailingRecipients && action === "release_delivery" ? "Подтвердить PDF рассылки" : actionLabels[action]}
                     </Button>
@@ -1103,9 +1092,16 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                     .finally(() => { busyRef.current = false; setBusy(false); });
                 }}>Подтвердить удаление</Button><Button disabled={busy} onClick={() => setDeleteConfirmation("")}>Не удалять</Button></section> : null}
                 {!readOnly && confirmAction && selected.availableActions.includes(confirmAction) ? <div className="ai-referent-detail-card" role="group" aria-label="Подтверждение действия">
-                  {confirmAction === "retry_failed_delivery" && error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
+                  {["retry_failed_delivery", "return_for_revision"].includes(confirmAction) && error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
+                  {confirmAction === "return_for_revision" ? <>
+                    <p id="ai-referent-return-hint">Укажите причину возврата: не менее 3 символов или голосовой комментарий. Автор получит письмо на доработку, после исправления согласование начнётся заново.</p>
+                    <label className="ai-referent-decision-comment">Причина возврата на доработку<Textarea autoFocus value={decisionComment} disabled={busy} maxLength={2000} aria-describedby="ai-referent-return-hint" onChange={(_e, d) => setDecisionComment(d.value)} /></label>
+                  </> : <>
                   <p>{confirmAction === "stop_mailing" ? "Остановить отправки, которые ещё стоят в очереди?" : confirmAction === "release_delivery" ? "Подтвердить итоговый PDF, приложения и список адресатов для отправки референтом?" : confirmAction === "send" && selected.mailingRecipients ? "Поставить в очередь отдельную отправку каждому адресату утверждённого списка?" : confirmAction === "reject" ? "Отклонить письмо окончательно? Согласование завершится без отправки и возврата на доработку. Автор получит уведомление с указанной причиной." : confirmAction === "retry_failed_delivery" ? `Повторить подготовку отправки письма ${selected.displayNumber ?? ""} для ${selected.recipientOrganization} (${selected.recipientAddress}) без нового согласования? Проверка: ${decisionComment.trim().replace(/[.!?]+$/, "")}. Если подписанный PDF уже готов и на ПК референта включена отправка, робот может отправить письмо адресату. При неизвестном результате повтор будет запрещён.` : confirmAction === "send" ? "Робот отправит письмо внешнему получателю. Подтверждаете?" : confirmAction === "prepare_replacement" ? "Применить замену без повторного согласования? Номер сохранится. Готовый PDF используется как есть — проверьте подпись и содержимое." : confirmAction === "replace_document" ? "Робот закроет подготовленное окно. Затем вы сможете заменить документ без повторного согласования." : confirmAction === "mark_sent" ? "Подтверждаете, что письмо уже отправлено вручную? Робот запишет результат без повторной отправки." : "Подтвердите изменение состояния письма."}</p>
-                  <Button appearance="primary" disabled={busy || (confirmAction === "reject" && decisionComment.trim().length < 3) || (confirmAction === "retry_failed_delivery" && decisionComment.trim().length < 12)} onClick={() => void act(selected, confirmAction)}>Подтвердить</Button><Button disabled={busy} onClick={() => setConfirmAction(undefined)}>Отмена</Button>
+                  </>}
+                  <div className={confirmAction === "return_for_revision" ? "ai-referent-return-actions" : undefined}>
+                  <Button appearance="primary" disabled={busy || (confirmAction === "return_for_revision" && decisionComment.trim().length < 3 && !selectedAudio) || (confirmAction === "reject" && decisionComment.trim().length < 3) || (confirmAction === "retry_failed_delivery" && decisionComment.trim().length < 12)} onClick={() => void act(selected, confirmAction)}>{confirmAction === "return_for_revision" ? "Подтвердить возврат" : "Подтвердить"}</Button><Button disabled={busy} onClick={() => { setConfirmAction(undefined); if (confirmAction === "return_for_revision") returnActionRef.current?.focus(); }}>Отмена</Button>
+                  </div>
                 </div> : null}
                 </div>
                 {letterPreview?.ownerId === selected.id ? <AIReferentPacketViewer token={token} kind="outgoing" ownerId={letterPreview.ownerId} file={letterPreview.file} onClose={() => setLetterPreview(undefined)} /> : null}

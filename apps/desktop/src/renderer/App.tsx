@@ -1,4 +1,5 @@
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
+import { useTabFocusMode } from "./useTabFocusMode";
 import { approvalRequestNeedsAction } from "./approval-board";
 import { MonthlyReportDashboard, MonthlyReportPrompts, MonthlyReportsView } from "./MonthlyReportsView";
 import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
@@ -48,6 +49,7 @@ import type {
   TaskReturnReason,
   TripAction,
   TripOrderInput,
+  TripDocumentKind,
   TripStage,
   TripRequest,
   TripRequestInput,
@@ -75,7 +77,6 @@ import {
   BookContacts24Regular,
   Home24Regular,
   CalendarLtr24Regular,
-  Chat24Filled,
   Chat24Regular,
   DocumentBulletList24Regular,
   DocumentBulletList24Filled,
@@ -89,7 +90,6 @@ import {
   PersonAccounts24Regular,
   Settings24Regular,
   Edit16Regular,
-  TaskListSquareLtr24Filled,
   Trophy24Regular,
   TaskListSquareLtr24Regular,
   Video24Regular,
@@ -431,6 +431,7 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 }
 
 export function App() {
+  useTabFocusMode();
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
   const [forwardPhoto, setForwardPhoto] = useState<GalleryImage<WorkspaceAttachment>>();
   const [activeSection, setActiveSection] = useState<WorkspaceSection | "notifications">("home");
@@ -544,6 +545,10 @@ export function App() {
   // Factory stores the reader; it is invoked only after an asynchronous response.
   // eslint-disable-next-line react-hooks/refs
   const [refreshWorkspace] = useState(() => createRefreshQueue(loadWorkspace, (loaded) => {
+    // Another tab can share this server session and change its effective mode.
+    setSession(current => current && current.user.id === loaded.currentUser.id
+      && loaded.currentUser.adminModeEnabled != null && current.user.role !== loaded.currentUser.role
+      ? { ...current, user: loaded.currentUser } : current);
     setWorkspace((current) => ({ ...loaded, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
       ? latestPreferences(current.personalPreferences, loaded.personalPreferences ?? defaultPersonalPreferences)
       : loaded.personalPreferences ?? defaultPersonalPreferences }));
@@ -1733,12 +1738,12 @@ export function App() {
     return loadWorkspaceTripBriefOfficePreview(session.accessToken, requestId, sheet, offset, signal);
   };
   const handleTripDocument = async (
-    requestId: string, kind: "attachment" | "brief" | "brief-preview" | "order" | "order-preview",
-    signal?: AbortSignal, preview?: boolean,
+    requestId: string, kind: TripDocumentKind,
+    signal?: AbortSignal, preview?: boolean, revisionId?: string,
   ): Promise<Blob | undefined> => {
     if (session === undefined) return undefined;
     try {
-      return await downloadWorkspaceTripDocument(session.accessToken, requestId, kind, signal, preview);
+      return await downloadWorkspaceTripDocument(session.accessToken, requestId, kind, signal, preview, revisionId);
     } catch (error) {
       if (!signal?.aborted) reportError(error);
       return undefined;
@@ -2142,7 +2147,7 @@ export function App() {
   }
   const sidebarItems = groupAiNavigation(orderedNavItems);
   const aiModuleGroup = sidebarItems.find((item) => item.key === "ai_modules");
-  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 46 + 9 : 0;
+  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 44 + 4 : 0;
   const activeSectionDenied = activeSection !== "notifications" &&
     !canView(activeSection);
   const fallbackSection = orderedNavItems.find((item) => item.key !== "settings")?.key ?? "notifications";
@@ -2239,7 +2244,11 @@ export function App() {
         <aside className="app-rail sidebar-palette" data-sidebar-theme={sidebarTheme} aria-label="Основная навигация">
           <div className="workspace-logo" aria-label="Yuksalish Workspace">
             <button type="button" className="rail-toggle" disabled={!browserCompact && navigationEditing} aria-label={browserCompact ? "Закрыть меню" : railCollapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={browserCompact ? browserMenuOpen : !railCollapsed} onClick={() => browserCompact ? closeBrowserMenu() : setRailPreference(!railCollapsed)}><Navigation24Regular /></button>
-            <CompanyLogo tone={sidebarTheme === "light" ? "color" : "white"} className="rail-brand" />
+            <button type="button" className="rail-home" aria-label="Перейти на Главную" title="Главная"
+              aria-current={displayedSection === "home" ? "page" : undefined} disabled={navigationEditing || !canView("home")}
+              onClick={() => { closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("home"); }}>
+              <CompanyLogo tone={sidebarTheme === "light" ? "color" : "white"} className="rail-brand" />
+            </button>
           </div>
           <div className="rail-customize">
             <span>Меню</span>
@@ -2262,17 +2271,12 @@ export function App() {
             badges={badgeBySection}
             onClose={() => setNavigationEditing(false)}
             onSave={(order, revision) => personalMutation((token) => reorderNavigation(token, order, revision))}
-          /> : <AdaptiveNavigation scrollable={browserCompact} sidebarTheme={sidebarTheme} items={sidebarItems} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
+          /> : <AdaptiveNavigation scrollable={browserCompact} sidebarTheme={sidebarTheme} items={sidebarItems} activeKey={aiModuleGroup?.key === "ai_modules" && aiModuleGroup.modules.some(item => item.key === displayedSection) ? "ai_modules" : displayedSection} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
               if (item.key === "ai_modules") return <div key={item.key} className="rail-slot" data-navigation-key={item.key}>
                 <AiModulesNavigation sidebarTheme={sidebarTheme} modules={item.modules} activeKey={displayedSection} inOverflow={inOverflow} inline={!railCollapsed} open={aiModulesOpen} onOpenChange={setAiModulesOpen}
                   onSelect={(key) => { if (key === "settings") return; closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setActiveSection(key); }} />
               </div>;
               const badge = badgeBySection[item.key];
-              const icon = displayedSection === item.key && item.key === "messenger"
-                ? <Chat24Filled />
-                : displayedSection === item.key && item.key === "tasks"
-                  ? <TaskListSquareLtr24Filled />
-                  : item.icon;
               return (
                 <div key={item.key} className="rail-slot" data-navigation-key={item.key}><button
                   className={`rail-action ${displayedSection === item.key ? "active" : ""}`}
@@ -2290,7 +2294,7 @@ export function App() {
                     setActiveSection(item.key);
                   }}
                 >
-                  <span className="rail-icon">{icon}</span>
+                  <span className="rail-icon">{item.icon}</span>
                   <span className="rail-label">{item.label}</span>
                   {badge ? <span className="rail-badge">{badge > 99 ? "99+" : badge}</span> : null}
                 </button></div>
@@ -2306,7 +2310,7 @@ export function App() {
         </BrowserNavigation>
 
         <div className={`app-stage ${backgroundError ? "has-feedback" : ""}`}>
-          <header className="global-bar">
+          <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
               ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: `Задача · ${task.project}`, icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
@@ -2330,17 +2334,18 @@ export function App() {
                 onOpenReference={openAssistantReference} onPrepareAction={prepareAssistantAction} />}
               <div className="workspace-workday-person">
                 <WorkdayControl token={session.accessToken} />
-                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
+                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
           </header>
 
-          <DossierReminderPrompt key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
+          <DossierReminderPrompt key={`dossier:${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={session.user.id} people={displayPeople}
             paused={accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
-          <HisobotDraftPrompt key={workspace.currentUser.id} token={session.accessToken}
+          <HisobotDraftPrompt key={`hisobot:${workspace.currentUser.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={workspace.currentUser.id} notifications={workspace.notifications}
             enabled={modulePermissions.ai_hisobot?.view === true}
             editingReport={displayedSection === "ai_hisobot"}
+            paused={accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
             onEdit={(draft) => {
               setHisobotIncoming({ userId: workspace.currentUser.id, draft });
               setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("ai_hisobot");
@@ -2433,6 +2438,7 @@ export function App() {
               <WorkingUserIdsContext.Provider value={workspace.workingUserIds ?? []}>
               <TeamDecisionFrame active={teamDecision?.section === "tasks"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.tasks.some((item) => item.id === teamDecision?.entityId)}>
               <TasksView
+                canViewIncomingLetters={canView("incoming_letters")}
                 dialogOnly={teamDecision?.section === "tasks"}
                 onDialogClose={teamDecision?.section === "tasks" ? closeTeamDecision : undefined}
                 key={teamDecision?.section === "tasks" ? teamDecision.entityId : focusTarget?.revision}
@@ -2472,6 +2478,7 @@ export function App() {
                 onSubmitResult={handleSubmitTaskResult}
                 onAcceptResult={handleAcceptTaskResult}
                 onExtendDeadline={handleExtendTaskDeadline}
+                onRequestDeadline={handleRequestTaskDeadline}
                 onDecideDeadline={handleDecideTaskDeadline}
                 onSetEfficiencyExclusion={handleTaskEfficiencyExclusion}
                 onUploadAttachments={handleUploadTaskAttachments}
@@ -2606,9 +2613,15 @@ export function App() {
                 focusLetterId={focusTarget?.section === "incoming_letters" ? Number(focusTarget.entityId) : undefined}
                 token={session.accessToken}
                 people={displayPeople}
+                departments={workspace.departments}
                 currentUserId={workspace.currentUser.id}
                 canEdit={modulePermissions.incoming_letters?.edit ?? false}
                 canManageAccess={isAdmin}
+                onOpenTask={async (taskId) => {
+                  await refreshWorkspace(session.accessToken);
+                  setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
+                  setActiveSection("tasks");
+                }}
               />
             ) : null}
             {displayedSection === "ai_hisobot" ? (

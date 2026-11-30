@@ -6,6 +6,7 @@ import hashlib
 import json
 import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from .delivery import (
     close_prepared,
     compose_identity,
     guarded_send,
+    mailing_exat_attachments,
     prepare_compose,
     prepared_open,
 )
@@ -372,6 +374,8 @@ class DeliveryWorker:
         row = self.service.database.get_outgoing_letter(local_id) if local_id is not None else None
         if row is None or not job.get("signedFile"):
             return self.receipt(job, "failed", "Подтверждённый локальный пакет не найден.")
+        if job["route"] not in {"exat", "webmail"}:
+            return self.receipt(job, "failed", "Канал получателя рассылки не поддерживается.")
         evidence_key = f"mailing-sent:{job['letterId']}:"
         if row["status"] in {"exat_sent", "webmail_sent", "edo_sent"}:
             # Keep the evidence when the shared local row moves to the next recipient.
@@ -380,29 +384,15 @@ class DeliveryWorker:
         if self.state.get(recipient_evidence):
             raise DeliveryEvidenceConflict("Журнал показывает отправку этому адресату.")
         folder = self.root / str(UUID(job["letterId"])) / str(UUID(job["signedFile"]["id"]))
-        files: list[tuple[Path, str]] = []
         click_started = False
-
-        def verify_packet() -> None:
-            nonlocal click_started
-            current = self.service.database.get_outgoing_letter(local_id)
-            if (
-                not current
-                or current["destination_address"] != job["recipientAddress"]
-                or current["destination_route"] != job["route"]
-            ):
-                raise WorkspaceError("Адрес или канал изменился перед отправкой.")
-            if any(
-                hashlib.sha256(path.read_bytes()).hexdigest() != digest for path, digest in files
-            ):
-                raise WorkspaceError("Приложение изменилось. Отправка остановлена.")
-            click_started = True
 
         try:
             files = [
                 (self.download(job, item, folder, reuse=True), item["sha256"])
                 for item in job["files"] if item["role"] == "additional"
             ]
+            attachment_paths = [str(path) for path, _ in files]
+            signed_path = Path(row["signed_file_path"] or "")
             if row["destination_route"] == "webmail":
                 if prepared_open(self.service, row, None):
                     close_prepared(self.service, row, None)
@@ -423,10 +413,43 @@ class DeliveryWorker:
                     """,
                     (
                         job["recipientOrganization"], job["recipientAddress"], job["route"],
-                        json.dumps([str(path) for path, _ in files]), local_id,
+                        json.dumps(attachment_paths), local_id,
                     ),
                 )
-            result = self.send(job, lost, before_click=verify_packet)
+            approved = dict(files)
+            approved[signed_path] = job["signedFile"]["sha256"]
+            staging = (
+                mailing_exat_attachments(
+                    self.service.exat_compose, approved,
+                ) if job["route"] == "exat" else nullcontext()
+            )
+            with staging as verify_staged:
+                def verify_packet(confirm_lease: Callable[[], None]) -> None:
+                    nonlocal click_started
+                    current = self.service.database.get_outgoing_letter(local_id)
+                    if (
+                        not current
+                        or current["destination_address"] != job["recipientAddress"]
+                        or current["destination_route"] != job["route"]
+                    ):
+                        raise WorkspaceError("Адрес или канал изменился перед отправкой.")
+                    if (
+                        current["signed_file_path"] != str(signed_path)
+                        or json.loads(current["attachment_paths_json"] or "[]") != attachment_paths
+                        or any(
+                            hashlib.sha256(path.read_bytes()).hexdigest() != digest
+                            for path, digest in files
+                        )
+                    ):
+                        raise WorkspaceError("Пакет рассылки изменился. Отправка остановлена.")
+                    if verify_staged is not None:
+                        verify_staged()
+                    confirm_lease()
+                    if lost.is_set():
+                        raise WorkspaceError("Право отправки больше не подтверждено.")
+                    click_started = True
+
+                result = self.send(job, lost, before_click=verify_packet)
             if not click_started:
                 raise DeliveryEvidenceConflict("Журнал изменился без подтверждённого задания.")
             self.state.put(recipient_evidence, True)
@@ -443,7 +466,7 @@ class DeliveryWorker:
     def send(
         self, job: dict[str, Any], lost: threading.Event, *,
         offline_fence: Callable[[], None] | None = None,
-        before_click: Callable[[], None] | None = None,
+        before_click: Callable[[Callable[[], None]], None] | None = None,
     ) -> dict[str, Any]:
         local_id = self.state.get("letter:" + job["letterId"])
         if local_id is None:
@@ -506,7 +529,7 @@ class DeliveryWorker:
                     method="POST",
                 )
 
-            def fence() -> None:
+            def confirm_lease() -> None:
                 if (
                     lost.is_set()
                     or hashlib.sha256(signed.read_bytes()).hexdigest()
@@ -521,8 +544,12 @@ class DeliveryWorker:
                     )
                 else:
                     offline_fence()
-                if before_click is not None:
-                    before_click()
+
+            def fence() -> None:
+                if before_click is None:
+                    confirm_lease()
+                    return
+                before_click(confirm_lease)
 
             send_options = {"single_attempt": True} if before_click is not None else {}
             with guarded_send(
