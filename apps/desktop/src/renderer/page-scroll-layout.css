@@ -1,7 +1,8 @@
 /* One page scroll owner and one trailing rail. Nested tables, lanes, messages
    and portal dialogs keep their own native scroll regions. */
 .app-shell {
-  --ws-process-board-scrollbar-size: 4px;
+  --ws-process-board-scrollbar-size: 6px;
+  --ws-process-board-scrollbar-gap: 4px;
   --ws-page-scrollbar-fallback: 6px;
   --ws-page-scrollbar-width: var(--ws-page-scrollbar-fallback);
   --ws-page-scrollbar-inset: var(--ws-page-scrollbar-width);
@@ -12,7 +13,10 @@
    all stages fit; opening a wider window must not change the lane baseline. */
 @supports selector(::-webkit-scrollbar) {
   .app-shell .app-stage > .app-content:has(> :is(.approvals-view, .trips-view) .approval-kanban) {
-    margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-size));
+    margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-gap));
+  }
+  .app-shell :is(.approvals-view, .trips-view) .approval-kanban {
+    padding-block-end: var(--ws-process-board-scrollbar-gap);
   }
 }
 .app-shell .app-stage > .app-content {

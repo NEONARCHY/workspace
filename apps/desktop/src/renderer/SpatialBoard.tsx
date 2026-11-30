@@ -7,6 +7,7 @@ import { useCardTilt } from "./useCardTilt";
 import { SpatialRecordHandoffContext, type SpatialRecordDestination } from "./spatial-record-handoff";
 
 interface CardRecord { node: HTMLElement; content: ReactNode; className: string; label: string; lane: string }
+interface CardPosition { left: number; top: number }
 interface DropTransaction extends SpatialRecordDestination {
   readonly focusOrigin: HTMLElement | null;
   outcome: "pending" | "confirmed" | "rejected";
@@ -14,7 +15,7 @@ interface DropTransaction extends SpatialRecordDestination {
 interface PointerLocation { x: number; y: number; pointerType: string }
 interface BoardContext {
   cards: Map<string, CardRecord>;
-  positions: Map<string, DOMRect>;
+  positions: Map<string, CardPosition>;
   active: string | null;
   over: string | null;
   pending: boolean;
@@ -28,6 +29,16 @@ interface BoardContext {
 }
 const Context = createContext<BoardContext | null>(null);
 const useBoard = () => { const board = useContext(Context); if (!board) throw new Error("SpatialCard requires SpatialBoard"); return board; };
+
+function cardLayoutPosition(element: HTMLElement): CardPosition {
+  // Offset coordinates describe layout without viewport scroll or visual transforms.
+  let left = element.offsetLeft, top = element.offsetTop;
+  for (let parent = element.offsetParent; parent instanceof HTMLElement; parent = parent.offsetParent) {
+    left += parent.offsetLeft + parent.clientLeft;
+    top += parent.offsetTop + parent.clientTop;
+  }
+  return { left, top };
+}
 const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
   const directions = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   if (!directions.includes(event.code)) return;
@@ -54,7 +65,7 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   interactionMode?: "standard" | "payment";
 }) {
   const [cards] = useState(() => new Map<string, CardRecord>());
-  const [positions] = useState(() => new Map<string, DOMRect>());
+  const [positions] = useState(() => new Map<string, CardPosition>());
   const [active, setActive] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -319,16 +330,20 @@ export function SpatialCard({ id, lane, label, disabled, children, className = "
   useCardTilt(node, !board.active && !board.pending && !hoverSuppressed);
   useLayoutEffect(() => {
     const element = node.current;
-    if (!element) return;
-    movement.current?.cancel();
-    const next = element.getBoundingClientRect(), previous = board.positions.get(id);
+    if (!element?.offsetWidth) return;
+    const next = cardLayoutPosition(element);
+    const previous = board.positions.get(id);
     board.positions.set(id, next);
-    if (!previous || !next.width || board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      movement.current?.cancel();
+      return;
+    }
+    if (!previous || !element.animate) return;
     const x = previous.left - next.left, y = previous.top - next.top;
-    if ((Math.abs(x) > 1 || Math.abs(y) > 1) && element.animate) movement.current = element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
-  // Re-measure only when the card itself is laid out elsewhere. Hovering across
-  // lanes changes board state many times per second and must not restart FLIP
-  // animations for every stationary card.
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) return;
+    movement.current?.cancel();
+    movement.current = element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+    // Lane hover updates the board context but does not require a layout measurement.
   }, [board.pendingId, board.positions, children, id, lane]);
   useLayoutEffect(() => {
     if (node.current) board.cards.set(id, { node: node.current, content: children, className, label, lane });
