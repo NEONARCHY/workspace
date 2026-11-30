@@ -1,6 +1,11 @@
 /* Same queue tokens as tasks, payments and the other workspace pages. */
 body .app-provider .workspace-queue:is(.grants-view, .reference-view, .mail-view) { gap: 0; }
 body .app-provider .grants-view.workspace-queue:not([data-dialog-only]) { overflow: hidden; }
+/* These notices precede a toolbar/work area that supplies its own leading gap. */
+html body .app-provider .grants-view.workspace-queue > .workspace-notice[data-tone],
+html body .app-provider .mail-view.workspace-queue > .workspace-notice[data-tone]:has(+ .mail-workspace) {
+  margin-block: var(--ws-queue-space) 0;
+}
 .workspace-queue .grants-count { color: var(--ws-muted); font-size: 13px; white-space: nowrap; }
 body .app-provider .grants-view.workspace-queue .grants-filters { flex-wrap: nowrap; }
 body .app-provider .grants-view.workspace-queue .grant-records { flex: 1; min-height: 0; }
@@ -60,6 +65,10 @@ body .app-provider .mail-view.workspace-queue .mail-search > .fui-Button { min-h
   body .app-provider .reference-view.workspace-queue .reference-toolbar-actions > .fui-Button { order: 2; min-height: 44px; }
   body .app-provider .reference-view.workspace-queue .reference-profile { padding: 16px; }
   .workspace-queue .reference-profile-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  /* The phone grant queue owns both gaps through its parent flex gap. */
+  html body .app-provider .grants-view.workspace-queue > .workspace-notice[data-tone] { margin-block: 0; }
 }
 @media (max-width: 720px) {
   .workspace-queue .mail-refresh-label { display: none; }
