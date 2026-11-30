@@ -34,6 +34,9 @@ async function withFixture(browser, query, styles, run) {
   const errors = [];
   let avatarGets = 0;
   page.on("pageerror", error => errors.push(error.message));
+  page.on("console", message => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   try {
     await page.route("**/*", route => {
       const request = route.request();
@@ -43,6 +46,9 @@ async function withFixture(browser, query, styles, run) {
         if (url.pathname.includes("/profile/avatar/")) {
           avatarGets++;
           return route.fulfill({ contentType: "image/png", body: avatar });
+        }
+        if (/\/(?:approval-requests|trip-requests)\/archive\/counts$/.test(url.pathname)) {
+          return route.fulfill({ json: { completed: 0, cancelled: 0 } });
         }
         return route.fulfill({ json: { projects: [], workstreams: [], items: [] } });
       }

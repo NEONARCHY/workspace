@@ -22,6 +22,7 @@ from yuksalish_api.repository import (
     create_attachment,
     get_attachment,
     load_payment_archive,
+    load_payment_archive_counts,
     load_workspace,
     mark_notification_read,
     publish_workflow,
@@ -404,18 +405,47 @@ async def test_payment_queue_files_notifications_and_delegation_share_visibility
                 )
                 assert {item.id for item in sql_archive.items} == expected_snapshot_ids
                 assert sql_archive.total == len(expected_snapshot_ids)
-                for actor, permissions in [
+                for actor, permissions in (
                     (manager, {"admin": True}), (outsider, {}), (davronbek, {}),
-                ]:
+                ):
                     await connection.execute(insert(module_access_rules).values(
                         id=uuid4(), subject_type="user", subject_key=str(actor.id),
                         module_key="payment_requests", permissions=permissions,
                         created_by_user_id=admin.id, created_at=now, updated_at=now,
                     ))
+
+                # Module administration includes view. The object ACL still applies independently.
+                manager_snapshot = await load_workspace(connection, manager)
+                manager_permissions = next(
+                    item.permissions for item in manager_snapshot.module_access
+                    if item.module_key == "payment_requests"
+                )
+                assert manager_permissions.admin and manager_permissions.view
+                assert not manager_snapshot.requests
+                assert "Заявка:" not in await personal_activity_context(connection, manager)
+                manager_archive = await load_payment_archive(
+                    connection, manager, "finished", "", "all", 0,
+                )
+                assert manager_archive.items == []
+                assert manager_archive.total == 0
+                manager_counts = await load_payment_archive_counts(connection, manager, "", "all")
+                assert (manager_counts.completed, manager_counts.cancelled) == (0, 0)
+                archived_id = UUID(requests[1].id)
+                with pytest.raises(WorkspaceRepositoryError) as hidden_detail:
+                    await read_approval_request(connection, manager, archived_id)
+                assert hidden_detail.value.status_code == 404
+
+                for actor in (outsider, davronbek):
                     assert not (await load_workspace(connection, actor)).requests
                     with pytest.raises(HTTPException) as archive_denied:
                         await load_payment_archive(connection, actor, "finished", "", "all", 0)
                     assert archive_denied.value.status_code == 403
+                    with pytest.raises(HTTPException) as counts_denied:
+                        await load_payment_archive_counts(connection, actor, "", "all")
+                    assert counts_denied.value.status_code == 403
+                    with pytest.raises(HTTPException) as detail_denied:
+                        await read_approval_request(connection, actor, archived_id)
+                    assert detail_denied.value.status_code == 403
                     assert "Заявка:" not in await personal_activity_context(connection, actor)
                 # Even a published approver cannot read an old notice when the
                 # module itself is disabled for their account.
