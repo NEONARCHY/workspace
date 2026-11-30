@@ -485,7 +485,8 @@ describe("microphone startup without a composer gap", () => {
     await act(async () => mic.grant());
     const trigger = screen.getByRole("button", { name: "Закреплено: 1" });
     expect(trigger).toHaveAttribute("aria-disabled", "true");
-    expect(trigger).toHaveAttribute("title", "Завершите голосовую запись перед просмотром закреплённых сообщений");
+    expect(trigger).not.toHaveAttribute("title");
+    expect(trigger).toHaveAccessibleDescription("Завершите голосовую запись перед просмотром закреплённых сообщений");
     fireEvent.click(trigger);
     expect(screen.getByLabelText("Переписка")).not.toHaveAttribute("data-pinned-only");
     expect(screen.getByText("Идёт запись")).toBeVisible();

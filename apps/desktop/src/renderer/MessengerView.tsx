@@ -1230,7 +1230,7 @@ function Conversation({
               <strong>Закреплённое сообщение</strong><span>{replyPreview(latestPinned, attachments)}</span>
             </button>
             <Tooltip content={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : "Показать закреплённые сообщения"} relationship="description">
-              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={`Закреплено: ${orderedPins.length}`} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} title={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : undefined} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
+              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={`Закреплено: ${orderedPins.length}`} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
             </Tooltip>
       </div> : null}
       {deadlineOpen && canRequestDeadline ? <div className="task-deadline-request-popover" role="region" aria-label="Запрос переноса срока">
