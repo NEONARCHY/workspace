@@ -65,6 +65,12 @@ body .app-provider .workspace-queue .workspace-queue-toolbar {
   background: transparent;
   box-shadow: none;
 }
+/* The toolbar already supplies the leading gap. Keep stacked queue notices
+   one queue interval apart, including the final notice before the records. */
+html body .app-provider .approvals-view.workspace-queue .approval-workspace > .workspace-notice[data-tone],
+html body .app-provider .trips-view.workspace-queue > .workspace-notice:is(.trip-feedback, .trip-board-help)[data-tone] {
+  margin-block: 0 var(--ws-queue-space);
+}
 body .app-provider .workspace-queue .workspace-queue-controls {
   display: flex; align-items: center; gap: 12px; flex: 0 1 auto;
   width: max-content; min-width: 0; max-width: 100%;
