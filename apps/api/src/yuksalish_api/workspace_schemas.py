@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -13,6 +13,41 @@ def to_camel(value: str) -> str:
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+ApprovalArchiveStatus = Literal["completed", "cancelled", "finished"]
+ApprovalArchiveScope = Literal["all", "mine"]
+ArchiveItem = TypeVar("ArchiveItem")
+
+
+class ArchivePage(ApiModel, Generic[ArchiveItem]):
+    items: list[ArchiveItem]
+    total: int
+    offset: int
+
+
+class ApprovalArchiveCounts(ApiModel):
+    completed: int = 0
+    cancelled: int = 0
+
+
+class WorkspaceApprovalArchiveCounts(ApiModel):
+    payments: ApprovalArchiveCounts
+    trips: ApprovalArchiveCounts
+
+
+class TripMapEntry(ApiModel):
+    id: str
+    number: str
+    status: Literal["approved"]
+    destination: str
+    start_date: date
+    end_date: date
+    employee_ids: list[str]
+
+
+class TripMapResponse(ApiModel):
+    items: list[TripMapEntry]
 
 
 class PersonResponse(ApiModel):
@@ -1909,6 +1944,27 @@ class NavigationOrder(ApiModel):
         return value
 
 
+class ApprovalRequestDetail(ApiModel):
+    request: ApprovalRequestResponse
+    attachments: list[AttachmentResponse]
+
+
+class ApprovalRequestLinkDetails(ApiModel):
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
+
+
+class ApprovalRequestLink(ApiModel):
+    id: str
+    title: str
+    number: str
+    status_label: str
+    stage_label: str
+    calendar_event_id: str | None = None
+    details: ApprovalRequestLinkDetails
+
+
 class WorkspaceBootstrapResponse(ApiModel):
     current_user: PersonResponse
     module_access: list[EffectiveModuleAccessResponse]
@@ -1922,6 +1978,8 @@ class WorkspaceBootstrapResponse(ApiModel):
     messages: list[ChatMessageResponse]
     tasks: list[TaskResponse]
     requests: list[ApprovalRequestResponse]
+    approval_archive_counts: WorkspaceApprovalArchiveCounts | None = None
+    linked_archived_payments: list[ApprovalRequestLink] | None = None
     request_workflows: list[WorkflowResponse]
     projects: list[ProjectResponse]
     trip_requests: list[TripRequestResponse]

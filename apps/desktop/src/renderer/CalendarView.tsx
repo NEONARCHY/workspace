@@ -10,6 +10,7 @@ import type {
   CalendarEventInput,
   CalendarEventType,
   ApprovalRequestSummary,
+  ApprovalRequestLink,
   PaymentProjectTargets,
   WorkspacePerson,
   WorkspaceDepartment,
@@ -64,7 +65,7 @@ interface CalendarViewProps {
   readonly events: readonly CalendarEvent[];
   /** Used only by an event's linked work and the task composer. */
   readonly tasks?: readonly WorkspaceTask[];
-  readonly requests?: readonly ApprovalRequestSummary[];
+  readonly requests?: readonly ApprovalRequestLink[];
   readonly onOpenTask?: (taskId: string) => void;
   /** Conferences of the shared Zoom host, shown read-only next to the events. */
   readonly zoomMeetings?: readonly ZoomMeeting[];

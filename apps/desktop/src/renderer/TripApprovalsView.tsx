@@ -1,4 +1,8 @@
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
+import { WindowedArchiveList } from "./WindowedArchiveList";
+import { useApprovalArchiveCounts } from "./useApprovalArchiveCounts";
+import { loadTripArchive, loadTripRequestDetail, loadTripMapEntries } from "./workspace-api";
+import type { ApprovalArchiveCounts, TripMapEntry } from "@yuksalish/contracts";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -69,6 +73,7 @@ const needsBriefForSubmission = (request: TripRequest) => {
 };
 
 interface TripApprovalsViewProps {
+  readonly archiveCounts?: ApprovalArchiveCounts | null;
   readonly dialogOnly?: boolean;
   readonly onDialogClose?: () => void;
   readonly token?: string;
@@ -114,7 +119,7 @@ const exampleTripFacts = {
   expenseSource: "loyiha mablagʻlari",
 };
 
-export function TripApprovalsView({ token, focusRequestId, requests, people, departments, currentUser, onCreate, onUpdate, onDelete, onAction, onLoadBriefOffice, onDownloadDocument, onOpenChat, renderTripChat, workflow, positions = [], canManageWorkflow = false, onSaveWorkflow, onPublishWorkflow, assistantDraft, dialogOnly = false, onDialogClose }: TripApprovalsViewProps) {
+export function TripApprovalsView({ token, focusRequestId, archiveCounts, requests, people, departments, currentUser, onCreate, onUpdate, onDelete, onAction, onLoadBriefOffice, onDownloadDocument, onOpenChat, renderTripChat, workflow, positions = [], canManageWorkflow = false, onSaveWorkflow, onPublishWorkflow, assistantDraft, dialogOnly = false, onDialogClose }: TripApprovalsViewProps) {
   const boardPan = useMiddleMousePan<HTMLDivElement>();
   const participantSummaryPrefix = useId();
   const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
@@ -126,6 +131,9 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
     if (detailFocusFrame.current !== undefined) window.cancelAnimationFrame(detailFocusFrame.current);
   }, []);
   const [selectedId, setSelectedId] = useState(focusRequestId ?? "");
+  const [selectedSnapshot, setSelectedSnapshot] = useState<TripRequest>();
+  const [archiveMode, setArchiveMode] = useState<"completed" | "cancelled" | "finished">();
+  const [archiveRevision, setArchiveRevision] = useState(0);
   const [detailOpen, setDetailOpen] = useState(Boolean(focusRequestId));
   const [pendingDecision, setPendingDecision] = useState<{ id: string; action: "return" | "reject" | "withdraw" | "annul" | "revise_order" | "cancel_revision" }>();
   const [confirmDeleteId, setConfirmDeleteId] = useState("");
@@ -147,6 +155,30 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
   const [employeeListScope, setEmployeeListScope] = useState<EmployeeScope>("central");
   const [view, setView] = useState<"kanban" | "list">("kanban");
   const [mapOpen, setMapOpen] = useState(false);
+  const [mapResult, setMapResult] = useState<{ key: string; entries?: readonly TripMapEntry[]; error?: true }>();
+  const [mapRetry, setMapRetry] = useState(0);
+  const mapRequest = useRef<AbortController | undefined>(undefined);
+  const mapKey = JSON.stringify([token, mapRetry]);
+  const mapEntries = token ? mapResult?.key === mapKey ? mapResult.entries : undefined : requests;
+  const mapError = Boolean(token && mapResult?.key === mapKey && mapResult.error);
+  useEffect(() => {
+    if (!mapOpen || !token) return;
+    const controller = new AbortController();
+    mapRequest.current = controller;
+    void loadTripMapEntries(token, controller.signal).then(entries => {
+      if (!controller.signal.aborted) setMapResult({ key: mapKey, entries });
+    }).catch(() => {
+      if (!controller.signal.aborted) setMapResult({ key: mapKey, error: true });
+    });
+    return () => { controller.abort(); if (mapRequest.current === controller) mapRequest.current = undefined; };
+  }, [mapOpen, token, mapKey]);
+  const closeMap = () => {
+    mapRequest.current?.abort();
+    mapRequest.current = undefined;
+    setMapResult(undefined);
+    restoreMapFocus.current = true;
+    setMapOpen(false);
+  };
   const mapToggleRef = useRef<HTMLButtonElement>(null);
   const restoreMapFocus = useRef(false);
   useLayoutEffect(() => {
@@ -167,7 +199,16 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
   }>();
   const [briefEditorRequest, setBriefEditorRequest] = useState<TripRequest>();
   const [error, setError] = useState("");
-  const selected = requests.find((request) => request.id === selectedId);
+  const selected = selectedSnapshot?.id === selectedId ? selectedSnapshot : requests.find((request) => request.id === selectedId);
+  useEffect(() => {
+    if (!selectedId || !detailOpen || selected || !token) return;
+    const controller = new AbortController();
+    void loadTripRequestDetail(token, selectedId, controller.signal).then(request => { if (!controller.signal.aborted) setSelectedSnapshot(request); }).catch(() => {
+      if (!controller.signal.aborted) setError("Не удалось загрузить карточку поездки.");
+    });
+    return () => controller.abort();
+  }, [selectedId, detailOpen, selected, token]);
+  const { counts: archiveCount, loading: archiveCountsLoading } = useApprovalArchiveCounts(token, "trips", query, "all", archiveCounts, archiveRevision);
   const canChooseOthers = ["manager", "admin", "superadmin"].includes(currentUser.role);
   const isAdministrator = ["admin", "superadmin"].includes(currentUser.role);
   const workflowTripNodes = workflow?.nodes
@@ -206,21 +247,24 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
       </span>
     </span>;
   };
-  const runningCount = requests.filter((request) => !isFinished(request)).length;
+  const activeRequests = requests.filter((request) => !isFinished(request));
+  const runningCount = activeRequests.length;
   const finishedCount = requests.length - runningCount;
-  const actionableCount = requests.filter((request) => request.allowedActions.some(
+  const actionableCount = activeRequests.filter((request) => request.allowedActions.some(
     (action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action),
   )).length;
-  const revisionCount = requests.filter((request) => request.status === "needs_revision").length;
+  const revisionCount = activeRequests.filter((request) => request.status === "needs_revision").length;
+  const completedCount = token ? archiveCountsLoading ? "…" : archiveCount?.completed ?? "—" : requests.filter(item => isFinished(item) && item.status === "approved").length;
+  const cancelledCount = token ? archiveCountsLoading ? "…" : archiveCount?.cancelled ?? "—" : requests.filter(item => isFinished(item) && item.status !== "approved").length;
   const filterCounts = {
     actionable: actionableCount,
     running: runningCount,
     revision: revisionCount,
-    approved: requests.filter((request) => request.status === "approved").length,
-    all: requests.length,
-    finished: finishedCount,
+    approved: activeRequests.filter((request) => request.status === "approved").length,
+    all: activeRequests.length,
+    finished: token ? archiveCountsLoading ? "…" : archiveCount ? archiveCount.completed + archiveCount.cancelled : "—" : finishedCount,
   };
-  const visibleRequests = requests.filter((request) => {
+  const visibleRequests = activeRequests.filter((request) => {
     if (filter === "actionable" && !request.allowedActions.some((action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action))) return false;
     if (filter === "running" && isFinished(request)) return false;
     if (filter === "revision" && request.status !== "needs_revision") return false;
@@ -230,7 +274,15 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
       .join(" ").toLocaleLowerCase("ru-RU").includes(query.trim().toLocaleLowerCase("ru-RU"));
   });
 
-  const openRequest = (id: string) => { setDocumentPreview(undefined); setFormOpen(false); setFormMode(null); setSelectedId(id); setDetailOpen(true); setPendingDecision(undefined); setConfirmDeleteId(""); setError(""); };
+  const loadArchivePage = useCallback(async (offset: number, signal: AbortSignal) => {
+    if (!archiveMode) return { items: [], offset, total: 0 };
+    if (token) return loadTripArchive(token, { status: archiveMode, q: query || undefined, scope: "all", offset }, signal);
+    const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
+    const items = requests.filter(item => isFinished(item) && (archiveMode === "finished" || (archiveMode === "completed" ? item.status === "approved" : item.status !== "approved")) && [item.number, item.purpose, item.destination, item.stageLabel, ...item.employeeIds.map(id => peopleById.get(id)?.name ?? "Сотрудник")].join(" ").toLocaleLowerCase("ru-RU").includes(normalizedQuery));
+    return { items: items.slice(offset, offset + 15), offset, total: items.length };
+  }, [archiveMode, token, query, requests, peopleById]);
+
+  const openRequest = (id: string, snapshot?: TripRequest) => { setSelectedSnapshot(snapshot); setDocumentPreview(undefined); setFormOpen(false); setFormMode(null); setSelectedId(id); setDetailOpen(true); setPendingDecision(undefined); setConfirmDeleteId(""); setError(""); };
   const closeDetail = () => { if (!busyRef.current) { setDetailOpen(false); setPendingDecision(undefined); setConfirmDeleteId(""); setError(""); } };
   const closeForm = () => { if (!busyRef.current) { setFormOpen(false); setFormMode(null); setError(""); } };
   const create = () => { setDetailOpen(false); setForm(emptyForm(currentUser.id)); setEmployeeQuery(""); setFormMode("create"); setFormOpen(true); setError(""); };
@@ -252,7 +304,7 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
       const existing = formMode === "edit" ? selected : undefined;
       const saved = existing ? await onUpdate(existing, payload) : await onCreate(payload);
       if (!saved) { setError("Не удалось сохранить поездку. Проверьте данные и подключение к серверу."); return; }
-      setSelectedId(saved.id);
+      setSelectedSnapshot(saved); setSelectedId(saved.id); setArchiveRevision((revision) => revision + 1);
       setFormOpen(false);
       setDetailOpen(true);
       setFormMode(null);
@@ -320,17 +372,17 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
         ? await onAction(request, action, comment, targetStage)
         : await onAction(request, action, comment);
       if (!updated) { setError(documentAction ? "Не удалось сохранить изменения приказа. Проверьте подключение и права." : "Не удалось изменить стадию. Проверьте подключение и актуальные права на заявку."); return false; }
-      if (updated.status === "approved") setFilter("approved");
-      if (updated.status === "annulled") setFilter("finished");
+      setSelectedSnapshot(updated);
+      setArchiveRevision((revision) => revision + 1);
       return true;
     } catch { setError(documentAction ? "Не удалось сохранить изменения приказа. Введённые данные сохранены." : "Не удалось изменить стадию. Карточка остаётся на прежнем месте."); return false; }
     finally { busyRef.current = false; setBusy(false); }
   };
   const act = async (request: TripRequest, action: TripAction) => {
     if (busyRef.current || !request.allowedActions.includes(action)) return;
-    if (action === "complete" || action === "complete_revision" || action === "update_order_details") { openRequest(request.id); return; }
+    if (action === "complete" || action === "complete_revision" || action === "update_order_details") { openRequest(request.id, request); return; }
     if (action === "return" || action === "reject" || action === "withdraw" || action === "annul" || action === "revise_order" || action === "cancel_revision") {
-      openRequest(request.id); setPendingDecision({ id: request.id, action }); return;
+      openRequest(request.id, request); setPendingDecision({ id: request.id, action }); return;
     }
     await commitAction(request, action);
   };
@@ -339,7 +391,7 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
     busyRef.current = true; setBusy(true); setError("");
     try {
       await onDelete(request);
-      setConfirmDeleteId(""); setSelectedId(""); setDetailOpen(false);
+      setConfirmDeleteId(""); setSelectedSnapshot(undefined); setSelectedId(""); setDetailOpen(false); setArchiveRevision((revision) => revision + 1);
     } catch { setError("Не удалось удалить заявку. Проверьте подключение и её текущий статус."); }
     finally { busyRef.current = false; setBusy(false); }
   };
@@ -352,38 +404,47 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
         <div><span className="view-kicker">Согласования · Командировки</span><h1>Согласование поездок</h1><p>Перетащите карточку на доступную стадию или откройте её для решения.</p>{canManageWorkflow && workflow ? <SlidingSegmented className="process-view-tabs" role="group" aria-label="Разделы поездок"><button type="button" className={section === "requests" ? "active" : ""} aria-pressed={section === "requests"} onClick={() => setSection("requests")}>Текущие поездки</button><button type="button" className={section === "designer" ? "active" : ""} aria-pressed={section === "designer"} onClick={() => setSection("designer")}>Конструктор маршрутов</button></SlidingSegmented> : null}</div>
         <div className="trip-header-actions">
           <Button ref={mapToggleRef} appearance="secondary" icon={<Globe24Regular />} aria-pressed={mapOpen}
-            onClick={() => { setSection("requests"); setMapOpen((open) => !open); }}>Интерактивная карта поездок</Button>
+            onClick={() => { setSection("requests"); setMapOpen(true); }}>Интерактивная карта поездок</Button>
           <Button {...restoreFocusTarget} className="ws-section-header-primary" appearance="primary" icon={<Add24Regular />} onClick={create}>Новая командировка</Button>
         </div>
       </WorkspaceSectionHeader>}
 
-      {mapOpen ? <Suspense fallback={<LoadingSkeleton layout="map" label="Загружаем карту поездок…" />}><TripWorldMap requests={requests} people={people} onOpenRequest={openRequest} onClose={() => { restoreMapFocus.current = true; setMapOpen(false); }} /></Suspense>
+      {mapOpen ? mapError ? <WorkspaceNotice tone="error" role="alert"><span>Не удалось загрузить поездки для карты.</span><Button onClick={() => setMapRetry(value => value + 1)}>Повторить</Button><Button onClick={closeMap}>Закрыть карту</Button></WorkspaceNotice> : !mapEntries ? <LoadingSkeleton layout="map" label="Загружаем карту поездок…" /> : <Suspense fallback={<LoadingSkeleton layout="map" label="Загружаем карту поездок…" />}><TripWorldMap requests={mapEntries} people={people} onOpenRequest={openRequest} onClose={closeMap} /></Suspense>
         : section === "designer" && workflow && onSaveWorkflow && onPublishWorkflow ? <><WorkspaceNotice tone="warning" className="trip-document-reminder">Для этапа «Согласование первого заместителя» выберите должность или конкретного сотрудника, затем сохраните и опубликуйте маршрут. Новые отправки закрепляют выбранного согласующего; уже отправленные заявки сохраняют прежнее назначение. Председатель и подпись приказа по-прежнему определяются настройками HR.</WorkspaceNotice><ProcessWorkflowDesigner workflow={currentTripWorkflow(workflow, positions)} processName="Маршрут поездок" accent="trip" people={people} departments={departments} positions={positions} onSave={onSaveWorkflow} onPublish={onPublishWorkflow} /></> : <>
       <div className="trip-commandbar ws2-process-toolbar workspace-queue-toolbar">
         <div className="workspace-queue-controls">
         <SlidingSegmented className="ws2-segmented" role="group" aria-label="Вид поездок">
-          <button type="button" className={view === "kanban" ? "active" : ""} aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Канбан</button>
-          <button type="button" className={view === "list" ? "active" : ""} aria-pressed={view === "list"} onClick={() => setView("list")}>Список</button>
+          <button type="button" className={!archiveMode && view === "kanban" ? "active" : ""} aria-pressed={!archiveMode && view === "kanban"} onClick={() => { setArchiveMode(undefined); setView("kanban"); }}>Канбан</button>
+          <button type="button" className={!archiveMode && view === "list" ? "active" : ""} aria-pressed={!archiveMode && view === "list"} onClick={() => { setArchiveMode(undefined); setView("list"); }}>Список</button>
         </SlidingSegmented>
         <SlidingSegmented className="ws2-segmented workspace-queue-filters" role="group" aria-label="Фильтр поездок">
-          {([["all", "Все"], ["actionable", "Нужно моё решение"], ["running", "В работе"], ["revision", "На доработке"], ["approved", "Утверждено"], ["finished", "Завершённые"]] as const).map(([key, label]) => <button type="button" key={key} className={filter === key ? "active" : ""} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}<span className="approval-filter-count">{filterCounts[key]}</span></button>)}
+          {([["all", "Все"], ["actionable", "Нужно моё решение"], ["running", "В работе"], ["revision", "На доработке"], ["approved", "Утверждено"], ["finished", "Завершённые"]] as const).map(([key, label]) => <button type="button" key={key} className={(key === "finished" ? archiveMode === "finished" : !archiveMode && filter === key) ? "active" : ""} aria-pressed={key === "finished" ? archiveMode === "finished" : !archiveMode && filter === key} onClick={() => { if (key === "finished") setArchiveMode("finished"); else { setArchiveMode(undefined); setFilter(key); } }}>{label}<span className="approval-filter-count">{filterCounts[key]}</span></button>)}
         </SlidingSegmented>
+        <div className="trip-archive-actions" role="group" aria-label="Архив поездок">
+          <Button aria-pressed={archiveMode === "completed"} onClick={() => setArchiveMode(archiveMode === "completed" ? undefined : "completed")}>Выполненные <span className="approval-filter-count">{completedCount}</span></Button>
+          <Button aria-pressed={archiveMode === "cancelled"} onClick={() => setArchiveMode(archiveMode === "cancelled" ? undefined : "cancelled")}>Отменённые <span className="approval-filter-count">{cancelledCount}</span></Button>
+        </div>
         </div>
         <Input contentBefore={<Search20Regular />} className="trip-search" aria-label="Поиск поездок" placeholder="Цель, город, сотрудник или номер" value={query} onChange={(_, data) => setQuery(data.value)} />
       </div>
       {feedback}
-      {visibleRequests.length === 0 ? <WorkspaceNotice tone="info" className="trip-board-help" role="status"><span>{requests.length ? "По выбранным фильтрам поездок нет. Измените поиск или выберите «Все»." : "Поездок пока нет. Создайте первую командировку — она появится в колонке «Запуск»."}</span></WorkspaceNotice> : null}
-      {view === "kanban" ? (
+      {!archiveMode && visibleRequests.length === 0 ? <WorkspaceNotice tone="info" className="trip-board-help" role="status"><span>{requests.length ? "По выбранным фильтрам поездок нет. Измените поиск или выберите «Все»." : "Поездок пока нет. Создайте первую командировку — она появится в колонке «Запуск»."}</span></WorkspaceNotice> : null}
+      {archiveMode ? <WindowedArchiveList<TripRequest>
+        ariaLabel="Архив поездок" resetKey={`${archiveMode}:${query}:${archiveRevision}`}
+        loadPage={loadArchivePage} getKey={item => item.id}
+        renderItem={request => <button className="trip-list-item" onClick={() => openRequest(request.id, request)} type="button"><span><strong>{request.number}</strong><Badge appearance="tint">{request.stageLabel}</Badge></span><b className="trip-list-title" title={request.destination}>{request.destination}</b><small>{request.startDate} — {request.endDate} · {request.statusLabel}</small>{participantSummary(request)}</button>}
+      /> : view === "kanban" ? (
         <SpatialBoard canDrop={(id, target) => { const request = requests.find(item => item.id === id); const action = request && tripDropAction(request, target as TripStage, isAdministrator); return !busy && !!action && !(request && (action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); }} onMove={async (id, target) => { const request = requests.find(item => item.id === id); const targetStage = target as TripStage; const action = request && tripDropAction(request, targetStage, isAdministrator); if (request && action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request))) { if (action === "move") await commitAction(request, action, `Перенос на этап «${displayTripColumns.find((column) => column.key === targetStage)?.label ?? targetStage}»`, targetStage); else await act(request, action); } }}>
         <div className="approval-kanban trip-kanban middle-pan-surface" role="region" tabIndex={0} aria-label="Стадии поездок" aria-busy={busy} {...boardPan}>
-          {displayTripColumns.map((column) => {
+          {displayTripColumns.filter(column => column.key !== "rejected" && (column.key !== "approved" || activeRequests.some(request => request.stage === "approved"))).map((column) => {
+            const columnLabel = column.key === "approved" ? "Переоформление приказа" : column.label;
             const items = visibleRequests.filter((request) => request.stage === column.key);
             return <SpatialLane id={column.key} key={column.key} data-stage-key={column.key} className={`approval-column trip-column `}
               style={{ "--approval-stage-color": column.color, "--approval-stage-ink": "#111111" } as CSSProperties}
-              aria-label={`${column.label}: ${items.length} поездок`}>
-              <header><strong title={column.label}>{column.label}</strong><span className="approval-column-count" aria-label={`${items.length} поездок`}>{items.length}</span></header>
-              <div className="approval-column-total" aria-label={`${items.length} поездок на этапе «${column.label}»`}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
-              <div className="approval-column-stack" tabIndex={0} aria-label={`Поездки на этапе «${column.label}»`}>
+              aria-label={`${columnLabel}: ${items.length} поездок`}>
+              <header><strong title={columnLabel}>{columnLabel}</strong><span className="approval-column-count" aria-label={`${items.length} поездок`}>{items.length}</span></header>
+              <div className="approval-column-total" aria-label={`${items.length} поездок на этапе «${columnLabel}»`}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
+              <div className="approval-column-stack" tabIndex={0} aria-label={`Поездки на этапе «${columnLabel}»`}>
                 {items.map((request) => {
                   const forward = request.allowedActions.find((action) => action === "submit" || action === "resubmit" || action === "approve" || action === "complete");
                   const movable = !busy && displayTripColumns.some((target) => { const action = tripDropAction(request, target.key, isAdministrator); return action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); });
@@ -543,8 +604,8 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
           </form>) : null}
         </DialogSurface>
       </Dialog>
-      {documentPreview ? <Suspense fallback={<span role="status">Открываем документ…</span>}><ExternalFileViewer key={`${documentPreview.id}:${documentPreview.kind}:${documentPreview.updatedAt}`} attachment={documentPreview} onClose={() => setDocumentPreview(undefined)} onLoad={loadDocumentPreview} onLoadOffice={loadBriefOffice} onDownload={() => { const request = requests.find(item => item.id === documentPreview.id); if (request) return downloadDocument(request, documentPreview.kind); }} downloadLabel={documentPreview.isResolution ? "Скачать оригинал" : undefined} onEdit={documentPreview.kind === "brief-preview" && selected?.id === documentPreview.id && selected.canEdit ? () => { setDocumentPreview(undefined); setBriefEditorRequest(selected); } : undefined} editLabel="Редактировать билдирги" /></Suspense> : null}
-      {briefEditorRequest && <TripBriefEditor key={briefEditorRequest.id} request={briefEditorRequest} onClose={() => setBriefEditorRequest(undefined)} onSave={onUpdate} onSaved={saved => { setBriefEditorRequest(undefined); setSelectedId(saved.id); openDocument(saved, "brief-preview"); }} />}
+      {documentPreview ? <Suspense fallback={<span role="status">Открываем документ…</span>}><ExternalFileViewer key={`${documentPreview.id}:${documentPreview.kind}:${documentPreview.updatedAt}`} attachment={documentPreview} onClose={() => setDocumentPreview(undefined)} onLoad={loadDocumentPreview} onLoadOffice={loadBriefOffice} onDownload={() => { const request = selected?.id === documentPreview.id ? selected : requests.find(item => item.id === documentPreview.id); if (request) return downloadDocument(request, documentPreview.kind); }} downloadLabel={documentPreview.isResolution ? "Скачать оригинал" : undefined} onEdit={documentPreview.kind === "brief-preview" && selected?.id === documentPreview.id && selected.canEdit ? () => { setDocumentPreview(undefined); setBriefEditorRequest(selected); } : undefined} editLabel="Редактировать билдирги" /></Suspense> : null}
+      {briefEditorRequest && <TripBriefEditor key={briefEditorRequest.id} request={briefEditorRequest} onClose={() => setBriefEditorRequest(undefined)} onSave={onUpdate} onSaved={saved => { setBriefEditorRequest(undefined); setSelectedSnapshot(saved); setSelectedId(saved.id); setArchiveRevision((revision) => revision + 1); openDocument(saved, "brief-preview"); }} />}
     </section>
   );
 }

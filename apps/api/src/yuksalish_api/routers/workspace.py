@@ -83,7 +83,12 @@ from yuksalish_api.repository import (
     get_trip_request,
     list_task_project_options,
     load_feed_post,
+    load_payment_archive,
+    load_payment_archive_counts,
     load_task_history,
+    load_trip_archive,
+    load_trip_archive_counts,
+    load_trip_map,
     load_workspace,
     mark_all_notifications_read,
     mark_chat_read,
@@ -91,6 +96,8 @@ from yuksalish_api.repository import (
     mark_notification_read,
     pin_feed_post,
     publish_workflow,
+    read_approval_request,
+    read_trip_request,
     remove_task_dependency,
     remove_task_participant,
     reopen_completed_task,
@@ -128,7 +135,12 @@ from yuksalish_api.workspace_schemas import (
     AbsenceRequestResponse,
     AbsenceWriteRequest,
     ApprovalActionRequest,
+    ApprovalArchiveCounts,
+    ApprovalArchiveScope,
+    ApprovalArchiveStatus,
+    ApprovalRequestDetail,
     ApprovalRequestResponse,
+    ArchivePage,
     AttachmentOwnerType,
     AttachmentResponse,
     CalendarEventResponse,
@@ -170,6 +182,7 @@ from yuksalish_api.workspace_schemas import (
     TaskProjectOption,
     TaskResponse,
     TripActionRequest,
+    TripMapResponse,
     TripRequestResponse,
     UpdateApprovalRequest,
     UpdateCalendarEventRequest,
@@ -254,9 +267,12 @@ def _safe_file_name(value: str) -> str:
 async def workspace_bootstrap(
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
+    approval_archive: Annotated[Literal["windowed"] | None, Query(alias="approvalArchive")] = None,
 ) -> WorkspaceBootstrapResponse:
     try:
-        return await load_workspace(connection, current_user)
+        return await load_workspace(
+            connection, current_user, windowed_approval_archive=approval_archive == "windowed",
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 
@@ -1106,6 +1122,50 @@ async def post_publish_workflow(
     return result
 
 
+ArchiveQuery = Annotated[str, Query(alias="q", max_length=240)]
+ArchiveOffset = Annotated[int, Query(ge=0)]
+
+
+@router.get("/approval-requests/archive")
+async def payment_archive(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    status: ApprovalArchiveStatus,
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+    offset: ArchiveOffset = 0,
+) -> ArchivePage[ApprovalRequestResponse]:
+    try:
+        return await load_payment_archive(connection, current_user, status, query, scope, offset)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/archive/counts")
+async def payment_archive_counts(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+) -> ApprovalArchiveCounts:
+    try:
+        return await load_payment_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/{request_id}")
+async def approval_request_detail(
+    request_id: UUID,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> ApprovalRequestDetail:
+    try:
+        return await read_approval_request(connection, current_user, request_id)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
 @router.post("/approval-requests", response_model=ApprovalRequestResponse, status_code=201)
 async def post_approval_request(
     payload: CreateApprovalRequest,
@@ -1271,6 +1331,57 @@ async def post_absence_action(
         raise _translate_absence(error) from error
     await _event_bus(request).publish({"type": "absence.updated", "entityId": result.id})
     return result
+
+
+@router.get("/trip-requests/archive")
+async def trip_archive(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    status: ApprovalArchiveStatus,
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+    offset: ArchiveOffset = 0,
+) -> ArchivePage[TripRequestResponse]:
+    try:
+        return await load_trip_archive(connection, current_user, status, query, scope, offset)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/archive/counts")
+async def trip_archive_counts(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+) -> ApprovalArchiveCounts:
+    try:
+        return await load_trip_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/map")
+async def trip_map(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> TripMapResponse:
+    try:
+        return await load_trip_map(connection, current_user)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/{request_id}")
+async def trip_request_detail(
+    request_id: UUID,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> TripRequestResponse:
+    try:
+        return await read_trip_request(connection, current_user, request_id)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
 
 
 @router.post("/trip-requests", response_model=TripRequestResponse, status_code=201)

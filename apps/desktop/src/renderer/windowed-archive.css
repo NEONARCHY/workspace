@@ -1,0 +1,115 @@
+.windowed-archive {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 12px;
+  overflow: hidden;
+}
+.windowed-archive-scroll.process-record-list {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 160px;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 4px 4px 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  overscroll-behavior-y: contain;
+}
+.windowed-archive-scroll > [data-archive-record] { flex: none; min-width: 0; }
+.windowed-archive-scroll .process-record-row { width: 100%; }
+.archive-page-control { flex: none; align-self: center; }
+.archive-window-range { flex: none; color: var(--colorNeutralForeground3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.windowed-archive > .archive-loading { flex: 1 1 auto; min-height: 240px; overflow: hidden; }
+.approval-archive-actions, .trip-archive-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  margin-left: auto;
+}
+.approval-archive-actions > button, .trip-archive-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ws-theme-surface, var(--colorNeutralBackground2));
+  color: var(--colorNeutralForeground2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-width: 0;
+}
+.approval-archive-actions > button[aria-pressed="true"], .trip-archive-actions > button[aria-pressed="true"] {
+  background: var(--colorNeutralBackground3Selected, var(--colorNeutralBackground3));
+  color: var(--colorBrandForeground1);
+}
+.approval-archive-actions > button:hover, .trip-archive-actions > button:hover {
+  background: var(--colorNeutralBackground3Hover, var(--colorNeutralBackground3));
+}
+@media (min-width: 1200px) {
+  body .app-provider :is(.approvals-view, .trips-view) .workspace-queue-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 12px;
+    align-items: center;
+  }
+  body .app-provider :is(.approvals-view, .trips-view) .workspace-queue-controls { display: contents; }
+  body .app-provider :is(.approvals-view, .trips-view) .workspace-queue-controls > .ws2-segmented:not(.workspace-queue-filters) { grid-area: 1 / 1; justify-self: start; }
+  body .app-provider :is(.approvals-view, .trips-view) .workspace-queue-filters { grid-area: 2 / 1; width: 100%; min-width: 0; }
+  body .app-provider :is(.approvals-view, .trips-view) :is(.approval-archive-actions, .trip-archive-actions) { grid-area: 2 / 2; justify-content: end; width: 100%; }
+  body .app-provider :is(.approvals-view, .trips-view) :is(.approval-search, .trip-search) { grid-area: 1 / 2; width: 100%; max-width: none; }
+}
+@media (max-width: 640px) {
+  .approval-archive-actions, .trip-archive-actions { width: 100%; margin-left: 0; gap: 8px; }
+  .approval-archive-actions > button, .trip-archive-actions > button { flex: 1; justify-content: center; min-height: 44px; }
+  .windowed-archive { gap: 8px; }
+}
+@media (max-width: 1023px), (max-width: 1366px) and (any-pointer: coarse) {
+  /* The trip page normally lets non-board children grow with the page. Keep
+     this bounded stream scrollable so edge paging follows the visible list. */
+  .web-platform .trips-view > .windowed-archive {
+    flex: 1 1 auto;
+    min-height: 240px;
+    max-height: max(240px, calc(100dvh - 400px));
+  }
+}
+/* Archive rows stay within their own rail and use surface contrast instead of frames. */
+body .app-provider .windowed-archive-scroll :is(.process-record-row, .trip-list-item) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  box-shadow: none;
+}
+@media (max-width: 640px) {
+  body .app-provider .windowed-archive-scroll .process-record-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 12px;
+  }
+  .windowed-archive-scroll .process-record-primary { grid-column: 1 / -1; }
+  .windowed-archive-scroll .process-record-primary strong {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .windowed-archive-scroll .process-record-arrow { display: none; }
+  .windowed-archive-scroll .process-record-person,
+  .windowed-archive-scroll .process-record-fact { min-width: 0; }
+  body .app-provider .windowed-archive-scroll .trip-list-item { padding: 12px; border-radius: 12px; background: var(--ws-theme-surface, var(--colorNeutralBackground2)); }
+  .windowed-archive-scroll .trip-list-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+}

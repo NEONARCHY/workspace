@@ -5,6 +5,7 @@ import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
 import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
 import type { ChairmanMemo, ChairmanMemoContext, ChairmanMemoFields, ChairmanMemoRegistry } from "@yuksalish/contracts";
 import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
+import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, TripMapEntry } from "@yuksalish/contracts";
 
 import type { TeamApprovalInbox, TeamApprovalInboxKind } from "@yuksalish/contracts";
 import type { DossierAccessSettings, DossierContext, DossierDetail, DossierFields, DossierHistory, DossierImportPreview, DossierPermissions, DossierReminder, DossierReminderAnswer, DossierSummary, PersonnelPhotoCard, PhotoRosterExport, PhotoRosterFormat } from "@yuksalish/contracts";
@@ -1461,7 +1462,50 @@ export function createDevelopmentSession(username: string): Promise<DevelopmentS
 }
 
 export function loadWorkspace(token: string): Promise<WorkspaceBootstrap> {
-  return apiRequest<WorkspaceBootstrap>("/workspace/bootstrap", {}, token);
+  return apiRequest<WorkspaceBootstrap>("/workspace/bootstrap?approvalArchive=windowed", {}, token);
+}
+
+export interface ApprovalArchiveQuery {
+  readonly status: ApprovalArchiveStatus;
+  readonly q?: string;
+  readonly scope?: ApprovalArchiveScope;
+  readonly offset?: number;
+}
+
+function archiveQuery(options: Pick<ApprovalArchiveQuery, "q" | "scope"> & Partial<Pick<ApprovalArchiveQuery, "offset" | "status">>): string {
+  const query = new URLSearchParams({ scope: options.scope ?? "all" });
+  if (options.status) { query.set("status", options.status); query.set("limit", "15"); query.set("offset", String(Math.max(0, Math.trunc(options.offset ?? 0)))); }
+  if (options.q?.trim()) query.set("q", options.q.trim());
+  return query.toString();
+}
+
+export function loadPaymentArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<ApprovalRequestSummary>> {
+  return apiRequest(`/approval-requests/archive?${archiveQuery(options)}`, { signal }, token);
+}
+
+export function loadTripArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<TripRequest>> {
+  return apiRequest(`/trip-requests/archive?${archiveQuery(options)}`, { signal }, token);
+}
+
+export function loadPaymentArchiveCounts(token: string, options: Pick<ApprovalArchiveQuery, "q" | "scope"> = {}, signal?: AbortSignal): Promise<ApprovalArchiveCounts> {
+  return apiRequest(`/approval-requests/archive/counts?${archiveQuery(options)}`, { signal }, token);
+}
+
+export function loadTripArchiveCounts(token: string, options: Pick<ApprovalArchiveQuery, "q" | "scope"> = {}, signal?: AbortSignal): Promise<ApprovalArchiveCounts> {
+  return apiRequest(`/trip-requests/archive/counts?${archiveQuery(options)}`, { signal }, token);
+}
+
+export function loadPaymentRequestDetail(token: string, id: string, signal?: AbortSignal): Promise<ApprovalRequestDetail> {
+  return apiRequest(`/approval-requests/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export function loadTripRequestDetail(token: string, id: string, signal?: AbortSignal): Promise<TripRequest> {
+  return apiRequest(`/trip-requests/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export async function loadTripMapEntries(token: string, signal?: AbortSignal): Promise<readonly TripMapEntry[]> {
+  const response = await apiRequest<{ readonly items: readonly TripMapEntry[] }>("/trip-requests/map", { signal }, token);
+  return response.items;
 }
 
 export function deleteWorkspaceNotification(token: string, id: string): Promise<void> {
