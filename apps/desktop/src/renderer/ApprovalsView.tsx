@@ -1,3 +1,4 @@
+import { DecisionStatus } from "./TeamDecisionFrame";
 import { formatRussianDateTime } from "./date-time-format";
 import { TaskPersonAvatar as PersonAvatar } from "./TaskPersonAvatar";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -1054,6 +1055,9 @@ export function ApprovalsView({
   useEffect(() => { selectedRequestIdRef.current = selectedRequestId; }, [selectedRequestId]);
   const [archiveMode, setArchiveMode] = useState<ArchiveMode | null>(null);
   const [archiveRevision, setArchiveRevision] = useState(0);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [detailFailureKey, setDetailFailureKey] = useState<string>();
+  const detailKey = JSON.stringify([selectedRequestId, token, detailRetry]);
   const [detailSnapshot, setDetailSnapshot] = useState<{ request: ApprovalRequestSummary; attachments: readonly WorkspaceAttachment[] }>();
   const [detailTab, setDetailTab] = useState<ApprovalDetailTab>("overview");
   const [actionBusy, setActionBusy] = useState(false);
@@ -1185,11 +1189,11 @@ export function ApprovalsView({
   useEffect(() => {
     if (!selectedRequestId || (!archiveMode && requests.some((request) => request.id === selectedRequestId))) return;
     const controller = new AbortController();
-    void loadPaymentRequestDetail(token, selectedRequestId, controller.signal).then(setDetailSnapshot).catch((error: unknown) => {
-      if (!controller.signal.aborted) setActionError(error instanceof Error ? error.message : "Не удалось загрузить заявку");
+    void loadPaymentRequestDetail(token, selectedRequestId, controller.signal).then(detail => { if (!controller.signal.aborted) setDetailSnapshot(detail); }).catch((error: unknown) => {
+      if (!controller.signal.aborted) { setDetailFailureKey(detailKey); setActionError(error instanceof Error ? error.message : "Не удалось загрузить заявку"); }
     });
     return () => controller.abort();
-  }, [selectedRequestId, requests, token, archiveMode]);
+  }, [selectedRequestId, requests, token, archiveMode, detailRetry, detailKey]);
   const detailAttachments = useMemo(() => {
     const merged = new Map(attachments.map((attachment) => [attachment.id, attachment]));
     for (const attachment of detailSnapshot?.attachments ?? []) merged.set(attachment.id, attachment);
@@ -1661,6 +1665,7 @@ export function ApprovalsView({
 
   return (
     <section data-dialog-only={dialogOnly || undefined} className="workspace-view workspace-queue approvals-view workflow-process-view" aria-label="Согласования">
+{dialogOnly && selectedRequestId && !selectedRequest ? <DecisionStatus loading={Boolean(token) && detailFailureKey !== detailKey} onClose={closeDetail} onRetry={async () => { setActionError(""); setDetailRetry(value => value + 1); }} /> : null}
 {!dialogOnly && <>
       <WorkspaceSectionHeader motif="payments" className="section-toolbar approvals-toolbar workflow-hero-header">
         <div>

@@ -1,3 +1,4 @@
+import { DecisionStatus } from "./TeamDecisionFrame";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { WindowedArchiveList } from "./WindowedArchiveList";
 import { useApprovalArchiveCounts } from "./useApprovalArchiveCounts";
@@ -131,6 +132,9 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     if (detailFocusFrame.current !== undefined) window.cancelAnimationFrame(detailFocusFrame.current);
   }, []);
   const [selectedId, setSelectedId] = useState(focusRequestId ?? "");
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [detailFailureKey, setDetailFailureKey] = useState<string>();
+  const detailKey = JSON.stringify([selectedId, token, detailRetry]);
   const [selectedSnapshot, setSelectedSnapshot] = useState<TripRequest>();
   const [archiveMode, setArchiveMode] = useState<"completed" | "cancelled" | "finished">();
   const [archiveRevision, setArchiveRevision] = useState(0);
@@ -204,10 +208,10 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     if (!selectedId || !detailOpen || selected || !token) return;
     const controller = new AbortController();
     void loadTripRequestDetail(token, selectedId, controller.signal).then(request => { if (!controller.signal.aborted) setSelectedSnapshot(request); }).catch(() => {
-      if (!controller.signal.aborted) setError("Не удалось загрузить карточку поездки.");
+      if (!controller.signal.aborted) { setDetailFailureKey(detailKey); setError("Не удалось загрузить карточку поездки."); }
     });
     return () => controller.abort();
-  }, [selectedId, detailOpen, selected, token]);
+  }, [selectedId, detailOpen, selected, token, detailRetry, detailKey]);
   const { counts: archiveCount, loading: archiveCountsLoading } = useApprovalArchiveCounts(token, "trips", query, "all", archiveCounts, archiveRevision);
   const canChooseOthers = ["manager", "admin", "superadmin"].includes(currentUser.role);
   const isAdministrator = ["admin", "superadmin"].includes(currentUser.role);
@@ -399,6 +403,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
 
   return (
     <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue bp7-view trips-view trip-view workflow-process-view${mapOpen ? " trip-map-mode" : ""}`} aria-label="Согласование поездок">
+{dialogOnly && selectedId && !selected ? <DecisionStatus loading={Boolean(token) && detailFailureKey !== detailKey} onClose={() => { setDetailOpen(false); setSelectedId(""); onDialogClose?.(); }} onRetry={async () => { setError(""); setDetailRetry(value => value + 1); }} /> : null}
 {!dialogOnly && <>
       {!mapOpen && <WorkspaceSectionHeader motif="trips" className="bp7-header workflow-hero-header">
         <div><span className="view-kicker">Согласования · Командировки</span><h1>Согласование поездок</h1><p>Перетащите карточку на доступную стадию или откройте её для решения.</p>{canManageWorkflow && workflow ? <SlidingSegmented className="process-view-tabs" role="group" aria-label="Разделы поездок"><button type="button" className={section === "requests" ? "active" : ""} aria-pressed={section === "requests"} onClick={() => setSection("requests")}>Текущие поездки</button><button type="button" className={section === "designer" ? "active" : ""} aria-pressed={section === "designer"} onClick={() => setSection("designer")}>Конструктор маршрутов</button></SlidingSegmented> : null}</div>

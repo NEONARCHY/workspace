@@ -273,6 +273,35 @@ describe("Trip approvals interaction", async () => {
     expect(screen.getByRole("button", { name: /Завершённые/ })).toHaveTextContent("—");
   });
 
+  it("shows a failed deep-link dialog and retries until the trip opens", async () => {
+    let rejectFirst!: (reason: Error) => void;
+    const archived = { ...request, status: "approved" as const, stage: "approved" as const, allowedActions: [] };
+    const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; })).mockResolvedValueOnce(archived);
+    const onClose = vi.fn();
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" dialogOnly onDialogClose={onClose} focusRequestId={request.id} requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(screen.getByRole("status")).toHaveTextContent("Загружаем карточку");
+    rejectFirst(new Error("403"));
+    expect(await screen.findByRole("dialog", { name: /Запрос недоступен/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Обновить данные" }));
+    expect(await screen.findByRole("dialog", { name: archived.destination })).toBeInTheDocument();
+    expect(detail).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть карточку поездки" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+  it("aborts pending deep-link detail after closing the status dialog", async () => {
+    let resolve!: (value: TripRequest) => void;
+    const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockImplementation(() => new Promise(done => { resolve = done; }));
+    const onClose = vi.fn();
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" dialogOnly onDialogClose={onClose} focusRequestId={request.id} requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    const signal = detail.mock.calls[0]![2]!;
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(signal.aborted).toBe(true);
+    resolve(request);
+    await Promise.resolve();
+    expect(screen.queryByRole("dialog", { name: request.destination })).not.toBeInTheDocument();
+  });
+
   it("loads a terminal deep link even when active requests omit it", async () => {
     const archived = { ...request, status: "approved" as const, stage: "approved" as const, allowedActions: [] };
     const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockResolvedValue(archived);

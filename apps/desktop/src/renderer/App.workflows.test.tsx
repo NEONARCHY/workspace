@@ -127,7 +127,7 @@ describe("corporate workspace authentication alpha", () => {
   });
 
   it("opens a structured payment card and advances it by a protected board drop", async () => {
-    const fetchMock = mockServer();
+    const fetchMock = mockServer({ withNextApprovalStage: true });
     render(<App />);
     await loginToWorkspace("aziza", "payment_requests");
     clickWithFocus(await screen.findByRole("button", { name: "Новая заявка" }));
@@ -172,7 +172,7 @@ describe("corporate workspace authentication alpha", () => {
     })).closest("article");
     expect(card).not.toBeNull();
     installSpatialGeometry();
-    const targetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const targetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(card!, targetColumn);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -184,11 +184,11 @@ describe("corporate workspace authentication alpha", () => {
     ));
     await waitFor(() => expect(targetColumn.querySelector(".approval-board-card")).not.toBeNull());
     expect(screen.getByLabelText("Сумма в колонке «Согласование»")).toHaveTextContent("0 UZS");
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
     changeField(screen.getByLabelText("Поиск заявок"), { target: { value: "Нет такого названия" } });
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("0 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("0 UZS");
     changeField(screen.getByLabelText("Поиск заявок"), { target: { value: "" } });
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
   }, 30_000);
 
   it("marks only subsidy-route payment cards with the alternate approver", async () => {
@@ -210,7 +210,7 @@ describe("corporate workspace authentication alpha", () => {
   });
 
   it("keeps a payment card in place after a rejected board move and allows retry", async () => {
-    const fetchMock = mockServer({ failApprovalActionOnce: true });
+    const fetchMock = mockServer({ failApprovalActionOnce: true, withNextApprovalStage: true });
     render(<App />);
     await loginToWorkspace("aziza", "payment_requests");
     clickWithFocus(await screen.findByRole("button", { name: "Новая заявка" }));
@@ -227,12 +227,12 @@ describe("corporate workspace authentication alpha", () => {
     const card = openCard.closest("article");
     expect(card).not.toBeNull();
     installSpatialGeometry();
-    const targetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const targetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(card!, targetColumn);
 
     await waitFor(() => expect(document.querySelector(".approval-board-notice")).toHaveTextContent("Этап уже изменён"));
     expect(card!.closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Согласование: 1 /);
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("0 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("0 UZS");
 
     // A rejected spatial drop visibly settles back to its source before the
     // next drag is accepted; retry must still use the same protected action.
@@ -244,13 +244,15 @@ describe("corporate workspace authentication alpha", () => {
       .getByRole("button", { name: "Открыть заявку №502: Заявка с повтором" })
       .closest("article");
     expect(retryCard).not.toBeNull();
-    const retryTargetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const retryTargetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(retryCard!, retryTargetColumn);
     await waitFor(() => expect(screen
       .getByRole("button", { name: "Открыть заявку №502: Заявка с повтором" })
-      .closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Согласовано: 1 /));
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
-    expect(fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith("/approval-requests/server-request/actions") && options?.method === "POST")).toHaveLength(2);
+      .closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Следующее согласование: 1 /));
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
+    const attempts = fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith("/approval-requests/server-request/actions") && options?.method === "POST");
+    expect(attempts).toHaveLength(2);
+    expect(attempts.every(([, options]) => JSON.parse(String(options?.body)).action === "approve")).toBe(true);
   });
 
   it("edits a returned request and resubmits its new version", async () => {
