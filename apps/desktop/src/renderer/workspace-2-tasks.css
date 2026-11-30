@@ -15,7 +15,17 @@
 /* Selection changes the surface, not the labels' width or the group's position. */
 .tasks-view .view-switch > button { font-weight: 600; }
 .tasks-view .task-calendar-navigation-slot { flex: 0 0 auto; min-height: 36px; }
-.tasks-view .task-toolbar-actions { flex-wrap: wrap; }
+.tasks-view .task-calendar-navigation-slot:empty, .tasks-view .task-view-navigation:has(> .task-calendar-navigation-slot:only-child:empty) { display: none; }
+.tasks-view .task-view-navigation { display: flex; grid-column: 1 / -1; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; min-width: 0; }
+.tasks-view .task-view-navigation .view-switch { min-width: 0; max-width: 100%; }
+@media (min-width: 701px) {
+  html:root body .app-provider .tasks-view.workspace-queue .ws-section-header.task-section-header {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding-block: 16px;
+  }
+  body .app-provider .tasks-view.workspace-queue .ws-section-header.task-section-header .task-header-copy h1 { margin: 0; }
+  body .app-provider .tasks-view .task-toolbar-actions { display: flex; flex-wrap: nowrap; width: auto; gap: 8px; }
+  body .app-provider .tasks-view .task-toolbar-actions > .fui-Button { min-height: 36px; height: 36px; }
+}
 .app-provider .tasks-view .workspace-select.task-role-filter { height: 36px; min-height: 36px; padding: 0; }
 .app-provider .tasks-view .workspace-select.task-role-filter { flex: 0 0 184px; width: 184px; }
 .tasks-view .task-role-filter .fui-Dropdown__button { white-space: nowrap; align-items: center; }

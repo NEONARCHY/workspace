@@ -1,15 +1,9 @@
 /* Shared mobile queue geometry. Keep full records in the existing detail dialog. */
 .record-mobile-range, .record-mobile-page-position { display: none; }
-body .app-provider .task-toolbar-actions > .task-domain-tabs { flex: none; align-self: center; width: 300px; margin: 0; padding: 4px; }
 body .app-provider .task-domain-tabs .fui-Tab { white-space: nowrap; }
-.task-domain-letter-navigation { flex: none; }
 @media (forced-colors: none) {
   html:root body .app-provider :is(.tasks-view, .grants-view) .record-status-badge { outline: none; }
   html:root body .app-provider :is(.tasks-view, .grants-view) .record-status-badge::after { border: 0; }
-}
-@media (min-width: 701px) {
-  html:root body .app-provider .tasks-view.workspace-queue .ws-section-header.task-header-with-domains { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 780px); }
-  body .app-provider .tasks-view.workspace-queue .task-header-with-domains .task-toolbar-actions { flex-basis: auto; width: 100%; }
 }
 
 @media (max-width: 700px) {
@@ -33,19 +27,15 @@ body .app-provider .task-domain-tabs .fui-Tab { white-space: nowrap; }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .ws-section-header .fui-Button:hover { background: var(--ws-selected); }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .ws-section-header .ws-section-header-primary { background: #006779; color: white; }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .ws-section-header .ws-section-header-primary:hover { background: #005569; }
-  body .app-provider .tasks-view .task-mobile-view { grid-column: 1 / -1; }
+  body .app-provider .tasks-view .task-header-copy { grid-column: 1 / -1; }
+  body .app-provider .tasks-view .task-mobile-view { grid-column: 1; }
+  body .app-provider .tasks-view .task-toolbar-actions { grid-column: 2; }
   body .app-provider .tasks-view .task-calendar-navigation-slot { grid-column: 1 / -1; }
   body .app-provider .tasks-view .task-calendar-navigation-slot:empty { display: none; }
-  /* The domain switch replaces the redundant heading on phones, leaving one action row. */
-  body .app-provider .tasks-view .task-header-with-domains .task-header-copy { position: absolute; max-width: 1px; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-  body .app-provider .tasks-view .task-header-with-domains .task-toolbar-actions { grid-row: 2; grid-column: 2; }
-  body .app-provider .tasks-view .ws-section-header > .task-domain-tabs { grid-row: 1; grid-column: 1 / -1; width: 100%; margin: 0; padding: 0; background: transparent; }
-  body .app-provider .task-domain-tabs .fui-Tab { min-height: 44px; height: 44px; }
-  body .app-provider .task-domain-tabs .fui-Tab__content { white-space: nowrap; }
-  body .app-provider .tasks-view .task-header-with-domains .task-mobile-view { grid-row: 2; grid-column: 1; }
-  html:root body .app-provider .tasks-view.workspace-view.workspace-queue:not([data-dialog-only]) .ws-section-header.task-header-with-domains { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
-  body .app-provider .tasks-view .task-header-with-domains .task-mobile-view { margin-right: 4px; }
-  body .app-provider .task-domain-letter-navigation .task-domain-tabs { width: 100%; margin-bottom: 8px; }
+  /* Source tabs stay outside the header; the phone toolbar has one action row. */
+  body .app-provider .task-domain-workspace .task-header-copy { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  body .app-provider .task-domain-tabs .fui-Tab { min-height: 44px; }
+  body .app-provider .tasks-view .task-view-navigation { grid-column: 1 / -1; }
 
   body .app-provider .tasks-view.workspace-queue .tasks-main { gap: 8px; }
   body .app-provider .tasks-view.workspace-queue .task-workbench-summary { gap: 8px; padding: 0; }

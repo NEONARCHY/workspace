@@ -271,7 +271,7 @@ async function measure(page, selector) {
         if (endpoint.includes("/approval-inbox/")) return send({ enabled: false, items: [] });
         if (endpoint === "/project-hub" || endpoint.includes("/targets")) return send(planningSuite ? data.hub : { projects: [], workstreams: [], items: [], requests: [] });
         if (mobileQueuesSuite && endpoint === '/task-plans') return send(data.mobilePlans);
-        if (mobileQueuesSuite && endpoint === '/task-proposals/import/context') return send({ canImport: true, chairUserId: data.user.id, chairName: data.user.name, configurationError: null });
+        if ((mobileQueuesSuite || taskSpacingSuite) && endpoint === '/task-proposals/import/context') return send({ canImport: true, chairUserId: data.user.id, chairName: data.user.name, configurationError: null });
         if (endpoint.includes("/task-plans") || endpoint.includes("/task-proposals")) return send([]);
         if (endpoint.includes("/dossier/reminder")) return send({ period: "2026-11", dueDate: "2026-11-25", due: false, status: "no_changes", respondedAt: null });
         if (endpoint === "/leave-requests/context") return send({ hrUserId: data.people[0].id, deputyUserId: data.people[1].id, canConfigureSignature: false, signatureReady: true, tenureRules: [], canEditTenureRules: false });
@@ -326,6 +326,7 @@ async function measure(page, selector) {
       await page.getByLabel(/Пароль/).fill("qa-only-password");
       await page.getByRole("button", { name: "Войти", exact: true }).click(); await page.locator(".app-shell").waitFor();
       for (const section of sections) {
+        let taskHeader;
         // Isolate responsive content geometry from the separately tested rail drawer.
         await page.setViewportSize({ width: 1440, height: 960 }); await settle(page);
         if (personalSuite) {
@@ -373,13 +374,24 @@ async function measure(page, selector) {
         if (registrySuite && section.id === "mail") await page.locator('.mail-row').first().waitFor();
         if (calendarSurfacesSuite && section.id === 'tasks') {
           await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Список', exact: true }).click();
+          await page.setViewportSize({ width, height });
           await settle(page);
           if (phase === 'after') {
             const borders = await page.locator('.tasks-view .workspace-select, .tasks-view .record-page-nav, .task-domain-tabs').evaluateAll(nodes => nodes.map(node => { const s = getComputedStyle(node); return [s.borderTopWidth, s.borderBottomWidth, s.borderLeftWidth, s.borderRightWidth]; }));
             assert(borders.length >= 4 && borders.every(sides => sides.every(width => width === '0px')), 'filters, pagination and upper tabs are borderless');
           }
           await capture(page, path.join(output, phase, `task-controls-${theme}-${width}.png`));
-          await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Календарь', exact: true }).click();
+          if (taskSpacingSuite && phase === 'after') {
+            taskHeader = await require('./ui-calendar-surface-checks.cjs').checkTaskHeaderLayout(page, {
+              width,
+              captureLetters: () => capture(page, path.join(output, phase, `task-letters-${theme}-${width}.png`)),
+            });
+          }
+          const taskMode = page.getByRole('combobox', { name: 'Вид задач', exact: true });
+          if (await taskMode.isVisible()) {
+            await taskMode.click();
+            await page.getByRole('option', { name: 'Календарь', exact: true }).click();
+          } else await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Календарь', exact: true }).click();
           await page.locator('.task-calendar-embedded').waitFor();
         }
         try { await page.locator(section.root).waitFor(); } catch (error) {
@@ -405,7 +417,7 @@ async function measure(page, selector) {
         await capture(page, path.join(output, phase, file));
         if (topbarSuite && section.id === "home" || phase === "after" && reportingSuite && section.id === "hisobot") await capture(page.locator(".global-bar"), path.join(output, phase, `topbar-${theme}-${width}.png`));
         const geometry = await measure(page, section.root);
-        results.push({ section: section.id, width, height, theme, ...geometry });
+        results.push({ section: section.id, width, height, theme, ...geometry, ...(taskHeader && { taskHeader }) });
         if (personalSuite) { results.at(-1).personal = await require('./ui-personal-checks.cjs')(page, section, { phase, width, theme, output, setSupportMode: mode => { data.personal.support.mode = mode; } }); console.log('PASS ' + file); continue; }
         if (pinSuite) { await require('./ui-message-pin-checks.cjs')(page, { width, height, theme, output, phase }); console.log('PASS pins ' + file); continue; }
         if (gutterSuite) {

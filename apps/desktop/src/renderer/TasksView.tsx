@@ -270,14 +270,6 @@ export function TasksView(props: TasksViewProps) {
   const [section, setSection] = useState<"tasks" | "letters">("tasks");
   const [lettersVisited, setLettersVisited] = useState(false);
   const [openedLetterTask, setOpenedLetterTask] = useState<string>();
-  const domainTabsRef = useRef<HTMLDivElement>(null);
-  const restoreDomainFocus = useRef(false);
-  useLayoutEffect(() => {
-    if (restoreDomainFocus.current) {
-      domainTabsRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
-      restoreDomainFocus.current = false;
-    }
-  }, [section]);
   const personalLetters = useMemo(() => props.tasks.filter(task => isPersonalIncomingTask(task, props.currentUserId)), [props.tasks, props.currentUserId]);
   const refreshKey = useMemo(() => personalLetters.map(task => JSON.stringify([task.id, task.status, task.dueAt, task.assigneeId,
     task.participants, task.resultText, task.description, task.latestReturn])).join("|")
@@ -285,15 +277,15 @@ export function TasksView(props: TasksViewProps) {
   if (props.dialogOnly || !props.token || props.canViewIncomingLetters === false) {
     return <TaskWorkspaceView {...props} />;
   }
-  const domainNavigation = <TabList ref={domainTabsRef} className="task-domain-tabs" aria-label="Разделы задач" selectedValue={section}
-      onTabSelect={(_, data) => { restoreDomainFocus.current = data.value !== section; setSection(data.value === "letters" ? "letters" : "tasks");
+  const domainNavigation = <TabList className="incoming-workspace-tabs task-domain-tabs" aria-label="Разделы задач" selectedValue={section}
+      onTabSelect={(_, data) => { setSection(data.value === "letters" ? "letters" : "tasks");
         if (data.value === "letters") setLettersVisited(true); }}>
       <Tab value="tasks">Задачи</Tab>
       <Tab value="letters">Мои письма <span className="task-domain-count">{personalLetters.length}</span></Tab>
     </TabList>;
   return <div className="task-domain-workspace">
-    {section === "letters" && <div className="task-domain-letter-navigation">{domainNavigation}</div>}
-    <div className="task-domain-panel" hidden={section !== "tasks"}><TaskWorkspaceView {...props} separateLetterTasks domainNavigation={section === "tasks" ? domainNavigation : undefined} /></div>
+    {domainNavigation}
+    <div className="task-domain-panel" hidden={section !== "tasks"}><TaskWorkspaceView {...props} separateLetterTasks /></div>
     {lettersVisited ? <div className="task-domain-panel" hidden={section !== "letters"}>
       <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments} personal refreshKey={refreshKey}
         onOpenTask={async id => { await props.onRefreshTasks?.(); setOpenedLetterTask(id); }} />
@@ -308,7 +300,7 @@ function isPersonalIncomingTask(task: WorkspaceTask, userId: string): boolean {
     || task.participants.some(person => person.userId === userId)));
 }
 
-function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?: ReactNode }) {
+function TaskWorkspaceView(props: TasksViewProps) {
   const {
     tasks, attachments, people, departments, currentUserId, focusTaskId, onCreateTask, onCreateSubtask, onChangeStatus, onUpdateTask, onDeleteTask,
     onSetParticipant, onRemoveParticipant, onAddChecklistItem, onToggleChecklistItem,
@@ -884,12 +876,12 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
 {!dialogOnly && <>
       <div className="tasks-main">
-        <WorkspaceSectionHeader motif="tasks" className={`section-toolbar${props.domainNavigation ? " task-header-with-domains" : ""}`}>
-          {phoneLayout && props.domainNavigation}
-          <div className="task-header-copy"><h1>Задачи</h1><p>Карточки, команда, сроки и зависимости</p></div>
+        <WorkspaceSectionHeader motif="tasks" className="section-toolbar task-section-header">
+          <div className="task-header-copy"><h1>Задачи</h1></div>
+          {phoneLayout && <WorkspaceSelect className="mobile-queue-select task-mobile-view" aria-label="Вид задач" value={mode} onChange={event => { const next = taskModes.find(([key]) => key === event.target.value); if (next) changeMode(next[0]); }}>
+            {taskModes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </WorkspaceSelect>}
           <div className="task-toolbar-actions">
-            {!phoneLayout && props.domainNavigation}
-            {!phoneLayout && <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />}
             {props.token ? <TaskProposals compact iconOnly={phoneLayout} key={focusTaskId ?? "proposals"} token={props.token}
               currentUserId={currentUserId} people={people} tasks={tasks} revision={proposalRevision}
               focusId={focusTaskId} onRefresh={props.onRefreshTasks}
@@ -898,14 +890,11 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
             {props.token ? <TaskProposalImportLauncher compact={phoneLayout} token={props.token} people={people} tasks={tasks}
               onSubmitted={() => setProposalRevision(value => value + 1)} /> : null}
             {newTaskButton}
-            {!phoneLayout && taskViewSwitch}
           </div>
-          {phoneLayout && <>
-            <WorkspaceSelect className="mobile-queue-select task-mobile-view" aria-label="Вид задач" value={mode} onChange={event => { const next = taskModes.find(([key]) => key === event.target.value); if (next) changeMode(next[0]); }}>
-              {taskModes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </WorkspaceSelect>
+          <div className="task-view-navigation">
+            {!phoneLayout && taskViewSwitch}
             <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />
-          </>}
+          </div>
         </WorkspaceSectionHeader>
 
         {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-workbench-summary" aria-label="Сводка задач">
