@@ -1576,8 +1576,8 @@ export function updateWorkspaceNotificationPreferences(
   );
 }
 
-export function loadSupportRegistry(token: string): Promise<SupportRegistry> {
-  return apiRequest<SupportRegistry>("/support-requests", {}, token);
+export function loadSupportRegistry(token: string, signal?: AbortSignal): Promise<SupportRegistry> {
+  return apiRequest<SupportRegistry>("/support-requests", { signal }, token);
 }
 
 export function createSupportRequest(

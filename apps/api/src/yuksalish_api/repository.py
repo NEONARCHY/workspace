@@ -1,7 +1,7 @@
 from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
-from typing import Any, Literal, cast
+from typing import Any, Literal, NotRequired, TypedDict, Unpack, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -2334,38 +2334,40 @@ async def update_notification_preferences(
     return await get_notification_preferences(connection, current_user)
 
 
-async def _upsert_notification(
+class _NotificationInput(TypedDict):
+    user_id: UUID
+    event_key: str
+    kind: str
+    priority: str
+    title: str
+    body: str
+    section: str
+    entity_id: UUID | None
+    requires_action: bool
+    occurred_at: datetime
+    is_reminder: NotRequired[bool]
+
+
+def _notification_values(notification: _NotificationInput) -> dict[str, Any]:
+    return {
+        **notification,
+        "id": uuid4(),
+        "title": notification["title"][:240],
+        "body": notification["body"][:4000],
+        "is_reminder": notification.get("is_reminder", False),
+        "read_at": None,
+        "resolved_at": None,
+        "desktop_delivered_at": None,
+    }
+
+
+async def _upsert_notification_rows(
     connection: AsyncConnection,
-    *,
-    user_id: UUID,
-    event_key: str,
-    kind: str,
-    priority: str,
-    title: str,
-    body: str,
-    section: str,
-    entity_id: UUID | None,
-    requires_action: bool,
-    occurred_at: datetime,
-    is_reminder: bool = False,
+    values: dict[str, Any] | list[dict[str, Any]],
 ) -> None:
-    statement = pg_insert(workspace_notifications).values(
-        id=uuid4(),
-        user_id=user_id,
-        event_key=event_key,
-        kind=kind,
-        priority=priority,
-        title=title[:240],
-        body=body[:4000],
-        section=section,
-        entity_id=entity_id,
-        requires_action=requires_action,
-        is_reminder=is_reminder,
-        occurred_at=occurred_at,
-        read_at=None,
-        resolved_at=None,
-        desktop_delivered_at=None,
-    )
+    if not values:
+        return
+    statement = pg_insert(workspace_notifications).values(values)
     await connection.execute(
         statement.on_conflict_do_update(
             index_elements=[workspace_notifications.c.user_id, workspace_notifications.c.event_key],
@@ -2376,6 +2378,36 @@ async def _upsert_notification(
             },
         )
     )
+
+
+async def _upsert_notification(
+    connection: AsyncConnection, **notification: Unpack[_NotificationInput],
+) -> None:
+    await _upsert_notification_rows(connection, _notification_values(notification))
+
+
+async def _upsert_unread_message_notifications(
+    connection: AsyncConnection, user_id: UUID, message_rows: Sequence[Record],
+) -> None:
+    user_key = str(user_id)
+    notification_rows: list[dict[str, Any]] = []
+    # Acquire overlapping notification locks in the same order for concurrent bootstraps.
+    for message_row in sorted(message_rows, key=lambda row: row["id"]):
+        mentioned = user_key in (message_row["mention_user_ids"] or [])
+        notice = "Упоминание в чате" if mentioned else "Новое сообщение"
+        notification_rows.append(_notification_values({
+            "user_id": user_id,
+            "event_key": f"message:{message_row['id']}",
+            "kind": "message",
+            "priority": "attention" if mentioned else "normal",
+            "title": f"{notice} · {message_row['chat_title'] or message_row['author_name']}",
+            "body": f"{message_row['author_name']}: {message_row['body']}",
+            "section": "messenger",
+            "entity_id": message_row["chat_id"],
+            "requires_action": False,
+            "occurred_at": message_row["created_at"],
+        }))
+    await _upsert_notification_rows(connection, notification_rows)
 
 
 async def _sync_notifications_for_user(
@@ -2450,22 +2482,7 @@ async def _sync_notifications_for_user(
         .mappings()
         .all()
     )
-    for message_row in unread_message_rows:
-        mentioned = str(current_user.id) in (message_row["mention_user_ids"] or [])
-        notice = "Упоминание в чате" if mentioned else "Новое сообщение"
-        await _upsert_notification(
-            connection,
-            user_id=current_user.id,
-            event_key=f"message:{message_row['id']}",
-            kind="message",
-            priority="attention" if mentioned else "normal",
-            title=f"{notice} · {message_row['chat_title'] or message_row['author_name']}",
-            body=f"{message_row['author_name']}: {message_row['body']}",
-            section="messenger",
-            entity_id=message_row["chat_id"],
-            requires_action=False,
-            occurred_at=message_row["created_at"],
-        )
+    await _upsert_unread_message_notifications(connection, current_user.id, unread_message_rows)
 
     for task_row in task_rows:
         if (
