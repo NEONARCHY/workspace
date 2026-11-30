@@ -64,6 +64,14 @@ html:root body .app-provider .app-stage > .global-bar.workspace-topbar .connecti
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar :is(.notification-bell-dot, .identity-support-indicator, .workday-control-mobile-trigger > i) { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; min-width: 0; min-height: 0; margin: 0; border-radius: 50%; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .assistant-launcher { display: grid; place-items: center; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .assistant-launcher > :is(.gradient-orb, .gradient-orb-fallback) { width: 40px; height: 40px; margin: 0; filter: none; }
+/* The animated canvas and reduced-motion fallback share the same visible rim.
+   Canvas stays above this static base and retains its existing hover motion. */
+@media (forced-colors: none) {
+  html:root body .app-provider .app-stage > .global-bar.workspace-topbar .assistant-launcher > .gradient-orb::before {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    background: var(--orb-ring-paint); mask-image: var(--orb-ring-mask);
+  }
+}
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-direct > :is(.fui-Button, .workday-control-away) { min-height: 44px; border-radius: 12px; border: 0; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-direct { display: none; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; margin: 0; }
