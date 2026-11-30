@@ -577,6 +577,8 @@ export function App() {
     ]);
     setUpdatePolicy(undefined);
     activeToken.current = authenticated.accessToken;
+    closeAttachmentPreview();
+    setHistoryMedia(undefined);
     knownNotificationIds.current = initialKnownNotificationIds(loaded.notifications);
     setFocusTarget(undefined);
     setTeamDecision(undefined);
@@ -604,7 +606,7 @@ export function App() {
     setConnectionDetail(apiConnectionLabel());
     setAuthError(undefined);
     setBackgroundError("");
-  }, [persistRefreshSession, hideMonthlyReports]);
+  }, [persistRefreshSession, hideMonthlyReports, closeAttachmentPreview]);
 
   const handleLogin = async (username: string, password: string, totpCode?: string) => {
     setAuthBusy(true);
