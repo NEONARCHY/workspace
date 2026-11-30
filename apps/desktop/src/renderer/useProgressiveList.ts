@@ -45,8 +45,10 @@ export function useProgressiveList(
   }, [resetKey, useAncestorScroll]);
   useEffect(() => {
     const target = manualFocus.current;
+    // A mount effect can flush after a click but before its new batch commits.
+    if (!target || target.key !== resetKey || target.index >= shown) return;
     manualFocus.current = null;
-    if (target?.key === resetKey) stream.current?.querySelectorAll<HTMLElement>(focusSelector)[target.index]?.focus();
+    stream.current?.querySelectorAll<HTMLElement>(focusSelector)[target.index]?.focus();
   }, [shown, resetKey, focusSelector]);
   useEffect(() => {
     const node = sentinel.current, scrollArea = stream.current;

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { SpatialRecordHandoffContext } from "./spatial-record-handoff";
@@ -45,6 +46,21 @@ it("loads fifteen at a time inside the actual scroll area and restores the first
   expect(root.scrollTop).toBe(0);
   expect(screen.queryByText("Запись 16")).not.toBeInTheDocument();
   expect(observers[0]?.disconnect).toHaveBeenCalled();
+});
+
+it("focuses the first new record when loading is requested before the list's first passive effects", () => {
+  mockObservers();
+  function ListWithEarlyClick() {
+    useLayoutEffect(() => {
+      screen.getByRole("button", { name: "Показать ещё 15" }).click();
+    }, []);
+    return <ProgressiveRecordList items={records} resetKey="all" focusSelector=".record-open">
+      {record => <button className="record-open" key={record.id}>Запись {record.id}</button>}
+    </ProgressiveRecordList>;
+  }
+  render(<ListWithEarlyClick />);
+  expect(screen.getByText("Показано 30 из 45")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Запись 16" })).toHaveFocus();
 });
 
 it("retains one handoff beyond the loaded range without chasing it through batches", () => {
