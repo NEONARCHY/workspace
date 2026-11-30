@@ -2188,7 +2188,7 @@ describe("paged conversation history", () => {
     id: `paging-${index}`, chatId: "finance", authorId: "baxtiyor", body: `Synthetic paging text ${index}`,
     time: "10:00", createdAt: new Date(Date.UTC(2026, 8, 1, 10, index)).toISOString(),
   }));
-  afterEach(() => vi.mocked(loadChatMessagePage).mockReset());
+  afterEach(() => { cleanup(); vi.mocked(loadChatMessagePage).mockReset(); });
 
   it("mounts a bounded DOM window only after opening a compact chat and keeps its draft on hide", async () => {
     const onHistoryMediaChange = vi.fn();
@@ -2243,6 +2243,49 @@ describe("paged conversation history", () => {
     expect(editor).toHaveTextContent("Черновик в истории");
     expect(request).toHaveBeenCalledTimes(count);
     expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []);
+  });
+
+  it.each([false, true])("follows a confirmed send only in its original visible history (hidden=%s)", async (hideBeforeAck) => {
+    const confirmed: ChatMessage = { ...synthetic[104]!, id: "confirmed-send", authorId: "aziza", body: "Сообщение из старой истории" };
+    const page = (messages: readonly ChatMessage[], hasNewer = false) => ({
+      messages, attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer,
+    });
+    const request = vi.mocked(loadChatMessagePage)
+      .mockResolvedValueOnce(page(synthetic.slice(90)))
+      .mockResolvedValueOnce(page(synthetic.slice(75, 90), true))
+      .mockResolvedValueOnce(page(synthetic.slice(60, 75), true))
+      .mockResolvedValue(page([...synthetic.slice(91), confirmed]));
+    let acknowledge: ((message: ChatMessage) => void) | undefined;
+    const onSendMessage = vi.fn(() => new Promise<ChatMessage>(resolve => { acknowledge = resolve; }));
+    const view = renderMessenger({ messageHistoryPaged: true, messages: [], focusChatId: "finance", onSendMessage });
+    const pane = () => view.container.querySelector(".message-scroll");
+    const chat = within(view.container);
+    await waitFor(() => expect(pane()?.querySelector('[data-message-id="paging-90"]')).toBeInTheDocument());
+    for (const first of ["paging-75", "paging-60"]) {
+      fireEvent.click(chat.getByRole("button", { name: "Загрузить более ранние сообщения" }));
+      await waitFor(() => expect(pane()?.querySelector("[data-message-id]")).toHaveAttribute("data-message-id", first));
+    }
+    expect(pane()?.querySelector('[data-message-id="paging-104"]')).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(3);
+
+    const editor = chat.getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: confirmed.body } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+    if (hideBeforeAck) {
+      view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
+    }
+    await act(async () => acknowledge?.(confirmed));
+
+    if (hideBeforeAck) {
+      expect(pane()).toHaveAttribute("data-message-window-size", "0");
+      expect(request).toHaveBeenCalledTimes(3);
+      return;
+    }
+    await waitFor(() => expect(pane()?.querySelector('[data-message-id="confirmed-send"]')).toBeInTheDocument());
+    expect(pane()).toHaveAttribute("data-message-window-size", "15");
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request.mock.calls.at(-1)?.[2]).toEqual({ limit: 15, pinned: false, query: undefined });
   });
 
   it("opens the first unread outside the latest page even after the receipt clears", async () => {

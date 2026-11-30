@@ -126,6 +126,7 @@ function useComposerState<T>(initial: T | (() => T), revisionRef: RefObject<numb
 }
 
 type ReplyTarget = Pick<ChatMessage, "id" | "authorId" | "body"> & { readonly selectedQuote?: MessageQuote };
+type SendViewport = { showLatest?: () => void };
 
 function messageActionTarget({ id, chatId, authorId, time, revision }: ChatMessage): ChatMessage {
   return { id, chatId, authorId, time, revision, body: "" };
@@ -369,6 +370,7 @@ function Conversation({
   const [sendingText, setSendingText] = useState<{ id: number; text: string; entities: readonly MessageEntity[]; scrollLeft: number; scrollTop: number; height: number }>();
   const sendingSequence = useRef(0);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
+  const sendViewport = useRef<SendViewport | undefined>(undefined);
   const submittedRevision = useRef(-1);
   const [pendingSendCount, setPendingSendCount] = useState(0);
   const [failedSends, setFailedSends] = useState<readonly OutgoingDraft[]>([]);
@@ -502,6 +504,30 @@ function Conversation({
       if (change === "latest") { followLatest.current = true; lastViewportAnchor.current = undefined; returningAnchor.current = undefined; }
     },
   });
+  const ordinaryHistory = historyActive && messageHistoryPaged && !pinnedOpen && !query.trim();
+  const { loading: historyLoading, requestKind: historyRequestKind, navigate: navigateHistory } = history;
+  const hasNewerMessages = history.page.hasNewer;
+  useLayoutEffect(() => {
+    if (!ordinaryHistory) return;
+    const viewport: SendViewport = {};
+    sendViewport.current = viewport;
+    return () => {
+      viewport.showLatest = undefined;
+      sendViewport.current = undefined;
+    };
+  }, [chat.id, token, ordinaryHistory]);
+  useLayoutEffect(() => {
+    const viewport = sendViewport.current;
+    if (!viewport) return;
+    const alreadyLoadingLatest = historyLoading && historyRequestKind === "latest";
+    viewport.showLatest = hasNewerMessages && !alreadyLoadingLatest ? () => navigateHistory({ kind: "latest" }) : undefined;
+  }, [chat.id, token, ordinaryHistory, hasNewerMessages, historyLoading, historyRequestKind, navigateHistory]);
+  const followConfirmedSend = (submittedViewport?: SendViewport) => {
+    if (!submittedViewport || submittedViewport !== sendViewport.current) return;
+    const showLatest = submittedViewport.showLatest;
+    submittedViewport.showLatest = undefined;
+    showLatest?.();
+  };
   const activeMessages = history.page.messages;
   const attachments = history.page.attachments;
   const activeMessagesById = useMemo(() => new Map(activeMessages.map(message => [message.id, message])), [activeMessages]);
@@ -816,6 +842,7 @@ function Conversation({
     const sentMentions = mentions.filter((id) => activeMemberIds.has(id));
     sendingSequence.current += 1;
     const sendId = sendingSequence.current;
+    const submittedViewport = sendViewport.current;
     if (sentText) {
       setSendingText({ id: sendingSequence.current, text: sentText, entities: sentDocument.entities, scrollLeft: sentScrollLeft, scrollTop: sentScrollTop, height: composerInputRef.current?.getBoundingClientRect().height ?? 0 });
     }
@@ -842,6 +869,7 @@ function Conversation({
           throw new Error(
             "Сообщение не отправлено. Текст сохранён — попробуйте снова.",
           );
+        followConfirmedSend(submittedViewport);
       } catch (cause) {
         const failure = cause instanceof Error ? cause.message : "Не удалось отправить сообщение";
         if (composerRevision.current === revision) {
@@ -1525,6 +1553,7 @@ function Conversation({
               onVisibilityChange={setVoiceVisible}
               onClose={() => { setVoiceOpen(false); setVoiceVisible(false); }}
               onSend={async (file, durationMs) => {
+                const submittedViewport = sendViewport.current;
                 const options: MessageOptions = {
                   replyToMessageId: reply?.id,
                   replyQuote: reply?.selectedQuote,
@@ -1536,6 +1565,7 @@ function Conversation({
                   audio => onSendMessage(chat.id, "Голосовая запись", [audio], options),
                   (voice, duration) => onSendVoiceMessage(chat.id, voice, duration, options));
                 if (!message) return false;
+                followConfirmedSend(submittedViewport);
                 setReply(undefined);
                 setMentions([]);
                 setMentionPicker(false);

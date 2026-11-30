@@ -205,8 +205,9 @@ async def _exercise_pages(connection: AsyncConnection) -> None:
         other = await service.create_chat(connection, owner, CreateChatRequest(
             kind="group", title="Outside message window", member_ids=[peer.id],
         ))
+        cross_body = (f"{marker} other chat " + "long text " * 45).strip()
         cross = await service.send_chat_message(
-            connection, owner, UUID(other.id), SendMessageRequest(body=f"{marker} other chat"),
+            connection, owner, UUID(other.id), SendMessageRequest(body=cross_body),
         )
         await missing(path, admin)
         for invisible in (target.id, gone.id, cross.id, str(uuid4())):
@@ -292,6 +293,10 @@ async def _exercise_pages(connection: AsyncConnection) -> None:
         assert compact_chat["unread"] > 15
         assert compact_chat["firstUnreadMessageId"] == ids[0]
         assert datetime.fromisoformat(compact_chat["lastMessageAt"]) == forwarded.created_at
+        other_summary = next(item for item in compact["chats"] if item["id"] == other.id)
+        assert other_summary["preview"] == cross_body[:240]
+        full_cross = next(item for item in legacy["messages"] if item["id"] == cross.id)
+        assert full_cross["body"] == cross_body
 
         late_workspace = await get("/workspace/bootstrap", late, includeMessageHistory="false")
         late_chat = next(item for item in late_workspace["chats"] if item["id"] == chat.id)

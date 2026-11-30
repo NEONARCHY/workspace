@@ -32,6 +32,7 @@ from .tables import (
     workspace_projects,
 )
 from .workspace_schemas import (
+    CHAT_MESSAGE_PREVIEW_LENGTH,
     AddChatMembersRequest,
     ChatMemberResponse,
     ChatMessageResponse,
@@ -325,7 +326,11 @@ async def chat_summary(
     latest = (
         (
             await connection.execute(
-                select(messages.c.body, messages.c.zoom_meeting_id, messages.c.created_at)
+                select(
+                    messages.c.created_at,
+                    messages.c.zoom_meeting_id,
+                    func.left(messages.c.body, CHAT_MESSAGE_PREVIEW_LENGTH).label("body"),
+                )
                 .where(
                     messages.c.chat_id == chat_id,
                     messages.c.deleted_at.is_(None),

@@ -14,24 +14,45 @@ module.exports = function messageWindowFixture(data) {
   }));
   const history = new Map([[chat.id, makeMessages(chat.id)], [second.id, makeMessages(second.id)]]);
   data.home.chats = [chat, second]; data.home.messages = [...history.values()].flat();
-  const requests = [], bootstrap = [];
+  const requests = [], bootstrap = [], sent = [];
   const preview = message => ({ id: message.id, chatId: message.chatId, authorId: message.authorId, body: message.body.slice(0, 240),
     time: message.time, createdAt: message.createdAt, isPinned: message.isPinned, pinnedAt: message.pinnedAt, pinHiddenForMe: false });
-  const fixture = { chatId: chat.id, unopenedId: second.id, requests, bootstrap, failNext: false,
+  const fixture = { chatId: chat.id, unopenedId: second.id, requests, bootstrap, sent, failNext: false,
     async route(route) {
       const request = route.request(), url = new URL(request.url()), endpoint = url.pathname.replace('/api/v1', '');
       if (endpoint === '/workspace/bootstrap') { bootstrap.push(url.searchParams.get('includeMessageHistory')); return false; }
-      if (endpoint === '/chats/message-search') return route.fulfill({ json: { chatIds: url.searchParams.get('query')?.includes('искомый') ? [chat.id] : [] } }).then(() => true);
+      if (endpoint === '/chats/message-search' && request.method() === 'GET') return route.fulfill({ json: { chatIds: url.searchParams.get('query')?.includes('искомый') ? [chat.id] : [] } }).then(() => true);
       const match = /^\/chats\/([^/]+)\/messages$/.exec(endpoint);
-      if (!match || request.method() !== 'GET') return false;
-      const p = url.searchParams, chatId = decodeURIComponent(match[1]), limit = Number(p.get('limit') ?? 15);
-      requests.push({ chatId, limit, before: p.get('before'), after: p.get('after'), around: p.get('around'), query: p.get('query'), pinned: p.get('pinned') });
+      if (!match) return false;
+      const chatId = decodeURIComponent(match[1]);
+      const source = history.get(chatId) ?? [];
+      if (request.method() === 'POST' && chatId === chat.id) {
+        const { body } = request.postDataJSON() ?? {};
+        if (typeof body !== 'string' || !body.trim()) {
+          await route.fulfill({ status: 422, json: { detail: 'Message body is required' } });
+          return true;
+        }
+        const message = {
+          id: `${chatId}-${String(source.length).padStart(4, '0')}`,
+          chatId, authorId: data.user.id, body, time: '12:31',
+          createdAt: new Date(Date.parse(source.at(-1).createdAt) + 60_000).toISOString(),
+          own: true, revision: 1, canEdit: true, canDelete: true, canPin: true,
+          isPinned: false, pinnedAt: null, pinHiddenForMe: false, reactions: [], mentionUserIds: [],
+        };
+        source.push(message);
+        sent.push(message);
+        await route.fulfill({ json: message });
+        return true;
+      }
+      if (request.method() !== 'GET') return false;
+      const p = url.searchParams, limit = Number(p.get('limit') ?? 15);
+      requests.push({ chatId, limit, before: p.get('before'), after: p.get('after'), around: p.get('around'), query: p.get('query'),
+        pinned: p.get('pinned'), own: p.get('own'), lastAcceptedMessageId: sent.at(-1)?.id ?? null });
       if (!Number.isInteger(limit) || limit < 1 || limit > 15) {
         await route.fulfill({ status: 422, json: { detail: 'Invalid message window limit' } });
         return true;
       }
       if (fixture.failNext) { await route.fulfill({ status: 503, json: { detail: 'Тестовая ошибка загрузки истории' } }); return true; }
-      const source = history.get(chatId) ?? [];
       const filtered = source.filter(message => (!p.get('pinned') || message.isPinned) && (!p.get('own') || message.authorId === data.user.id) && (!p.get('query') || message.body.toLowerCase().includes(p.get('query').toLowerCase())));
       let end = filtered.length, start = Math.max(0, end - limit);
       const anchor = source.find(message => message.id === (p.get('before') || p.get('after') || p.get('around')));
