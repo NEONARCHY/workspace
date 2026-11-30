@@ -805,3 +805,21 @@ html[data-color-theme="dark"] .ai-referent-register-actions .ai-referent-registe
 body .app-provider .ai-referent-mailing-editor .ai-referent-recipient-picker {
   border: 0;
 }
+
+.ai-referent-mailing-editor > fieldset {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.ai-referent-mailing-editor .ai-referent-recipient-picker {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-referent-mailing-editor .ai-referent-picker-search {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ai-referent-mailing-editor .ai-referent-picker-search > .ai-gooey-search {
+  min-width: 0;
+}
