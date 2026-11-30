@@ -726,13 +726,13 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
       </div>
 
       <div className="ai-referent-list-bar">
-        <span className="ai-referent-list-count">Найдено {registry?.totalCount ?? 0}</span>
+        <span className="ai-referent-list-count">{registry ? `Найдено ${registry.totalCount}` : loading ? "Загружаем письма…" : "—"}</span>
         <AIReferentPagination label="Страницы исходящих писем" page={page} loading={loading}
           hasNext={(registry?.letters.length ?? 0) >= 50} onPageChange={setPage} />
       </div>
       {registryError ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert">{registryError}</WorkspaceNotice> : null}
       {error ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert">{error}</WorkspaceNotice> : null}
-      {loading && !registry ? <LoadingSkeleton layout="custom" label="Загружаем письма"><div className="ai-referent-list">
+      {loading && !registry ? <LoadingSkeleton className="ai-referent-list" layout="custom" label="Загружаем письма" delayed={false}>
         {Array.from({ length: 7 }, (_, index) => <div className="ai-referent-row" key={index}>
           <SkeletonBlock width="90%" height="24px" />
           <span className="ai-referent-row-main ws-skeleton-copy"><SkeletonBlock width="78%" /><SkeletonBlock width="60%" /></span>
@@ -741,7 +741,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
           <span className="ai-referent-row-number ws-skeleton-copy"><SkeletonBlock width="80%" /><SkeletonBlock width="65%" /></span>
           <SkeletonBlock width="20px" height="20px" />
         </div>)}
-      </div></LoadingSkeleton> : null}
+      </LoadingSkeleton> : null}
       {registry && !registryError && visibleLetters.length === 0 ? (
         <div className="ai-referent-empty">
           <Mail24Regular />
