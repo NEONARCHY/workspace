@@ -24,6 +24,20 @@ members = sa.Table(
     sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("core_users.id"), primary_key=True),
     sa.Column("name", sa.String(200), nullable=False),
     sa.Column("department", sa.String(200), nullable=False),
+    sa.Column("exemption_reason", sa.String(300)),
+)
+exemptions = sa.Table(
+    "monthly_report_exemptions",
+    metadata,
+    sa.Column("user_id", UUID(as_uuid=True), sa.ForeignKey("core_users.id"), primary_key=True),
+    sa.Column("from_month", sa.Date(), primary_key=True),
+    sa.Column("through_month", sa.Date()),
+    sa.Column("reason", sa.String(300), nullable=False),
+    sa.CheckConstraint("extract(day from from_month) = 1"),
+    sa.CheckConstraint(
+        "through_month IS NULL OR (extract(day from through_month) = 1 "
+        "AND through_month >= from_month)"
+    ),
 )
 reports = sa.Table(
     "monthly_reports",
