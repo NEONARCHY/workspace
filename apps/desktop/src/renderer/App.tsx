@@ -525,6 +525,10 @@ export function App() {
   const lastMessengerBackground = useRef<WorkspaceSection | "notifications">("home");
   useEffect(() => { if (activeSection !== "messenger") lastMessengerBackground.current = activeSection; }, [activeSection]);
   const [supportRegistry, setSupportRegistry] = useState<SupportRegistry>();
+  const supportSync = useRef<{
+    readonly token: string;
+    readonly refresh: ReturnType<typeof createRefreshQueue<SupportRegistry>>;
+  } | undefined>(undefined);
   const [supportOpen, setSupportOpen] = useState(false);
   const [memoFocus, setMemoFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [supportFocusRequestId, setSupportFocusRequestId] = useState<string>();
@@ -588,10 +592,7 @@ export function App() {
   useEffect(() => subscribeToApiOrigin(setActiveApiOrigin), []);
 
   const establishSession = useCallback(async (authenticated: AuthenticationSession) => {
-    const [loaded, loadedSupport] = await Promise.all([
-      loadWorkspace(authenticated.accessToken),
-      loadSupportRegistry(authenticated.accessToken).catch(() => undefined),
-    ]);
+    const loaded = await loadWorkspace(authenticated.accessToken);
     setUpdatePolicy(undefined);
     activeToken.current = authenticated.accessToken;
     closeAttachmentPreview();
@@ -601,7 +602,7 @@ export function App() {
     setTeamDecision(undefined);
     hideMonthlyReports();
     setWorkspace({ ...loaded, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: loaded.personalPreferences ?? defaultPersonalPreferences });
-    setSupportRegistry(loadedSupport ?? emptySupportRegistry(loaded.currentUser));
+    setSupportRegistry(emptySupportRegistry(loaded.currentUser));
     setEfficiency(undefined);
     setEfficiencyError(undefined);
     setMembersRegistry(undefined);
@@ -624,6 +625,14 @@ export function App() {
     setAuthError(undefined);
     setBackgroundError("");
   }, [persistRefreshSession, hideMonthlyReports, closeAttachmentPreview]);
+
+  const handleSupportRegistryChange = useCallback((registry: SupportRegistry) => {
+    const token = session?.accessToken;
+    if (!token || activeToken.current !== token) return;
+    // A dialog result is newer than an already pending background snapshot.
+    if (supportSync.current?.token === token) supportSync.current.refresh.invalidate(token);
+    setSupportRegistry(registry);
+  }, [session?.accessToken]);
 
   const handleLogin = async (username: string, password: string, totpCode?: string) => {
     setAuthBusy(true);
@@ -943,13 +952,31 @@ export function App() {
 
   useEffect(() => {
     if (session === undefined) return;
-    return subscribeToWorkspaceEvents(session.accessToken, () => {
-      void refreshWorkspace(session.accessToken).catch(reportError);
-      void loadSupportRegistry(session.accessToken).then(setSupportRegistry).catch(reportError);
+    const token = session.accessToken;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && activeToken.current === token;
+    const refreshSupport = createRefreshQueue(
+      (accessToken) => loadSupportRegistry(accessToken, controller.signal),
+      setSupportRegistry,
+      () => isCurrent() ? token : undefined,
+    );
+    const sync = { token, refresh: refreshSupport };
+    supportSync.current = sync;
+    // Support indicators are secondary: do not hold login or session restore
+    // behind a complete request registry. The dialog can already open safely.
+    void refreshSupport(token).catch(() => undefined);
+    const unsubscribe = subscribeToWorkspaceEvents(token, () => {
+      void refreshWorkspace(token).catch(reportError);
+      void refreshSupport(token).catch((error: unknown) => { if (isCurrent()) reportError(error); });
       if (workspacePlatform.kind === "electron") {
-        void loadDesktopUpdatePolicy(session.accessToken).then(setUpdatePolicy).catch(() => undefined);
+        void loadDesktopUpdatePolicy(token).then(setUpdatePolicy).catch(() => undefined);
       }
     }, reportError);
+    return () => {
+      controller.abort();
+      if (supportSync.current === sync) supportSync.current = undefined;
+      unsubscribe();
+    };
   }, [refreshWorkspace, reportError, session, activeApiOrigin]);
 
   useEffect(() => {
@@ -3008,7 +3035,7 @@ export function App() {
             setSupportOpen(open);
             if (!open) setSupportFocusRequestId(undefined);
           }}
-          onRegistryChange={setSupportRegistry}
+          onRegistryChange={handleSupportRegistryChange}
         />
         </Suspense>
       ) : null}
