@@ -19,8 +19,10 @@ from yuksalish_api.repository import find_active_user_by_username
 from yuksalish_api.tables import (
     ai_referent_configuration,
     ai_referent_delivery_commands,
+    ai_referent_events,
     ai_referent_letters,
     ai_referent_mailing_recipients,
+    attachments,
     users,
 )
 
@@ -84,8 +86,10 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
             "mailingRecipients": entries, "operationId": str(uuid4()),
         }
         settings.ai_referent_mailing_enabled = False
+        assert not (await call("GET", "/authority", author))["mailingEnabled"]
         await call("POST", "/letters", author, expected=409, json=create)
         settings.ai_referent_mailing_enabled = True
+        assert (await call("GET", "/authority", author))["mailingEnabled"]
         await call("POST", "/letters", author, expected=422, json={
             **create, "mailingRecipients": [entries[0], {
                 "organization": "Duplicate", "address": "FIRST@EXAT.UZ",
@@ -138,6 +142,9 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
             **create, "expectedRevision": approved["revision"], "operationId": str(uuid4()),
         })
         assert await claim(version=0) is None
+        settings.ai_referent_mailing_enabled = False
+        assert await claim() is None
+        settings.ai_referent_mailing_enabled = True
         prep = await claim()
         assert prep["kind"] == "prepare" and prep["mailing"]
         if reconcile:
@@ -259,3 +266,160 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
             await connection.execute(delete(ai_referent_letters).where(
                 ai_referent_letters.c.id.in_(letter_ids),
             ))
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_author_can_change_recipient_mode_in_unsubmitted_draft(retry_engine):
+    settings = zoom_settings(os.environ["YUKSALISH_TEST_DATABASE_URL"])
+    settings.seed_demo_data = True
+    settings.ai_referent_mailing_enabled = True
+    agent_token = "mailing-mode-test-agent"
+    settings.ai_referent_agent_token = SecretStr(agent_token)
+    app = create_app(settings)
+    base = "/api/v1/ai-referent"
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        async with retry_engine.begin() as connection:
+            people = {name: await find_active_user_by_username(connection, name)
+                      for name in ("dilshod", "aziza", "malika")}
+
+        def auth(name):
+            return {"Authorization": "Bearer " + issue_access_token(
+                people[name]["id"], settings.auth_signing_key,
+            )}
+
+        async def call(method, path, headers, expected=200, **kwargs):
+            response = await client.request(method, base + path, headers=headers, **kwargs)
+            assert response.status_code == expected, response.text
+            return response.json()
+
+        author, reviewer, operator = (auth(name) for name in people)
+        config = await call("GET", "/configuration", operator)
+        await call("PUT", "/configuration", operator, json={
+            "expectedRevision": config["revision"], "reviewers": [
+                {"key": key, "username": name, "enabled": bool(name), "telegramId": None}
+                for key, name in [("askar", "aziza"), ("bobur", ""),
+                                  ("umid", ""), ("davronbek", "")]
+            ],
+        })
+        single = {
+            "subject": "Synthetic draft recipient mode change",
+            "recipientOrganization": "First office",
+            "recipientAddress": "draft-one@exat.uz",
+            "route": "exat",
+            "reviewerUserId": str(people["aziza"]["id"]),
+        }
+        mailing_recipients = [
+            {
+                "organization": single["recipientOrganization"],
+                "address": single["recipientAddress"],
+            },
+            {"organization": "Second office", "address": "draft-two@example.test"},
+        ]
+        mailing = {**single, "mailingRecipients": mailing_recipients}
+        created = await call("POST", "/letters", author, 201, json=single)
+        letter_id = UUID(created["id"])
+        path = f"/letters/{letter_id}"
+
+        async def patch(payload, revision, headers=author, expected=200, operation_id=None):
+            return await call("PATCH", path, headers, expected, json={
+                **payload,
+                "expectedRevision": revision,
+                "operationId": str(operation_id or uuid4()),
+            })
+
+        try:
+            upload = await client.put(
+                f"/api/v1/attachments/ai_referent_letter/{letter_id}",
+                headers=author,
+                params={"fileName": "mode-change.docx", "documentRole": "primary"},
+                content=b"PK synthetic mode change",
+            )
+            assert upload.status_code == 201, upload.text
+            await pass_preflight(client, retry_engine, created["id"], author, agent_token)
+            draft = await call("GET", path, author)
+            assert draft["status"] == "draft"
+            assert draft["documentCheck"]["status"] == "passed"
+            assert draft["attachments"][0]["id"] == upload.json()["id"]
+            revision = draft["revision"]
+
+            await patch(mailing, revision, headers=operator, expected=403)
+            stale = await patch(mailing, revision - 1, expected=409)
+            assert stale["detail"] == "Письмо уже изменилось. Обновите данные."
+            await patch(
+                {**mailing, "mailingRecipients": mailing_recipients[:1]}, revision, expected=422,
+            )
+            settings.ai_referent_mailing_enabled = False
+            blocked = await patch(mailing, revision, expected=409)
+            assert blocked["detail"] == "Рассылки пока отключены на сервере."
+            assert (await call("GET", path, author))["revision"] == revision
+
+            settings.ai_referent_mailing_enabled = True
+            operation_id = uuid4()
+            converted = await patch(mailing, revision, operation_id=operation_id)
+            assert converted["id"] == created["id"] and converted["status"] == "draft"
+            assert converted["revision"] == revision + 1
+            addresses_and_routes = [
+                (item["address"], item["route"]) for item in converted["mailingRecipients"]
+            ]
+            assert addresses_and_routes == [
+                (single["recipientAddress"], "exat"), ("draft-two@example.test", "webmail"),
+            ]
+            assert converted["attachments"] == draft["attachments"]
+            assert converted["documentCheck"]["id"] == draft["documentCheck"]["id"]
+            assert (await patch(mailing, revision, operation_id=operation_id)) == converted
+
+            settings.ai_referent_mailing_enabled = False
+            edited = await patch({**mailing, "note": "Still editable"}, converted["revision"])
+            assert len(edited["mailingRecipients"]) == 2
+            reverted = await patch(single, edited["revision"])
+            assert reverted["id"] == created["id"] and reverted["status"] == "draft"
+            assert reverted["mailingRecipients"] is None
+            assert reverted["recipientAddress"] == single["recipientAddress"]
+            assert reverted["attachments"] == draft["attachments"]
+            assert reverted["documentCheck"]["id"] == draft["documentCheck"]["id"]
+            async with retry_engine.begin() as connection:
+                remaining = await connection.scalar(
+                    select(ai_referent_mailing_recipients.c.id).where(
+                        ai_referent_mailing_recipients.c.letter_id == letter_id,
+                    )
+                )
+                assert remaining is None
+                audit_modes = (await connection.execute(
+                    select(ai_referent_events.c.metadata).where(
+                        ai_referent_events.c.letter_id == letter_id,
+                        ai_referent_events.c.event_type == "letter.updated",
+                    ).order_by(ai_referent_events.c.created_at)
+                )).scalars().all()
+                assert audit_modes == [
+                    {"fromIsMailing": False, "isMailing": True}, {},
+                    {"fromIsMailing": True, "isMailing": False},
+                ]
+
+            settings.ai_referent_mailing_enabled = True
+            submitted = await call("POST", path + "/actions", author, json={
+                "action": "submit", "expectedRevision": reverted["revision"],
+            })
+            assert submitted["status"] == "pending_review"
+            await patch(mailing, submitted["revision"], expected=409)
+            returned = await call("POST", path + "/actions", reviewer, json={
+                "action": "return_for_revision", "expectedRevision": submitted["revision"],
+                "comment": "Review the recipient address",
+            })
+            assert returned["status"] == "needs_revision"
+            await patch(mailing, returned["revision"], expected=409)
+            updated = await patch({**single, "note": "Corrected"}, returned["revision"])
+            assert updated["mailingRecipients"] is None
+            assert updated["attachments"] == draft["attachments"]
+        finally:
+            async with retry_engine.begin() as connection:
+                await connection.execute(delete(attachments).where(
+                    attachments.c.owner_type == "ai_referent_letter",
+                    attachments.c.owner_id == letter_id,
+                ))
+                await connection.execute(delete(ai_referent_letters).where(
+                    ai_referent_letters.c.id == letter_id,
+                ))

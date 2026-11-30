@@ -13,8 +13,14 @@ import { WorkspaceSelect } from "./WorkspaceSelect";
 
 const emailPattern = /^[A-Za-z0-9_][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/;
 
-function emailRoute(address: string): AIReferentRoute {
+export function emailRoute(address: string): AIReferentRoute {
   return address.toLowerCase().endsWith("@exat.uz") ? "exat" : "webmail";
+}
+
+export function parseMailingAddresses(value: string) {
+  const parts = value.split(/[\s,;]+/).filter(Boolean);
+  const unique = [...new Map(parts.map((part) => [part.toLowerCase(), part])).values()];
+  return { addresses: unique, invalid: parts.find((part) => !emailPattern.test(part)) };
 }
 
 function channelName(route: AIReferentRoute) {

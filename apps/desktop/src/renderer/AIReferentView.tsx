@@ -65,7 +65,9 @@ import { AIReferentAudioComposer, AIReferentAudioPlayer } from "./AIReferentAudi
 import {
   AIReferentMailingEditor,
   AIReferentMailingResults,
+  emailRoute,
   isMailingRecipientAction,
+  parseMailingAddresses,
   type MailingDraftRecipient,
 } from "./AIReferentMailing";
 import { AIReferentRecipientPicker } from "./AIReferentRecipientPicker";
@@ -195,9 +197,9 @@ function formPayload(form: LetterForm): AIReferentLetterInput {
       address, organization, directoryId,
     })),
     subject: form.subject.trim(),
-    recipientOrganization: form.workflowKind === "sign_only" ? "Подписание без отправки" : form.recipientOrganization.trim(),
-    recipientAddress: form.workflowKind === "sign_only" ? "" : form.recipientAddress.trim(),
-    route: form.workflowKind === "sign_only" ? "exat" : addressRoute(form.recipientAddress) ?? form.route,
+    recipientOrganization: form.workflowKind === "sign_only" ? "Подписание без отправки" : form.recipientOrganization.trim() || form.mailingRecipients?.[0]?.organization || "",
+    recipientAddress: form.workflowKind === "sign_only" ? "" : form.mailingRecipients?.[0]?.address ?? form.recipientAddress.trim(),
+    route: form.workflowKind === "sign_only" ? "exat" : form.mailingRecipients?.[0]?.route ?? addressRoute(form.recipientAddress) ?? form.route,
     note: form.note.trim(),
     reviewerUserId: (form.workflowKind === "delivery" && form.finalReviewerUserId ? form.finalReviewerUserId : form.reviewerUserId) || null,
     finalReviewerUserId: form.workflowKind === "delivery" && form.finalReviewerUserId ? form.reviewerUserId : null,
@@ -309,7 +311,12 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const visibleLetters = registry?.letters ?? [];
   const personalOutgoing = registerKind === "outgoing" && participation === "mine";
   const readOnly = authority?.writable !== true;
-  const requiredRoute = addressRoute(form.recipientAddress);
+  const parsedAddresses = parseMailingAddresses(form.recipientAddress);
+  const addressListInput = /[,;\r\n]/.test(form.recipientAddress.trim())
+    || (form.recipientAddress.includes("@") && /\s/.test(form.recipientAddress.trim()));
+  const autoMailing = !form.mailingRecipients && addressListInput && !parsedAddresses.invalid && parsedAddresses.addresses.length >= 2;
+  const singleAddress = addressListInput && !parsedAddresses.invalid && parsedAddresses.addresses.length === 1 ? parsedAddresses.addresses[0] ?? "" : form.recipientAddress.trim();
+  const requiredRoute = addressRoute(singleAddress);
   const needsManualRecipientChoice = manualRecipientChoice === "ask" && Boolean(requiredRoute)
     && !form.mailingRecipients && form.recipientOrganization.trim().length >= 2;
   const savedPrimary = editingLetter?.attachments.find((attachment) => attachment.documentRole === "primary");
@@ -469,6 +476,19 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
   const save = async (submit = false) => {
     if (readOnly) { setError("AI Referent временно доступен только для просмотра."); return; }
     if (busyRef.current) return;
+    let effectiveForm = form;
+    if (form.workflowKind === "delivery" && !form.mailingRecipients && addressListInput) {
+      if (parsedAddresses.invalid) { setError(`Проверьте адрес ${parsedAddresses.invalid}.`); return; }
+      if (parsedAddresses.addresses.length > 50) { setError("В рассылке может быть до 50 адресатов."); return; }
+      if (parsedAddresses.addresses.length >= 2) {
+        if (!authority?.mailingEnabled) { setError("Рассылка временно недоступна."); return; }
+        effectiveForm = { ...form, recipientAddress: parsedAddresses.addresses[0] ?? "", recipientOrganization: form.recipientOrganization.trim() || parsedAddresses.addresses[0] || "", mailingRecipients: parsedAddresses.addresses.map((address) => ({
+          address, organization: form.recipientOrganization.trim() || address, route: emailRoute(address),
+        })) };
+      } else if (parsedAddresses.addresses.length === 1) {
+        effectiveForm = { ...form, recipientAddress: parsedAddresses.addresses[0] ?? "" };
+      }
+    }
     if (form.mailingRecipients && form.mailingRecipients.length < 2) {
       setError("Добавьте хотя бы двух получателей рассылки."); return;
     }
@@ -481,7 +501,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
       if (formSignatureMismatch) { setError("В DOCX не найдено место для подписи выбранного руководителя. Проверьте документ или выбор согласующего."); return; }
       if (reviewersLoading || reviewersError) { setError("Дождитесь загрузки списка согласующих или повторите её."); return; }
       if (!reviewers.some((person) => person.id === form.reviewerUserId)) { setError("Выберите согласующего."); return; }
-      if (form.workflowKind === "delivery" && !form.mailingRecipients && (!form.recipientOrganization.trim() || !form.recipientAddress.trim())) { setError("Укажите организацию и адрес получателя."); return; }
+      if (form.workflowKind === "delivery" && !effectiveForm.mailingRecipients && (!form.recipientOrganization.trim() || !effectiveForm.recipientAddress.trim())) { setError("Укажите организацию и адрес получателя."); return; }
       if (!form.file && !editingId) { setError("Приложите основной документ DOCX."); return; }
     }
     busyRef.current = true;
@@ -489,12 +509,12 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
     setError("");
     try {
       const existing = Boolean(editingId);
-      const fingerprint = JSON.stringify(formPayload(form));
+      const fingerprint = JSON.stringify(formPayload(effectiveForm));
       const saved = savedMetadata.current?.fingerprint === fingerprint
         ? await loadAIReferentLetter(token, savedMetadata.current.id)
         : existing
-        ? await updateAIReferentLetter(token, editingId, { ...formPayload(form), operationId: saveOperation.current }, editRevision.current)
-        : await createAIReferentLetter(token, { ...formPayload(form), operationId: saveOperation.current });
+        ? await updateAIReferentLetter(token, editingId, { ...formPayload(effectiveForm), operationId: saveOperation.current }, editRevision.current)
+        : await createAIReferentLetter(token, { ...formPayload(effectiveForm), operationId: saveOperation.current });
       savedMetadata.current = { id: saved.id, fingerprint };
       editRevision.current = saved.revision;
       saveOperation.current = crypto.randomUUID();
@@ -837,26 +857,25 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                 <label>Тема письма (необязательно)<Input maxLength={300} placeholder="Если пропустить — исходящий номер" value={form.subject} onChange={(_e, d) => setForm((current) => ({ ...current, subject: d.value }))} /></label>
                 <small>Оставьте пустой — робот использует исходящий номер. Введённая тема уйдёт без добавления номера.</small>
                 {form.workflowKind === "sign_only" ? <p className="ai-referent-sign-hint">Загрузите DOCX, выберите одного согласующего. После его решения робот вернёт каждый лист отдельным подписанным PDF. Адресатам письма не отправляются.</p> : null}
-                {form.workflowKind === "delivery" && authority?.mailingEnabled && !editingId ? <div className="ai-referent-select-field">
-                  <span id="referent-address-mode-label">Режим адресатов</span>
-                  <Select aria-labelledby="referent-address-mode-label" disabled={busy || manualRecipientBusy}
-                    value={form.mailingRecipients ? "mailing" : "single"} onChange={(event) => {
-                      setError("");
-                      const mailing = event.target.value === "mailing";
-                      if (mailing && !mailingDraft) setMailingDraft([]);
-                      setForm((current) => ({ ...current, mailingRecipients: mailing ? mailingDraft ?? [] : undefined }));
-                    }}>
-                    <option value="single">Один адресат</option>
-                    <option value="mailing">Рассылка</option>
-                  </Select>
-                </div> : null}
+                {form.workflowKind === "delivery" && authority?.mailingEnabled && !editingId && !form.mailingRecipients ? <Button appearance="subtle" disabled={busy || manualRecipientBusy} onClick={() => {
+                  if (parsedAddresses.invalid && form.recipientAddress.trim()) { setError(`Проверьте адрес ${parsedAddresses.invalid}.`); return; }
+                  const current = parsedAddresses.addresses.map((address) => ({ address, organization: form.recipientOrganization.trim() || address, route: emailRoute(address) }));
+                  const existing = mailingDraft ?? [];
+                  const seen = new Set(existing.map((item) => item.address.toLowerCase()));
+                  const recipients = [...existing, ...current.filter((item) => !seen.has(item.address.toLowerCase()))];
+                  setMailingDraft(recipients);
+                  setForm((value) => ({ ...value, mailingRecipients: recipients }));
+                  setError("");
+                }}>Добавить адресатов из справочника</Button> : null}
                 {mailingDraft ? <div hidden={!form.mailingRecipients}><AIReferentMailingEditor
                   token={token}
                   recipients={mailingDraft}
                   onChange={(mailingRecipients) => { setMailingDraft(mailingRecipients); setForm((current) => ({ ...current, mailingRecipients })); }}
                   disabled={busy || readOnly}
                 /></div> : null}
-                {form.workflowKind === "delivery" && !form.mailingRecipients ? <AIReferentRecipientPicker
+                {form.workflowKind === "delivery" && form.mailingRecipients && !editingId ? <Button appearance="subtle" disabled={busy || manualRecipientBusy} onClick={() => setForm((current) => ({ ...current, mailingRecipients: undefined }))}>Вернуться к обычному вводу</Button> : null}
+                {form.workflowKind === "delivery" && !form.mailingRecipients && mailingDraft?.length ? <small>Список из редактора сохранён в форме, но не входит в это письмо. Чтобы использовать его, откройте редактор адресатов.</small> : null}
+                {form.workflowKind === "delivery" ? <div hidden={Boolean(form.mailingRecipients)}><AIReferentRecipientPicker
                   token={token}
                   organization={form.recipientOrganization}
                   address={form.recipientAddress}
@@ -870,14 +889,16 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                     ...current, recipientOrganization, recipientAddress,
                     route: addressRoute(recipientAddress) ?? current.route,
                   })); }}
-                /> : null}
+                /></div> : null}
+                {form.workflowKind === "delivery" && autoMailing ? <small aria-live="polite">Рассылка · адресатов: {parsedAddresses.addresses.length}</small> : null}
+                {form.workflowKind === "delivery" && autoMailing ? <small>Канал отправки определяется по адресу каждого получателя.</small> : null}
                 {form.workflowKind === "delivery" && !form.mailingRecipients && manualRecipientChoice !== "hidden" && requiredRoute && form.recipientOrganization.trim().length >= 2 ? <div className="ai-referent-manual-save" role="group" aria-label="Сохранение нового адресата">
                   <strong>Сохранить введённый адрес в справочник?</strong>
-                  <small>«{form.recipientOrganization.trim()}» · {form.recipientAddress.trim()} — будет доступен всем сотрудникам и в Telegram-боте после синхронизации.</small>
+                  <small>«{form.recipientOrganization.trim()}» · {singleAddress} — будет доступен всем сотрудникам и в Telegram-боте после синхронизации.</small>
                   {manualRecipientChoice === "ask" ? <div>
                     <Button size="small" appearance="primary" disabled={manualRecipientBusy || readOnly} onClick={() => {
                       setManualRecipientBusy(true); setManualRecipientError("");
-                      void addAIReferentManualRecipient(token, { name: form.recipientOrganization.trim(), address: form.recipientAddress.trim(), categoryKey: "other" })
+                      void addAIReferentManualRecipient(token, { name: form.recipientOrganization.trim(), address: singleAddress, categoryKey: "other" })
                         .then(() => setManualRecipientChoice("saved"))
                         .catch((reason: unknown) => setManualRecipientError(reason instanceof Error ? reason.message : "Не удалось добавить адрес."))
                         .finally(() => setManualRecipientBusy(false));
@@ -887,7 +908,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   {manualRecipientError ? <span role="alert">{manualRecipientError}</span> : null}
                 </div> : null}
                 <div className="ai-referent-form-grid">
-                  {form.workflowKind === "delivery" && !form.mailingRecipients ? <div className="ai-referent-select-field"><span id="referent-route-label">Канал отправки</span><Select aria-labelledby="referent-route-label" value={requiredRoute ?? form.route} onChange={(event) => setForm((current) => ({ ...current, route: requiredRoute ?? event.target.value as LetterForm["route"] }))}><option value="exat" disabled={requiredRoute === "webmail"}>E-XAT</option><option value="webmail" disabled={requiredRoute === "exat"}>Webmail</option></Select></div> : null}
+                  {form.workflowKind === "delivery" && !form.mailingRecipients && !autoMailing ? <div className="ai-referent-select-field"><span id="referent-route-label">Канал отправки</span><Select aria-labelledby="referent-route-label" value={requiredRoute ?? form.route} onChange={(event) => setForm((current) => ({ ...current, route: requiredRoute ?? event.target.value as LetterForm["route"] }))}><option value="exat" disabled={requiredRoute === "webmail"}>E-XAT</option><option value="webmail" disabled={requiredRoute === "exat"}>Webmail</option></Select></div> : null}
                   <div className="ai-referent-select-field"><span id="referent-reviewer-label">Согласующий</span><Select aria-labelledby="referent-reviewer-label" disabled={busy || reviewersLoading || Boolean(reviewersError)} value={form.reviewerUserId} onChange={(event) => setForm((current) => ({ ...current, reviewerUserId: event.target.value, finalReviewerUserId: "" }))}><option value="">{reviewersLoading ? "Загружаем согласующих…" : "Не назначен"}</option>{reviewers.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</Select></div>
                 </div>
                 {form.workflowKind === "delivery" && !form.mailingRecipients && requiredRoute ? <small>Канал определён адресом: {requiredRoute === "exat" ? "адреса @exat.uz принимаются через E-XAT." : "этот адрес принимает письма через Webmail."}</small> : null}
