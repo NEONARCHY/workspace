@@ -152,6 +152,22 @@ body .app-provider .record-table-frame .record-table-footer { padding-inline-end
 .record-table-paging .record-page-nav { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 1px solid var(--ws-line); border-radius: 10px; color: var(--ws-link); background: var(--ws-theme-surface, white); cursor: pointer; }
 .record-table-paging .record-page-nav:hover:not(:disabled) { border-color: var(--ws-theme-line-teal, #8abfc5); background: var(--ws-theme-surface-soft, #eef7f6); }
 .record-table-paging .record-page-nav:disabled { color: var(--ws-theme-muted, #81909d); background: var(--ws-muted-surface); cursor: default; }
+
+/* A compact sort can be either text + chevron or one icon. Reset the split
+   layout only for the explicit icon mode, including its portalled mobile slot. */
+html:root body .app-provider .record-compact-sort[data-icon-only] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  line-height: 1;
+}
+html:root body .app-provider .record-compact-sort[data-icon-only] > svg {
+  display: block;
+  flex: none;
+  margin: 0;
+}
 .record-table-scroll:has(> .record-table-empty) { display: flex; flex-direction: column; }
 .record-table-scroll:has(> .record-table-empty) > .record-table { flex: none; }
 .record-table-empty { display: grid; flex: 1; align-content: center; justify-items: center; gap: 8px; min-height: 0; box-sizing: border-box; padding: 24px; text-align: center; color: var(--ws-muted); font-size: 14px; }

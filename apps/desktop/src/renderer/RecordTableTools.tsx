@@ -22,7 +22,7 @@ export function RecordCompactTools({ columns, sort, onSort, label, children, ico
   return <div className="record-compact-tools">
     {children}
     <Menu positioning="below-end"><MenuTrigger disableButtonEnhancement>
-      <button type="button" className="record-compact-sort" aria-label={`Сортировка: ${label}`} title={active ? `${active[1]} ${sort.descending ? "↓" : "↑"}` : "Сортировка"} data-active={Boolean(active) || undefined}>
+      <button type="button" className="record-compact-sort" data-icon-only={iconOnly || undefined} aria-label={`Сортировка: ${label}`} title={active ? `${active[1]} ${sort.descending ? "↓" : "↑"}` : "Сортировка"} data-active={Boolean(active) || undefined}>
         {iconOnly ? <ArrowSort20Regular aria-hidden="true" /> : <>{active ? `${active[1]} ${sort.descending ? "↓" : "↑"}` : "Сортировка"}<ChevronDown16Regular aria-hidden="true" /></>}
       </button>
     </MenuTrigger><MenuPopover><MenuList>{columns.map(([key, text]) =>
