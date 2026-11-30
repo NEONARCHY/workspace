@@ -1803,7 +1803,7 @@ export function ApprovalsView({
               <button type="button" className={!archiveMode && presentation === "kanban" ? "active" : ""} aria-pressed={!archiveMode && presentation === "kanban"} onClick={() => { setArchiveMode(null); setPresentation("kanban"); }}>Канбан</button>
               <button type="button" className={!archiveMode && presentation === "list" ? "active" : ""} aria-pressed={!archiveMode && presentation === "list"} onClick={() => { setArchiveMode(null); setPresentation("list"); }}>Список</button>
             </SlidingSegmented>
-            <SlidingSegmented className="ws2-segmented workspace-queue-filters" role="group" aria-label="Фильтр заявок">
+            <SlidingSegmented className="ws2-segmented workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтр заявок">
               {([
                 ["all", "Все", filterCounts.all],
                 ["actionable", "Нужно моё решение", filterCounts.actionable],
@@ -1820,7 +1820,7 @@ export function ApprovalsView({
                   aria-pressed={filter === "finished" ? archiveMode === "finished" : !archiveMode && boardFilter === filter}
                   onClick={() => { if (filter === "finished") setArchiveMode("finished"); else { setArchiveMode(null); setBoardFilter(filter); } }}
                 >
-                  {label}<span className="approval-filter-count" aria-hidden="true">{count ?? (archiveCountsLoading ? "…" : "—")}</span>
+                  {label}<span className="approval-filter-count workspace-segmented-count" aria-hidden="true">{count ?? (archiveCountsLoading ? "…" : "—")}</span>
                 </button>
               ))}
             </SlidingSegmented>

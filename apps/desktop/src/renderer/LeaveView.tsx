@@ -307,7 +307,7 @@ export function LeaveView({ token, people, currentUserId, canCreate, focusReques
       </div>
     </WorkspaceSectionHeader>}
     {error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
-    {!dialogOnly && <div className="leave-filters" aria-label="Фильтр заявлений">
+    {!dialogOnly && <div className="leave-filters workspace-segmented" role="group" aria-label="Фильтр заявлений">
           {([ ["all", "Все"], ["mine", "Мои"], ["action", "Ждут решения"], ["approved", "Утверждены"] ] as const).map(([value, label]) =>
             <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
     </div>}

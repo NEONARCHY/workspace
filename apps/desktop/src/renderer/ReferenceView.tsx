@@ -233,7 +233,7 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
       <Button icon={<ArrowClockwise20Regular />} onClick={() => void refresh()} disabled={loading || busy}>Обновить</Button>
     </WorkspaceSectionHeader>
 
-    <nav className="reference-tabs" aria-label="Разделы справочника">
+    <nav className="reference-tabs workspace-segmented" aria-label="Разделы справочника">
       {tabs.map((item) => <button key={item.key} type="button" aria-current={tab === item.key ? "page" : undefined}
         className={tab === item.key ? "active" : ""} onClick={() => { setTab(item.key); setQuery(""); setActionError(""); }}>
         {item.label}
