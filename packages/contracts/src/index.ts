@@ -1257,7 +1257,25 @@ export type AIReferentAction =
   | "reject"
   | "cancel"
   | "queue_delivery"
-  | "retry_delivery";
+  | "retry_delivery"
+  | "stop_mailing"
+  | "retry_recipient"
+  | "confirm_recipient_sent"
+  | "confirm_recipient_not_sent";
+
+export interface AIReferentMailingRecipientInput {
+  readonly organization: string;
+  readonly address: string;
+  readonly directoryId?: string | null;
+}
+
+export interface AIReferentMailingRecipient extends AIReferentMailingRecipientInput {
+  readonly id: string;
+  readonly route: AIReferentRoute;
+  readonly status: "draft" | "queued" | "sending" | "sent" | "failed" | "unknown" | "stopped";
+  readonly detail: string;
+  readonly attempts: number;
+}
 
 export interface AIReferentDocumentCheck {
   readonly id: string;
@@ -1282,10 +1300,12 @@ export interface AIReferentEvent {
   readonly toStatus?: AIReferentStatus | null;
   readonly comment: string;
   readonly audio?: AIReferentCommentAudio | null;
+  readonly recipientId?: string | null;
   readonly createdAt: string;
 }
 
 export interface AIReferentLetter {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipient[] | null;
   readonly retryBlockReason?: string;
   readonly submissionBlockReason?: string;
   readonly documentCheck?: AIReferentDocumentCheck | null;
@@ -1356,6 +1376,7 @@ export interface AIReferentManualRecipientInput {
 }
 
 export interface AIReferentLetterInput {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipientInput[];
   readonly workflowKind?: AIReferentWorkflowKind;
   readonly finalReviewerUserId?: string | null;
   readonly operationId?: string;
@@ -1662,6 +1683,7 @@ export interface AIReferentConfiguration {
 }
 
 export interface AIReferentAuthorityStatus {
+  readonly mailingEnabled?: boolean;
   readonly writable: boolean;
   readonly mode: "legacy" | "online" | "replay_required";
   readonly leaseUntil: string | null;
