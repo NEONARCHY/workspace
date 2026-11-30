@@ -56,6 +56,14 @@ Existing shell/support/realtime/refresh-queue tests also pass. Profiled Python
 tests, Ruff, mypy, TypeScript and ESLint pass locally; PostgreSQL integration
 requires the isolated CI database, never the office database.
 
+Full CI exposed a pre-existing integration-fixture problem in trip submission:
+the saved brief auto-opens FileViewer, whose lazy PDF.js import requires a
+browser DOMMatrix unavailable in jsdom. The rejection reached RecoveryBoundary
+and removed the trip card. The workflow test now follows opening/closing the
+real viewer before submitting, substitutes only the canvas renderer (as the
+existing FileViewer suite does), and checks status in the live trip dialog.
+Dedicated PDF and FileViewer suites retain rendering/error/resource coverage.
+
 Publish web and API from the tested main revision to obtain both improvements.
 No migration is required. Office deployment needs the owner's separate explicit
 instruction. TEST deployment is currently unavailable: Docker is stopped and

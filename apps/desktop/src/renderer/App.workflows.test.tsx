@@ -1,10 +1,14 @@
 import { dropSpatialCard, installSpatialGeometry } from "./spatial-test-helpers";
 import { fireEvent, screen, waitFor, within, act } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { people, initialTasks } from "./test-fixtures/demo-data";
 import { changeField } from "./test-fixtures/rich-editor";
 import { render, mockServer, clickWithFocus, loginToWorkspace, selectPaymentDirection, response } from "./app-test-harness";
+
+// Keep the real file viewer and trip transport. PDF canvas rendering has its
+// own suite; jsdom cannot initialize PDF.js's browser DOMMatrix implementation.
+vi.mock("./PdfFilePreview", () => ({ default: () => <div data-testid="workflow-trip-pdf">PDF preview</div> }));
 
 // Compile only the real workflows covered by this isolated suite.
 import "./ApprovalsView";
@@ -525,14 +529,27 @@ describe("corporate workspace authentication alpha", () => {
       target: { value: "KAS loyihasi mablagʻlari" },
     });
     fireEvent.click(await form.findByRole("button", { name: "Сохранить" }));
+
+    // Saving a generated brief opens its preview before the employee can submit.
+    expect(await screen.findByTestId("workflow-trip-pdf", {}, { timeout: 5000 })).toBeVisible();
+    // Programmatic save does not move focus as a browser pointer would. Align
+    // Tabster with the new modal before querying and clicking its accessible control.
+    const previewClose = await screen.findByRole("button", { name: "Закрыть просмотрщик", hidden: true });
+    act(() => previewClose.focus());
+    await waitFor(() => expect(previewClose).toHaveFocus());
+    clickWithFocus(screen.getByRole("button", { name: "Закрыть просмотрщик" }));
+    await waitFor(() => expect(screen.queryByTestId("workflow-trip-pdf")).not.toBeInTheDocument());
+    const tripClose = screen.getByRole("button", { name: "Закрыть карточку поездки", hidden: true });
+    act(() => tripClose.focus());
+    await waitFor(() => expect(tripClose).toHaveFocus());
     expect(await screen.findByRole("heading", { name: "Бухара" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Отправить первому заместителю" }));
+    clickWithFocus(within(screen.getByRole("dialog", { name: "Бухара" })).getByRole("button", { name: "Отправить первому заместителю" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/trip-requests/trip-created/actions"),
       expect.objectContaining({ method: "POST" }),
     ));
-    expect(await screen.findByText("На согласовании")).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Бухара" })).getByText("На согласовании")).toBeInTheDocument());
   });
 
   it("publishes and discusses a corporate feed post", async () => {
