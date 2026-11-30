@@ -35,6 +35,7 @@
 .incoming-document-execution, .incoming-document-assignment { display: grid; gap: 14px; border-top: 1px solid var(--ws-line); padding-top: 20px; }
 .incoming-document-assignment label { font-size: 12px; font-weight: 600; }
 .incoming-document-field { display: grid; gap: 7px; min-width: 0; }
+.incoming-instruction-combobox { width: 100%; min-width: 0; }
 .incoming-document-field > span { font-size: 12px; font-weight: 600; }
 .incoming-assignment-heading { display: grid; gap: 4px; }
 .incoming-assignment-heading .incoming-document-help { margin: 0; }

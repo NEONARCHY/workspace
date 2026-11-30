@@ -15,6 +15,7 @@ const path = require("node:path");
       page.on("pageerror", error => errors.push(error.message));
       let assigned = false;
       let personalMode = false;
+      const expectedInstruction = theme === "dark" ? "Таҳлил қилиб, ёзма хулоса тайёрлансин" : "Ижро учун";
       const document = { id: "source", revision: 1, number: "QA-184", subject: "Подготовить ответ по обращению организации",
         sender: "Тестовая организация", receivedAt: "2026-11-23T05:00:00Z", registeredAt: "2026-11-23T05:15:00Z",
         addedAt: "2026-11-23T06:00:00Z", source: "exat", filesExpected: true,
@@ -29,7 +30,7 @@ const path = require("node:path");
           assert.equal(route.request().method(), "POST");
           const payload = route.request().postDataJSON();
           assert.equal(payload.assigneeId, "executor");
-          assert.equal(payload.instruction, "Ижро учун");
+          assert.equal(payload.instruction, expectedInstruction);
           assert.deepEqual(payload.coAssigneeIds, ["co"]);
           assert.deepEqual(payload.fileIds, ["original"]);
           assigned = true;
@@ -74,16 +75,16 @@ const path = require("node:path");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
       await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Открыть Обращение.txt");
       await page.getByRole("button", { name: "Назначить исполнение" }).click();
-      const resolution = page.getByRole("combobox", { name: "Что нужно сделать" });
+      const resolution = page.getByRole("combobox", { name: "Тип исполнения" });
       await resolution.focus();
       await page.keyboard.press("Enter");
-      for (const name of ["Ижро учун", "Тезкор", "Маълумот учун", "Таклиф киритиш учун"]) {
+      for (const name of ["Ижро учун", "Маълумот учун", "Таклиф киритиш учун", "Умумлаштириш учун", "Кўриб чиқиш учун", "Иштирок этиш учун"]) {
         assert(await page.getByRole("option", { name, exact: true }).isVisible());
       }
       await page.screenshot({ path: path.join(output, `${theme}-resolution-options.png`), fullPage: true });
-      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Home");
       await page.keyboard.press("Enter");
-      assert.equal(await resolution.textContent(), "Ижро учун");
+      assert.equal(await resolution.inputValue(), "Ижро учун");
       await page.getByRole("button", { name: "Основной исполнитель" }).click();
       assert.equal(await page.getByRole("button", { name: "Центральный аппарат", exact: true }).getAttribute("aria-pressed"), "true");
       assert.equal(await page.getByRole("button", { name: /Региональный сотрудник QA/ }).count(), 0);
@@ -129,6 +130,14 @@ const path = require("node:path");
       await page.locator(".ws-calendar-days button:not(.is-outside)").last().click();
       await page.keyboard.press("Escape");
       const submit = page.getByRole("button", { name: "Создать поручение" });
+      if (theme === "dark") {
+        await resolution.fill(expectedInstruction);
+        await page.keyboard.press("Enter");
+        assert.equal(assigned, false, "Confirming custom text must not create the assignment");
+        await page.keyboard.press("Tab");
+        assert.equal(await resolution.inputValue(), expectedInstruction);
+        await page.screenshot({ path: path.join(output, `${theme}-custom-execution-type.png`), fullPage: true });
+      }
       assert(await submit.isEnabled());
       await submit.focus();
       await page.keyboard.press("Enter");

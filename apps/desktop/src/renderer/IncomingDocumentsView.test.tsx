@@ -51,7 +51,7 @@ function clickWithFocus(element: HTMLElement) {
 async function openForm() {
   fireEvent.click(await screen.findByRole("button", { name: /№ QA-1/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Назначить исполнение" }));
-  clickWithFocus(screen.getByRole("combobox", { name: "Что нужно сделать" }));
+  clickWithFocus(screen.getByRole("combobox", { name: "Тип исполнения" }));
   clickWithFocus(await screen.findByRole("option", { name: "Таклиф киритиш учун" }));
   const primaryTrigger = screen.getByRole("button", { name: "Основной исполнитель" });
   const coTrigger = screen.getByRole("button", { name: "Добавить соисполнителя" });
@@ -120,16 +120,17 @@ describe("Workspace incoming document workflow", () => {
     expect(loadTaskHistory).not.toHaveBeenCalled();
   });
 
-  it("requires an explicit resolution choice and provides the four requested options", async () => {
+  it("offers six execution types and an editable custom value", async () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: /№ QA-1/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Назначить исполнение" }));
-    expect(screen.queryByRole("textbox", { name: "Что нужно сделать" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Тип исполнения" }).tagName).toBe("INPUT");
+    expect(screen.getByRole("combobox", { name: "Тип исполнения" })).toHaveAttribute("maxlength", "10000");
     expect(screen.getByRole("button", { name: "Создать поручение" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("combobox", { name: "Что нужно сделать" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Тип исполнения" }));
     const options = await screen.findAllByRole("option");
     expect(options.filter(option => option.getAttribute("aria-disabled") !== "true").map(option => option.textContent)).toEqual([
-      "Ижро учун", "Тезкор", "Маълумот учун", "Таклиф киритиш учун",
+      "Ижро учун", "Маълумот учун", "Таклиф киритиш учун", "Умумлаштириш учун", "Кўриб чиқиш учун", "Иштирок этиш учун",
     ]);
   });
 
@@ -197,17 +198,59 @@ describe("Workspace incoming document workflow", () => {
     await waitFor(() => expect(openTask).toHaveBeenCalledWith("task"));
   });
 
+  it("submits a custom execution type after blur and rejects whitespace-only input", async () => {
+    show(); await openForm();
+    const input = screen.getByRole("combobox", { name: "Тип исполнения" });
+    const submit = screen.getByRole("button", { name: "Создать поручение" });
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(input, { target: { value: "  Таҳлил қилиб, ёзма хулоса тайёрлансин  " } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Tab" });
+    fireEvent.blur(input);
+    expect(input).toHaveValue("  Таҳлил қилиб, ёзма хулоса тайёрлансин  ");
+    expect(submit).toBeEnabled();
+    expect(assignIncomingDocument).not.toHaveBeenCalled();
+    vi.mocked(assignIncomingDocument).mockResolvedValue(assigned);
+    fireEvent.click(submit);
+    await screen.findByRole("button", { name: "Открыть поручение" });
+    expect(assignIncomingDocument).toHaveBeenCalledWith("qa-token", "source", expect.objectContaining({
+      instruction: "Таҳлил қилиб, ёзма хулоса тайёрлансин",
+    }));
+  });
+
+  it("preserves the custom execution type across a failed write and explicit state reconciliation", async () => {
+    show(); await openForm();
+    const input = screen.getByRole("combobox", { name: "Тип исполнения" });
+    fireEvent.change(input, { target: { value: "Ҳамкорлар билан келишиб, таклиф тайёрлаш" } });
+    vi.mocked(assignIncomingDocument).mockRejectedValueOnce(new Error("Временный сбой"));
+    fireEvent.click(screen.getByRole("button", { name: "Создать поручение" }));
+    await screen.findByText("Временный сбой");
+    expect(input).toHaveValue("Ҳамкорлар билан келишиб, таклиф тайёрлаш");
+    expect(input).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Создать поручение" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Проверить состояние" }));
+    await waitFor(() => expect(input).toBeEnabled());
+    expect(input).toHaveValue("Ҳамкорлар билан келишиб, таклиф тайёрлаш");
+    vi.mocked(assignIncomingDocument).mockResolvedValue(assigned);
+    fireEvent.click(screen.getByRole("button", { name: "Создать поручение" }));
+    await screen.findByRole("button", { name: "Открыть поручение" });
+    expect(assignIncomingDocument).toHaveBeenLastCalledWith("qa-token", "source", expect.objectContaining({
+      instruction: "Ҳамкорлар билан келишиб, таклиф тайёрлаш",
+    }));
+  });
+
   it("retains the draft on failure and reconciles the source revision before retrying", async () => {
     show(); await openForm();
     vi.mocked(assignIncomingDocument).mockRejectedValueOnce(new Error("Временный сбой хранилища"));
     fireEvent.click(screen.getByRole("button", { name: "Создать поручение" }));
     await screen.findByText("Временный сбой хранилища");
-    expect(screen.getByRole("combobox", { name: "Что нужно сделать" })).toHaveTextContent("Таклиф киритиш учун");
+    expect(screen.getByRole("combobox", { name: "Тип исполнения" })).toHaveValue("Таклиф киритиш учун");
     expect(screen.getByRole("button", { name: "Создать поручение" })).toBeDisabled();
     vi.mocked(loadIncomingDocument).mockResolvedValue({ ...detail, document: { ...detail.document, revision: 2 } });
     fireEvent.click(screen.getByRole("button", { name: "Проверить состояние" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Создать поручение" })).toBeEnabled());
-    expect(screen.getByRole("combobox", { name: "Что нужно сделать" })).toHaveTextContent("Таклиф киритиш учун");
+    expect(screen.getByRole("combobox", { name: "Тип исполнения" })).toHaveValue("Таклиф киритиш учун");
     vi.mocked(assignIncomingDocument).mockResolvedValue(assigned);
     fireEvent.click(screen.getByRole("button", { name: "Создать поручение" }));
     await screen.findByRole("button", { name: "Открыть поручение" });

@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle, useRestoreFocusTarget } from "@fluentui/react-components";
+import { Button, Combobox, DialogBody, DialogContent, DialogSurface, DialogTitle, Option, useRestoreFocusTarget } from "@fluentui/react-components";
 import { Document20Regular } from "@fluentui/react-icons";
 import type { IncomingDocument, IncomingDocumentDetail, IncomingDocumentFile, IncomingDocumentFilter, IncomingDocumentPage, WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts";
 import { Input } from "./WorkspaceInput";
@@ -25,7 +25,7 @@ const filters: Readonly<Record<IncomingDocumentFilter, string>> = {
   all: "Все письма", unassigned: "Без поручения", active: "На исполнении", review: "На проверке",
   completed: "Исполненные", overdue: "Просроченные",
 };
-const assignmentInstructions = ["Ижро учун", "Тезкор", "Маълумот учун", "Таклиф киритиш учун"] as const;
+const assignmentInstructions = ["Ижро учун", "Маълумот учун", "Таклиф киритиш учун", "Умумлаштириш учун", "Кўриб чиқиш учун", "Иштирок этиш учун"] as const;
 
 function DocumentPerson({ id, name, people, token }: {
   readonly id: string; readonly name: string; readonly people: readonly WorkspacePerson[]; readonly token: string;
@@ -124,7 +124,8 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
   const submitting = useRef(false);
   const locked = busy || reconcile || !detail.document.canAssign;
   const available = people.filter(person => person.status === "active");
-  const hasInstruction = assignmentInstructions.some(value => value === instruction);
+  const hasInstruction = instruction.trim().length > 0 && instruction.trim().length <= 10_000;
+  const customInstruction = instruction.trim() && !assignmentInstructions.some(value => value === instruction);
   const checkState = async () => {
     setBusy(true);
     try {
@@ -154,14 +155,17 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
   return <form className="incoming-document-assignment" aria-label="Назначение исполнения"
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <header className="incoming-assignment-heading"><h3>Поручение по письму</h3>
-      <p className="incoming-document-help">Выберите действие, назначьте ответственного и срок.</p></header>
+      <p className="incoming-document-help">Выберите тип исполнения или введите свой, назначьте ответственного и срок.</p></header>
     <div className="incoming-document-field">
-      <label htmlFor="incoming-instruction">Что нужно сделать</label>
-      <WorkspaceSelect id="incoming-instruction" aria-label="Что нужно сделать" value={instruction} disabled={locked} required
-        onChange={event => setInstruction(event.target.value)}>
-        <option value="" disabled>Выберите действие</option>
-        {assignmentInstructions.map(value => <option value={value} key={value}>{value}</option>)}
-      </WorkspaceSelect>
+      <label htmlFor="incoming-instruction">Тип исполнения</label>
+      <Combobox id="incoming-instruction" className="incoming-instruction-combobox" aria-label="Тип исполнения"
+        placeholder="Выберите или введите свой вариант" freeform value={instruction} disabled={locked} required maxLength={10_000}
+        selectedOptions={assignmentInstructions.filter(value => value === instruction)}
+        onChange={event => setInstruction(event.target.value)}
+        onOptionSelect={(_, data) => { if (data.optionValue !== undefined) setInstruction(data.optionValue); }}>
+        {customInstruction ? <Option value={instruction} text={instruction}>Свой вариант: {instruction}</Option> : null}
+        {assignmentInstructions.map(value => <Option value={value} key={value}>{value}</Option>)}
+      </Combobox>
     </div>
     <div className="incoming-assignment-fields">
     <div className="incoming-document-field"><span>Основной исполнитель</span>
