@@ -1,4 +1,6 @@
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
+import type { ApprovalRequestLink, WorkspaceApprovalArchiveCounts } from "@yuksalish/contracts";
+import { approvalRequestLink, isArchivedPayment, mergeActiveApprovalRequests, mergeActiveTripRequests } from "./approval-archive-state";
 import { useTabFocusMode } from "./useTabFocusMode";
 import { approvalRequestNeedsAction } from "./approval-board";
 import { MonthlyReportDashboard, MonthlyReportPrompts, MonthlyReportsView } from "./MonthlyReportsView";
@@ -270,6 +272,8 @@ interface WorkspaceState {
   readonly messageHistoryRevision?: number;
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];
@@ -435,12 +439,17 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 export function App() {
   useTabFocusMode();
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
+  const [previewRelatedAttachments, setPreviewRelatedAttachments] = useState<readonly WorkspaceAttachment[]>();
   const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
   const [previewHistoryImages, setPreviewHistoryImages] = useState<readonly GalleryImage<WorkspaceAttachment>[]>([]);
   const handleHistoryMediaChange = useCallback((chatId: string, images: readonly GalleryImage<WorkspaceAttachment>[]) => {
     setHistoryMedia(current => images.length ? { chatId, images } : current?.chatId === chatId ? undefined : current);
   }, []);
-  const closeAttachmentPreview = useCallback(() => { setPreviewAttachment(undefined); setPreviewHistoryImages([]); }, []);
+  const closeAttachmentPreview = useCallback(() => {
+    setPreviewAttachment(undefined);
+    setPreviewRelatedAttachments(undefined);
+    setPreviewHistoryImages([]);
+  }, []);
   const [forwardPhoto, setForwardPhoto] = useState<GalleryImage<WorkspaceAttachment>>();
   const [activeSection, setActiveSection] = useState<WorkspaceSection | "notifications">("home");
   const [hisobotIncoming, setHisobotIncoming] = useState<{ userId: string; draft: HisobotDraftHandoff }>();
@@ -455,6 +464,9 @@ export function App() {
   const [activeApiOrigin, setActiveApiOrigin] = useState<string>();
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
   const [workspace, setWorkspace] = useState<WorkspaceState>(initialWorkspace);
+  const linkedPaymentReferences = useMemo<readonly ApprovalRequestLink[]>(() =>
+    [...workspace.requests, ...(workspace.linkedArchivedPayments ?? [])],
+  [workspace.requests, workspace.linkedArchivedPayments]);
   const monthlyReports = useMonthlyReports(session?.accessToken, Boolean(session && workspace.currentUser.id === session.user.id
     && workspace.moduleAccess.some(item => item.moduleKey === "ai_monthly_reports" && item.permissions.view)));
   const monthlyWindow = useMonthlyReportWindow(session?.user.id);
@@ -467,9 +479,14 @@ export function App() {
       && chat.members.some((member) => member.userId === person.id));
     return { ...chat, title: peer?.name ?? employeeDisplayName(chat.title) };
   }), [workspace.chats, workspace.currentUser.id, displayPeople]);
-  const previewImages = useMemo(() => previewAttachment && fileViewerKind(previewAttachment) === "image"
-    ? previewHistoryImages.length ? previewHistoryImages : workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople) : [],
-  [previewAttachment, previewHistoryImages, workspace.attachments, workspace.messages, displayPeople]);
+  const previewImages = useMemo(() => {
+    if (!previewAttachment || fileViewerKind(previewAttachment) !== "image") return [];
+    if (previewRelatedAttachments?.some(item => item.id === previewAttachment.id)) {
+      return workspaceImageGallery(previewAttachment, previewRelatedAttachments, workspace.messages, displayPeople);
+    }
+    if (previewHistoryImages.some(image => image.attachment.id === previewAttachment.id)) return previewHistoryImages;
+    return workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople);
+  }, [previewAttachment, previewRelatedAttachments, previewHistoryImages, workspace.attachments, workspace.messages, displayPeople]);
   useNotificationSounds(session && workspace.currentUser.id === session.user.id ? session.user.id : undefined,
     workspace.notifications, workspace.notificationPreferences);
   const [efficiency, setEfficiency] = useState<EfficiencyOverview>();
@@ -1021,9 +1038,10 @@ export function App() {
     }
   };
 
-  const handleDownloadAttachment = async (attachment: WorkspaceAttachment) => {
+  const handleDownloadAttachment = async (attachment: WorkspaceAttachment, relatedAttachments?: readonly WorkspaceAttachment[]) => {
     if (fileViewerKind(attachment) === "unsupported") await handleSaveAttachment(attachment);
     else {
+      setPreviewRelatedAttachments(relatedAttachments);
       setPreviewHistoryImages(historyMedia?.images.some(image => image.attachment.id === attachment.id) ? historyMedia.images : []);
       setPreviewAttachment(attachment);
     }
@@ -1577,9 +1595,8 @@ export function App() {
       ) : corrected;
       setWorkspace((current) => ({
         ...current,
-        requests: current.requests.map((item) =>
-          item.id === resubmitted.id ? resubmitted : item,
-        ),
+        requests: mergeActiveApprovalRequests(current.requests, resubmitted),
+        linkedArchivedPayments: (current.linkedArchivedPayments ?? []).filter(item => item.id !== resubmitted.id),
       }));
       setConnectionDetail(request.status === "needs_revision"
         ? "Исправленная заявка отправлена повторно" : "Заявка обновлена; текущий этап сохранён");
@@ -1609,8 +1626,14 @@ export function App() {
       );
       setWorkspace((current) => ({
         ...current,
-        requests: current.requests.map((item) => (item.id === request.id ? request : item)),
+        requests: mergeActiveApprovalRequests(current.requests, request),
+        linkedArchivedPayments: [
+          ...(current.linkedArchivedPayments ?? []).filter(item => item.id !== request.id),
+          ...(isArchivedPayment(request) && (request.details.projectId || request.calendarEventId) ? [approvalRequestLink(request)] : []),
+        ],
       }));
+      refreshWorkspace.invalidate(session.accessToken);
+      void refreshWorkspace(session.accessToken).catch(reportError);
     } catch (error) {
       reportError(error);
       throw error;
@@ -1624,6 +1647,7 @@ export function App() {
       setWorkspace((current) => ({
         ...current,
         requests: current.requests.filter((item) => item.id !== request.id),
+        linkedArchivedPayments: (current.linkedArchivedPayments ?? []).filter(item => item.id !== request.id),
         attachments: current.attachments.filter(
           (attachment) => attachment.ownerType !== "approval_request" || attachment.ownerId !== request.id,
         ),
@@ -1672,9 +1696,7 @@ export function App() {
   const mergeTripRequest = (tripRequest: TripRequest) => {
     setWorkspace((current) => ({
       ...current,
-      tripRequests: current.tripRequests.some((item) => item.id === tripRequest.id)
-        ? current.tripRequests.map((item) => item.id === tripRequest.id ? tripRequest : item)
-        : [tripRequest, ...current.tripRequests],
+      tripRequests: mergeActiveTripRequests(current.tripRequests, tripRequest),
     }));
     return tripRequest;
   };
@@ -2577,11 +2599,11 @@ export function App() {
                 onDialogClose={closeTeamDecision} onOpenTask={(id) => setTeamDecision({ section: "tasks", entityId: id })} />
             </TeamDecisionFrame> : null}
             {(displayedSection === "payment_requests" || teamDecision?.section === "payment_requests" && canView("payment_requests")) && workspace.workflow ? (
-              <TeamDecisionFrame active={teamDecision?.section === "payment_requests"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.requests.some((item) => item.id === teamDecision?.entityId)}>
+              <TeamDecisionFrame active={teamDecision?.section === "payment_requests"} onClose={closeTeamDecision} onRetry={refreshTeamDecision}>
               <ApprovalsView
                 dialogOnly={teamDecision?.section === "payment_requests"}
                 onDialogClose={teamDecision?.section === "payment_requests" ? closeTeamDecision : undefined}
-                key={teamDecision?.section === "payment_requests" ? teamDecision.entityId : JSON.stringify([workspace.workflow, focusTarget?.revision])}
+                key={JSON.stringify([teamDecision?.section === "payment_requests" ? teamDecision.entityId : [workspace.workflow, focusTarget?.revision], workspace.currentUser.id, workspace.currentUser.role, workspace.currentUser.positionId, workspace.currentUser.departmentId, workspace.currentUser.jobTitle, workspace.currentUser.adminModeEnabled, modulePermissions.payment_requests])}
                 token={session.accessToken}
                 calendarEvents={workspace.calendarEvents}
                 createContext={paymentCreateContext}
@@ -2597,6 +2619,7 @@ export function App() {
                 departments={workspace.departments}
                 positions={workspace.positions}
                 requests={workspace.requests}
+                archiveCounts={workspace.approvalArchiveCounts?.payments}
                 attachments={workspace.attachments}
                 workflow={workspace.workflow}
                 onSaveWorkflow={handleSaveWorkflow}
@@ -2708,7 +2731,7 @@ export function App() {
                 canCreateProject={modulePermissions.project_hub?.create ?? false}
                 canCreateRequest={modulePermissions.project_funding?.create ?? false}
                 canViewFunding={modulePermissions.project_funding?.view ?? false}
-                paymentRequests={workspace.requests}
+                paymentRequests={linkedPaymentReferences}
                 canCreatePaymentRequest={workspace.canCreatePaymentRequests}
                 onOpenPaymentRequest={(requestId) => {
                   setFocusTarget((current) => ({ section: "payment_requests", entityId: requestId, revision: (current?.revision ?? 0) + 1 }));
@@ -2761,14 +2784,15 @@ export function App() {
               onPreviewAttachment={setPreviewAttachment} onDownloadAttachment={handleSaveAttachment}
             /></TeamDecisionFrame> : null}
             {(displayedSection === "trip_approvals" || teamDecision?.section === "trip_approvals" && canView("trip_approvals")) ? (
-              <TeamDecisionFrame active={teamDecision?.section === "trip_approvals"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.tripRequests.some((item) => item.id === teamDecision?.entityId)}>
+              <TeamDecisionFrame active={teamDecision?.section === "trip_approvals"} onClose={closeTeamDecision} onRetry={refreshTeamDecision}>
               <TripApprovalsView
                 dialogOnly={teamDecision?.section === "trip_approvals"}
                 onDialogClose={teamDecision?.section === "trip_approvals" ? closeTeamDecision : undefined}
-                key={teamDecision?.section === "trip_approvals" ? teamDecision.entityId : focusTarget?.revision}
+                key={JSON.stringify([teamDecision?.section === "trip_approvals" ? teamDecision.entityId : focusTarget?.revision, workspace.currentUser.id, workspace.currentUser.role, workspace.currentUser.positionId, workspace.currentUser.departmentId, workspace.currentUser.jobTitle, workspace.currentUser.adminModeEnabled, modulePermissions.trip_approvals])}
                 token={session.accessToken}
                 assistantDraft={canUseAssistant && preparedAction?.kind === "trip" ? preparedAction : undefined}
                 requests={workspace.tripRequests}
+                archiveCounts={workspace.approvalArchiveCounts?.trips}
                 people={displayPeople}
                 departments={workspace.departments}
                 currentUser={displayCurrentUser}
@@ -2799,7 +2823,7 @@ export function App() {
                 events={workspace.calendarEvents}
                 createFromChat={calendarChatDraft}
                 tasks={workspace.tasks}
-                requests={workspace.requests}
+                requests={linkedPaymentReferences}
                 onOpenTask={(taskId) => {
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
                   setActiveSection("tasks");

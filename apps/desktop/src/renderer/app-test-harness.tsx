@@ -161,6 +161,7 @@ export function mockServer(
     readonly restrictPaymentCreators?: boolean;
     readonly extraNotifications?: readonly WorkspaceNotification[];
     readonly failApprovalActionOnce?: boolean;
+    readonly withNextApprovalStage?: boolean;
     readonly failApprovalAttachmentDeleteOnce?: boolean;
     readonly withSubsidyRequest?: boolean;
     readonly superadminLogin?: boolean;
@@ -168,6 +169,12 @@ export function mockServer(
     readonly grant?: GrantDetail;
   } = {},
 ) {
+  const testWorkflow = serverOptions.withNextApprovalStage ? {
+    ...workflow,
+    nodes: [...workflow.nodes, { id: "next-approval", kind: "approval" as const, label: "Следующее согласование", detail: "", positionX: 480, positionY: 0, config: {} }],
+    edges: [...workflow.edges.map((edge) => edge.id === "approve-edge" ? { ...edge, target: "next-approval" } : edge),
+      { id: "next-approve-edge", source: "next-approval", target: "end", outcome: "approve", condition: {}, sortOrder: 0 }],
+  } : workflow;
   let failApprovalActionOnce = serverOptions.failApprovalActionOnce ?? false;
   let failApprovalAttachmentDeleteOnce = serverOptions.failApprovalAttachmentDeleteOnce ?? false;
   let currentUser = people[0]!;
@@ -389,15 +396,15 @@ export function mockServer(
         user: currentUser,
       });
     }
-    if (url.split("?")[0]?.endsWith("/workspace/bootstrap")) {
+    if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
       const activeWorkflow = serverOptions.restrictPaymentCreators
         ? {
-            ...workflow,
-            nodes: workflow.nodes.map((node) => node.kind === "start"
+            ...testWorkflow,
+            nodes: testWorkflow.nodes.map((node) => node.kind === "start"
               ? { ...node, config: { creatorPositionIds: ["another-position"] } }
               : node),
           }
-        : workflow;
+        : testWorkflow;
       return response({
         currentUser,
         canCreatePaymentRequests: !serverOptions.restrictPaymentCreators,
@@ -1025,6 +1032,7 @@ export function mockServer(
         statusLabel: "Ожидает решения",
         activeNodeKeys: ["manager"],
         activeStages: [{ key: "manager", label: "Согласование", kind: "approval", canAct: true }],
+        ...(serverOptions.withNextApprovalStage ? { paymentApprovalRoute: [] } : {}),
         stageLabel: "Согласование",
         requesterId: currentUser.id,
         responsibleUserId: payload.responsibleUserId ?? currentUser.id,
@@ -1085,21 +1093,22 @@ export function mockServer(
       }
       const payload = JSON.parse(String(options?.body)) as { action: string; comment?: string };
       const current = requests[0]!;
+      const advancingToActive = payload.action === "approve" && serverOptions.withNextApprovalStage && current.activeNodeKeys.includes("manager");
       const changed = {
         ...current,
         status: payload.action === "resubmit"
           ? "running" as const
-          : payload.action === "approve"
+          : payload.action === "approve" && !advancingToActive
             ? "approved" as const
             : current.status,
         statusLabel: payload.action === "resubmit"
           ? "Ожидает решения"
-          : payload.action === "approve"
+          : payload.action === "approve" && !advancingToActive
             ? "Согласовано"
             : current.statusLabel,
-        activeNodeKeys: payload.action === "approve" ? [] : current.activeNodeKeys,
-        activeStages: payload.action === "approve" ? [] : current.activeStages,
-        stageLabel: payload.action === "approve" ? "Согласовано" : current.stageLabel,
+        activeNodeKeys: advancingToActive ? ["next-approval"] : payload.action === "approve" ? [] : current.activeNodeKeys,
+        activeStages: advancingToActive ? [{ key: "next-approval", label: "Следующее согласование", kind: "approval" as const, canAct: true }] : payload.action === "approve" ? [] : current.activeStages,
+        stageLabel: advancingToActive ? "Следующее согласование" : payload.action === "approve" ? "Согласовано" : current.stageLabel,
         actions: [
           ...current.actions,
           {
@@ -1154,8 +1163,12 @@ export async function loginToWorkspace(username = "aziza", targetSection: "home"
     return;
   }
   fireEvent.click(screen.getByRole("button", { name: targetSection === "messenger" ? /^Мессенджер/ : /^Заявки на оплату/ }));
-  if (targetSection === "messenger") await screen.findByRole("textbox", { name: "Новое сообщение" });
-  else await screen.findByRole("button", { name: "Новая заявка" });
+  if (targetSection === "messenger") {
+    await screen.findByRole("textbox", { name: "Новое сообщение" });
+  } else {
+    await screen.findByRole("region", { name: "Доска заявок по стадиям" });
+    await screen.findByRole("button", { name: "Новая заявка" });
+  }
 }
 
 export async function selectPaymentDirection() {

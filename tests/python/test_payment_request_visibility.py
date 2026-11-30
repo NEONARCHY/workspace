@@ -12,16 +12,20 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from yuksalish_api.assistant_service import _visible_notification_rows, personal_activity_context
 from yuksalish_api.auth import AuthenticatedUser
+from yuksalish_api.payment_routes import ROUTE_ACTORS
 from yuksalish_api.repository import (
+    PAYMENT_DEPUTY_APPROVAL_NODE,
     WorkspaceRepositoryError,
     _visible_approval_requests,
     act_on_request,
     create_approval_request,
     create_attachment,
     get_attachment,
+    load_payment_archive,
     load_workspace,
     mark_notification_read,
     publish_workflow,
+    read_approval_request,
     update_approval_request,
     validate_attachment_owner,
 )
@@ -204,6 +208,11 @@ async def test_payment_queue_files_notifications_and_delegation_share_visibility
                 ]:
                     snapshot = await load_workspace(connection, actor)
                     assert {item.id for item in snapshot.requests} & ids == expected
+                    archived = await load_payment_archive(
+                        connection, actor, "finished", "Visibility", "all", 0,
+                    )
+                    expected_archived = expected & {requests[1].id, requests[3].id}
+                    assert {item.id for item in archived.items} & ids == expected_archived
                     if actor.id == davronbek.id:
                         assert not any(
                             stage.can_act for item in snapshot.requests if item.id in ids
@@ -220,10 +229,20 @@ async def test_payment_queue_files_notifications_and_delegation_share_visibility
                         if request.id in expected:
                             metadata, _ = await get_attachment(connection, actor, UUID(file.id))
                             assert metadata.id == file.id
+                            detail = await read_approval_request(
+                                connection, actor, UUID(request.id),
+                            )
+                            assert detail.request.id == request.id
+                            assert [attached.id for attached in detail.attachments] == [file.id]
                         else:
                             with pytest.raises(WorkspaceRepositoryError) as denied:
                                 await get_attachment(connection, actor, UUID(file.id))
                             assert denied.value.status_code == 404
+                            with pytest.raises(WorkspaceRepositoryError) as hidden:
+                                await read_approval_request(
+                                    connection, actor, UUID(request.id),
+                                )
+                            assert hidden.value.status_code == 404
                 # Global visibility is independent of decision rights and file writes.
                 for actor in [approver, davronbek]:
                     with pytest.raises(WorkspaceRepositoryError) as upload_denied:
@@ -340,6 +359,51 @@ async def test_payment_queue_files_notifications_and_delegation_share_visibility
                 assert {item.id for item in current.requests} & (ids | {latest.id}) \
                     == ids | {latest.id}
                 now = datetime.now(UTC)
+                previous_archive = await load_payment_archive(
+                    connection, approver, "finished", "Visibility", "all", 0,
+                )
+                assert {item.id for item in previous_archive.items} & ids == {
+                    item.id for item in previous.requests
+                    if item.id in ids and item.status in {"approved", "rejected", "cancelled"}
+                }
+                original_node = await connection.scalar(select(approval_nodes.c.node_key).where(
+                    approval_nodes.c.template_id == template_id,
+                    approval_nodes.c.kind == "approval",
+                    approval_nodes.c.node_key != PAYMENT_DEPUTY_APPROVAL_NODE,
+                ).limit(1))
+                assert original_node
+                snapshots = [
+                    ({ROUTE_ACTORS: [
+                        {"user_id": str(author.id), "name": author.full_name},
+                        {"user_id": str(delegate.id), "name": delegate.full_name},
+                    ]}, {}),
+                    ({"payment_route_variant": "subsidy",
+                      "subsidy_approver_user_id": str(delegate.id)}, {}),
+                    ({}, {original_node: str(delegate.id)}),
+                    ({"payment_route_variant": "subsidy",
+                      "subsidy_approver_user_id": str(delegate.id)},
+                     {PAYMENT_DEPUTY_APPROVAL_NODE: str(author.id)}),
+                ]
+                snapshot_ids = [uuid4() for _ in snapshots]
+                await connection.execute(insert(approval_requests), [
+                    dict(
+                        id=item_id, requester_user_id=author.id, template_id=template_id,
+                        responsible_user_id=author.id, title=f"Archive ACL {snapshot_ids[0]}",
+                        payload=payload, actor_overrides=overrides, active_node_keys=[],
+                        status="approved", created_at=now, updated_at=now, finished_at=now,
+                    )
+                    for item_id, (payload, overrides) in zip(snapshot_ids, snapshots, strict=True)
+                ])
+                legacy_archive = await load_workspace(connection, delegate)
+                expected_snapshot_ids = {str(item) for item in snapshot_ids[:3]}
+                assert {item.id for item in legacy_archive.requests} & {
+                    str(item) for item in snapshot_ids
+                } == expected_snapshot_ids
+                sql_archive = await load_payment_archive(
+                    connection, delegate, "completed", str(snapshot_ids[0]), "all", 0,
+                )
+                assert {item.id for item in sql_archive.items} == expected_snapshot_ids
+                assert sql_archive.total == len(expected_snapshot_ids)
                 for actor, permissions in [
                     (manager, {"admin": True}), (outsider, {}), (davronbek, {}),
                 ]:
@@ -349,6 +413,9 @@ async def test_payment_queue_files_notifications_and_delegation_share_visibility
                         created_by_user_id=admin.id, created_at=now, updated_at=now,
                     ))
                     assert not (await load_workspace(connection, actor)).requests
+                    with pytest.raises(HTTPException) as archive_denied:
+                        await load_payment_archive(connection, actor, "finished", "", "all", 0)
+                    assert archive_denied.value.status_code == 403
                     assert "Заявка:" not in await personal_activity_context(connection, actor)
                 # Even a published approver cannot read an old notice when the
                 # module itself is disabled for their account.

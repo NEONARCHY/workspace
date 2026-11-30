@@ -3,13 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 describe("web API addresses and session restore", () => {
   const defaultBridge = window.yuksalish;
   const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
-  it("opts out of bulk history and caps cursor requests at fifteen messages", async () => {
+  it("opts into both workspace windows and caps cursor requests at fifteen messages", async () => {
     window.yuksalish = undefined;
     const fetchMock = vi.fn().mockImplementation(async () => Response.json({ messages: [], attachments: [], hasOlder: false, hasNewer: false, pins: [], replyPreviews: [] }));
     vi.stubGlobal("fetch", fetchMock);
     const api = await import("./workspace-api");
     await api.loadWorkspace("page-token");
-    expect(fetchMock.mock.calls[0]?.[0]).toContain("/workspace/bootstrap?includeMessageHistory=false");
+    const bootstrap = new URL(fetchMock.mock.calls[0]![0] as string);
+    expect(bootstrap.pathname).toContain("/workspace/bootstrap");
+    expect(bootstrap.searchParams.get("includeMessageHistory")).toBe("false");
+    expect(bootstrap.searchParams.get("approvalArchive")).toBe("windowed");
     await api.loadChatMessagePage("page-token", "chat/one", { limit: 150, before: "id/one", query: "тест & текст", pinned: true });
     const [url, request] = fetchMock.mock.calls[1]! as [string, RequestInit];
     const parsed = new URL(url);

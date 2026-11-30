@@ -3,6 +3,7 @@
 import hashlib
 import json
 import logging
+import re
 from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -27,14 +28,34 @@ from .monthly_report_schemas import (
     MonthlySubmission,
     ReportFile,
 )
-from .monthly_report_tables import calendar_days, cycles, members, reports
+from .monthly_report_tables import calendar_days, cycles, exemptions, members, reports
 from .object_storage import ObjectStorage, ObjectStorageError
 from .repository import _trip_directory_deputy_id, _upsert_notification
-from .tables import audit_events, departments, hr_settings, users, workspace_notifications
+from .tables import (
+    audit_events,
+    departments,
+    hr_settings,
+    positions,
+    users,
+    workspace_notifications,
+)
 
 MODULE = "ai_monthly_reports"
 ZONE = ZoneInfo("Asia/Tashkent")
 logger = logging.getLogger(__name__)
+
+
+def leadership_exemption(title: str) -> str | None:
+    """Recognize deputy positions, without exempting assistants or advisers."""
+    normalized = re.sub(r"[\u2018\u2019\u02bb\u02bc`\u00b4\u02b9]", "'", title.casefold())
+    normalized = " ".join(normalized.split())
+    if re.match(
+        r"^(?:rais (?:birinchi )?o'rinbosari|"
+        r"(?:первый заместитель|заместитель) председателя|"
+        r"раис(?:нинг)? (?:биринчи )?ўринбосари)(?:$|\s*[\u2013\u2014,;-])", normalized
+    ):
+        return "Руководство освобождено от ежемесячных отчётов"
+    return None
 
 
 def reporting_month(today: date) -> date | None:
@@ -105,6 +126,20 @@ async def ensure_cycle(c: AsyncConnection, month: date, now: datetime) -> None:
     )
     directory = {r["id"]: r for r in (await c.execute(select(departments))).mappings()}
     roster = (await c.execute(select(users).where(users.c.status == "active"))).mappings().all()
+    chair, deputy, _ = await _actors(c)
+    titles = dict((await c.execute(select(positions.c.id, positions.c.name))).tuples().all())
+    personal = dict(
+        (
+            await c.execute(
+                select(exemptions.c.user_id, exemptions.c.reason)
+                .where(
+                    exemptions.c.from_month <= month,
+                    (exemptions.c.through_month.is_(None) | (exemptions.c.through_month >= month)),
+                )
+                .order_by(exemptions.c.from_month)
+            )
+        ).tuples().all()
+    )
     values = [
         {
             "month": month,
@@ -113,6 +148,12 @@ async def ensure_cycle(c: AsyncConnection, month: date, now: datetime) -> None:
             "department": directory[r["department_id"]]["name"]
             if r["department_id"] in directory
             else "Центральный аппарат",
+            "exemption_reason": personal.get(r["id"])
+            or (
+                "Руководство освобождено от ежемесячных отчётов"
+                if r["id"] in {chair, deputy}
+                else leadership_exemption(titles.get(r["position_id"]) or r["job_title"] or "")
+            ),
         }
         for r in roster
         if is_central(r["department_id"], directory)
@@ -137,7 +178,9 @@ async def _cycle_response(c: AsyncConnection, row: RowMapping, *, roster: bool) 
     people = (
         (
             await c.execute(
-                select(members).where(members.c.month == row["month"]).order_by(members.c.name)
+                select(members)
+                .where(members.c.month == row["month"], members.c.exemption_reason.is_(None))
+                .order_by(members.c.name)
             )
         )
         .mappings()
@@ -152,7 +195,8 @@ async def _cycle_response(c: AsyncConnection, row: RowMapping, *, roster: bool) 
         .mappings()
         .all()
     )
-    latest = {r["user_id"]: report_response(r) for r in versions}
+    required = {p["user_id"] for p in people}
+    latest = {r["user_id"]: report_response(r) for r in versions if r["user_id"] in required}
     name = await c.scalar(select(users.c.full_name).where(users.c.id == row["authorized_by"]))
     return MonthlyCycle(
         month=row["month"],
@@ -202,7 +246,9 @@ async def overview(
         .mappings()
         .all()
     )
-    own_months = select(members.c.month).where(members.c.user_id == user.id)
+    own_months = select(members.c.month).where(
+        members.c.user_id == user.id, members.c.exemption_reason.is_(None)
+    )
     eligible = set((await c.execute(own_months)).scalars())
     query = select(cycles).order_by(cycles.c.month.desc())
     if not review:
@@ -327,6 +373,7 @@ async def submit(
         select(members.c.user_id).where(
             members.c.month == payload.month,
             members.c.user_id == user.id,
+            members.c.exemption_reason.is_(None),
         )
     )
     if member is None:
@@ -582,6 +629,7 @@ async def materialize_monthly_reports(c: AsyncConnection, now: datetime | None =
                 .join(users, users.c.id == members.c.user_id)
                 .where(
                     members.c.month == month,
+                    members.c.exemption_reason.is_(None),
                     users.c.status == "active",
                     members.c.user_id.not_in(
                         select(workspace_notifications.c.user_id).where(

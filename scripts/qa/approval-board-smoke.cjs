@@ -81,7 +81,7 @@ async function captureBoard(browser, styles, section, total, baseline) {
     await launch.click();
     const board = page.locator(".approval-kanban");
     const lanes = board.locator("[data-spatial-lane]");
-    const active = board.locator(`[data-spatial-lane="${payments ? "approved" : "manager_approval"}"]`);
+    const active = board.locator(`[data-spatial-lane="${payments ? "qa_review" : "manager_approval"}"]`);
     await active.locator(".approval-board-card").first().waitFor({ state: "attached" });
     await settle(page);
     const initialByLane = await lanes.evaluateAll(nodes => Object.fromEntries(nodes.map(node =>
@@ -89,7 +89,7 @@ async function captureBoard(browser, styles, section, total, baseline) {
     const selectedTotal = payments ? total : total - 81;
     if (payments) {
       const start = board.locator('[data-spatial-lane="start"]');
-      assert.equal(initialByLane.approved, baseline ? 81 : 15);
+      assert.equal(initialByLane.qa_review, baseline ? 81 : 15);
       assert.equal(initialByLane.start, baseline ? total - 81 : Math.min(total - 81, 15));
       assert.match(await active.getAttribute("aria-label"), /: 81 заявок$/);
       assert.match(await start.getAttribute("aria-label"), new RegExp(`: ${total - 81} заявок$`));
@@ -108,7 +108,7 @@ async function captureBoard(browser, styles, section, total, baseline) {
     const ended = await metrics();
     const boardAvatarGets = avatarGets();
     await page.screenshot({ path: path.join(output, `${label}.png`), animations: "disabled" });
-    await active.screenshot({ path: path.join(output, `${label}-${payments ? "approved" : "running"}.png`), animations: "disabled" });
+    await active.screenshot({ path: path.join(output, `${label}-${payments ? "review" : "running"}.png`), animations: "disabled" });
 
     if (!baseline) {
       await active.getByRole("button", { name: "Показать ещё 15", exact: true }).dispatchEvent("click");

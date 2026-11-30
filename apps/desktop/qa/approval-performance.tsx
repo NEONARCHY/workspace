@@ -42,14 +42,15 @@ const people: WorkspacePerson[] = Array.from({ length: 96 }, (_, i) => ({
   color: "#293A55", avatarVersion: "v1",
 }));
 const requests: ApprovalRequestSummary[] = Array.from({ length: total }, (_, i) => {
-  const approved = i < 81;
+  const review = i < 81;
+  const stageKey = review ? "qa_review" : "start";
+  const stageLabel = review ? "Проверка заявок" : "Новая заявка";
   const responsibleUserId = people[i % people.length]!.id;
   return {
     id: `qa-payment-${i}`, number: String(1001 + i), title: `Заявка на оплату ${i + 1}`,
     amount: 1000, currency: i % 2 === 0 ? "UZS" : "USD", purpose: "Проверка исходного рендера",
-    status: approved ? "approved" : "running", statusLabel: approved ? "Завершена" : "Ожидает решения",
-    stageLabel: approved ? "Выполнено" : "Новая заявка", activeNodeKeys: approved ? [] : ["start"],
-    activeStages: approved ? [] : [{ key: "start", label: "Новая заявка", kind: "start", canAct: false }],
+    status: "running", statusLabel: "Ожидает решения", stageLabel, activeNodeKeys: [stageKey],
+    activeStages: [{ key: stageKey, label: stageLabel, kind: review ? "approval" : "start", canAct: false }],
     requesterId: people[0]!.id, responsibleUserId,
     details: { transferType: "Другие услуги", projectName: "Тестовый проект", projectCode: "QA", sourceAccount: "Основной счёт", destinationAccount: "Счёт поставщика",
       requestPriority: "normal", deadline: null, comment: "", tripPurpose: "", tripStartDate: null, tripEndDate: null, employeeIds: [], paymentPurpose: "Оплата за услуги", paymentReason: "Рабочие расходы", responsibleUserId },

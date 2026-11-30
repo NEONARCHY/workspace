@@ -287,6 +287,16 @@ async def _exercise_pages(connection: AsyncConnection) -> None:
             }
         finally:
             event.remove(connection.sync_connection, "before_cursor_execute", log_query)
+        archive_only = await get("/workspace/bootstrap", approvalArchive="windowed")
+        assert not archive_only["messageHistoryPaged"]
+        assert reply.id in {item["id"] for item in archive_only["messages"]}
+        combined = await get(
+            "/workspace/bootstrap", includeMessageHistory="false", approvalArchive="windowed",
+        )
+        assert combined["messageHistoryPaged"] and combined["messages"] == []
+        assert task_file.id in {item["id"] for item in combined["attachments"]}
+        assert set(combined["approvalArchiveCounts"]) == {"payments", "trips"}
+        assert combined["approvalArchiveCounts"] == archive_only["approvalArchiveCounts"]
         compact_chat = next(item for item in compact["chats"] if item["id"] == chat.id)
         full_chat = next(item for item in legacy["chats"] if item["id"] == chat.id)
         assert compact_chat == full_chat

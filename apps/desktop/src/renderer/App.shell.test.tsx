@@ -47,7 +47,7 @@ function deputyApprovalServer() {
         endsOn: isTrip ? trip.endDate : leave.endsOn,
       }] });
     }
-    if (url.split("?")[0]?.endsWith("/workspace/bootstrap")) {
+    if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
       const bootstrap: Record<string, unknown> = await (await original(input, options)).json();
       return response({ ...bootstrap, tripRequests: [trip] });
     }
@@ -72,7 +72,7 @@ describe("corporate workspace authentication alpha", () => {
     });
     let hasPersonalActions = false;
     server.mockImplementation(async (input, options) => {
-      if (!String(input).split("?")[0]?.endsWith("/workspace/bootstrap")) return original(input, options);
+      if (!new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) return original(input, options);
       const bootstrap: { requests: ApprovalRequestSummary[] } = await (await original(input, options)).json();
       const template = bootstrap.requests[0]!;
       const stage = { key: "manager", label: "Согласование", kind: "approval", canAct: false };
@@ -137,7 +137,7 @@ describe("corporate workspace authentication alpha", () => {
           updatedAt: "2026-11-09T06:00:00Z" };
         return response(trip);
       }
-      if (url.split("?")[0]?.endsWith("/workspace/bootstrap")) {
+      if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
         const bootstrap = await (await original(input, options)).json();
         const snapshot = { ...bootstrap, tripRequests: [trip] };
         if (holdNext) {
@@ -515,7 +515,7 @@ describe("corporate workspace authentication alpha", () => {
     let fresh: Response | undefined;
     let requests = 0;
     fetchMock.mockImplementation(async (input, options) => {
-      if (String(input).split("?")[0]?.endsWith("/workspace/bootstrap")) {
+      if (new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) {
         const captured = await server(input, options);
         requests++;
         if (requests === 1) { stale = captured; return new Promise<Response>((done) => { releaseOld = done; }); }
@@ -544,7 +544,7 @@ describe("corporate workspace authentication alpha", () => {
     await loginToWorkspace();
     fetchMock.mockImplementation(async (input, options) => {
       const result = await server(input, options);
-      if (!String(input).split("?")[0]?.endsWith("/workspace/bootstrap")) return result;
+      if (!new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) return result;
       const snapshot = await result.json();
       return response({ ...snapshot, messages: [...snapshot.messages, {
         id: "recovered-incoming", chatId: initialChats[0]!.id, authorId: "dilshod", body: "Догрузилось без перезахода", time: "12:01",

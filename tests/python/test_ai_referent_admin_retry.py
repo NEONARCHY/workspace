@@ -176,21 +176,28 @@ async def test_retry_requires_verification_and_never_writes_on_guard_failure(
 
 
 @pytest.mark.anyio
-async def test_dispatch_local_delivery_conflict_requires_reconciliation(monkeypatch):
+@pytest.mark.parametrize(("kind", "is_mailing", "expected_status"), [
+    ("dispatch", False, "delivery_unknown"),
+    ("prepare", False, "delivery_unknown"),
+    ("prepare", True, "failed"),
+])
+async def test_local_delivery_conflict_reconciles_jobs_that_could_send(
+    monkeypatch, kind, is_mailing, expected_status,
+):
     letter_id, job_id, lease = uuid4(), uuid4(), uuid4()
     job = {"id": job_id, "letter_id": letter_id, "lease_token": lease,
-           "claimed_by": "test", "status": "claimed", "kind": "dispatch", "result": None,
+           "claimed_by": "test", "status": "claimed", "kind": kind, "result": None,
            "lease_until": datetime.now(UTC) + timedelta(minutes=2)}
     mapped = Mock()
     mapped.mappings.return_value.one_or_none.return_value = job
     connection = SimpleNamespace(execute=AsyncMock(side_effect=[Mock(), mapped, Mock(), Mock()]),
                                  scalar=AsyncMock(return_value=None))
     row = {"id": letter_id, "status": "sending", "workflow_kind": "delivery", "revision": 5,
-           "sent_at": None, "final_pdf_file_id": uuid4()}
+           "sent_at": None, "final_pdf_file_id": uuid4(), "is_mailing": is_mailing}
     monkeypatch.setattr(agent, "_letter_row", AsyncMock(return_value=row))
     monkeypatch.setattr(agent, "_event", AsyncMock())
     monkeypatch.setattr(agent, "notify_letter", AsyncMock())
     await agent.complete_job(connection, job_id, lease, "test", "unknown", "Local journal sent")
     updates = [call.args[0] for call in connection.execute.call_args_list
                if isinstance(call.args[0], Update)]
-    assert updates[-1].compile().params["status"] == "delivery_unknown"
+    assert updates[-1].compile().params["status"] == expected_status

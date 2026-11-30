@@ -1285,7 +1285,25 @@ export type AIReferentAction =
   | "reject"
   | "cancel"
   | "queue_delivery"
-  | "retry_delivery";
+  | "retry_delivery"
+  | "stop_mailing"
+  | "retry_recipient"
+  | "confirm_recipient_sent"
+  | "confirm_recipient_not_sent";
+
+export interface AIReferentMailingRecipientInput {
+  readonly organization: string;
+  readonly address: string;
+  readonly directoryId?: string | null;
+}
+
+export interface AIReferentMailingRecipient extends AIReferentMailingRecipientInput {
+  readonly id: string;
+  readonly route: AIReferentRoute;
+  readonly status: "draft" | "queued" | "sending" | "sent" | "failed" | "unknown" | "stopped";
+  readonly detail: string;
+  readonly attempts: number;
+}
 
 export interface AIReferentDocumentCheck {
   readonly id: string;
@@ -1310,10 +1328,12 @@ export interface AIReferentEvent {
   readonly toStatus?: AIReferentStatus | null;
   readonly comment: string;
   readonly audio?: AIReferentCommentAudio | null;
+  readonly recipientId?: string | null;
   readonly createdAt: string;
 }
 
 export interface AIReferentLetter {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipient[] | null;
   readonly retryBlockReason?: string;
   readonly submissionBlockReason?: string;
   readonly documentCheck?: AIReferentDocumentCheck | null;
@@ -1384,6 +1404,7 @@ export interface AIReferentManualRecipientInput {
 }
 
 export interface AIReferentLetterInput {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipientInput[];
   readonly workflowKind?: AIReferentWorkflowKind;
   readonly finalReviewerUserId?: string | null;
   readonly operationId?: string;
@@ -1690,6 +1711,7 @@ export interface AIReferentConfiguration {
 }
 
 export interface AIReferentAuthorityStatus {
+  readonly mailingEnabled?: boolean;
   readonly writable: boolean;
   readonly mode: "legacy" | "online" | "replay_required";
   readonly leaseUntil: string | null;
@@ -2647,6 +2669,46 @@ export interface WorkflowDefinition {
   readonly edges: readonly WorkflowEdgeDefinition[];
 }
 
+export type ApprovalArchiveStatus = "completed" | "cancelled" | "finished";
+
+export type ApprovalArchiveScope = "all" | "mine";
+
+export interface ArchivePage<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly offset: number;
+}
+
+export type TripMapEntry = Pick<
+  TripRequest,
+  "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
+>;
+
+export interface ApprovalArchiveCounts {
+  readonly completed: number;
+  readonly cancelled: number;
+}
+
+export interface WorkspaceApprovalArchiveCounts {
+  readonly payments: ApprovalArchiveCounts;
+  readonly trips: ApprovalArchiveCounts;
+}
+
+export interface ApprovalRequestDetail {
+  readonly request: ApprovalRequestSummary;
+  readonly attachments: readonly WorkspaceAttachment[];
+}
+
+export interface ApprovalRequestLink {
+  readonly id: string;
+  readonly title: string;
+  readonly number: string;
+  readonly statusLabel: string;
+  readonly stageLabel: string;
+  readonly calendarEventId?: string | null;
+  readonly details: Pick<PaymentRequestDetails, "projectId" | "workstreamId" | "projectItemId">;
+}
+
 export interface WorkspaceBootstrap {
   readonly personalPreferences: PersonalPreferences;
   readonly currentUser: WorkspacePerson;
@@ -2663,6 +2725,8 @@ export interface WorkspaceBootstrap {
   readonly messages: readonly ChatMessage[];
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];
