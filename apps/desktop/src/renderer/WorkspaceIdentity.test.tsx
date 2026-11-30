@@ -113,9 +113,15 @@ describe("WorkspaceIdentity", () => {
     render(<FluentProvider theme={workspaceTheme}><ConnectionIndicator detail="Сервер подключён" error={false} /></FluentProvider>);
     fireEvent.click(screen.getByRole("button", { name: "Подключение: Сервер подключён" }));
     fireEvent.click(screen.getByRole("button", { name: "Ранние обновления" }));
-    expect(screen.getByRole("dialog", { name: "Ранние обновления" })).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Ранние обновления" });
+    expect(dialog).toBeInTheDocument();
     const latestUpdate = __YUKSALISH_UPDATE_ENTRIES__[0]!;
-    const history = screen.getByLabelText("Полная история изменений");
+    // The history has a direct label. Avoid resolving aria-labelledby on every
+    // release section, while still requiring one uniquely labelled container.
+    const histories = dialog.querySelectorAll<HTMLElement>('[aria-label="Полная история изменений"]');
+    expect(histories).toHaveLength(1);
+    const history = histories.item(0);
+    if (!history) throw new Error("Release history must have a labelled container");
     // Resolve each title by text before checking its accessible heading. This
     // avoids computing accessible names for hundreds of unrelated releases.
     for (const name of [`Обновление ${latestUpdate.version}`, "Обновление 1.0.0"]) {
