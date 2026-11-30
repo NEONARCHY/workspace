@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -325,21 +325,21 @@ async def chat_summary(
     latest = (
         (
             await connection.execute(
-                select(messages)
+                select(messages.c.body, messages.c.zoom_meeting_id, messages.c.created_at)
                 .where(
                     messages.c.chat_id == chat_id,
                     messages.c.deleted_at.is_(None),
                     message_access_filter(membership, user.id),
                 )
-                .order_by(messages.c.created_at.desc())
+                .order_by(messages.c.created_at.desc(), messages.c.id.desc())
                 .limit(1)
             )
         )
         .mappings()
         .first()
     )
-    unread = await connection.scalar(
-        select(func.count())
+    unread_messages = (
+        select(messages.c.id)
         .select_from(
             message_receipts.join(messages, messages.c.id == message_receipts.c.message_id)
         )
@@ -351,6 +351,10 @@ async def chat_summary(
             message_receipts.c.read_at.is_(None),
         )
     )
+    unread, first_unread = (await connection.execute(select(
+        unread_messages.with_only_columns(func.count()).scalar_subquery(),
+        unread_messages.order_by(messages.c.created_at, messages.c.id).limit(1).scalar_subquery(),
+    ))).one()
     preview = (
         "Сообщений пока нет"
         if latest is None
@@ -386,7 +390,9 @@ async def chat_summary(
         permissions=member_permissions(membership),
         preview=preview,
         unread=int(unread or 0),
+        first_unread_message_id=str(first_unread) if first_unread is not None else None,
         time=chat["updated_at"].astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m %H:%M"),
+        last_message_at=latest["created_at"] if latest is not None else None,
     )
 
 
@@ -889,7 +895,7 @@ async def message_detail_maps(
 
 
 async def reply_quote_map(
-    connection: AsyncConnection, user: AuthenticatedUser, rows: list[Record],
+    connection: AsyncConnection, user: AuthenticatedUser, rows: Sequence[Record],
 ) -> dict[UUID, Any]:
     """Do not leak an older message through a reply after restricted-history join."""
     parent_ids = {row["reply_to_message_id"] for row in rows if row.get("reply_quote")}
@@ -909,7 +915,7 @@ async def reply_quote_map(
 
 
 async def forward_detail_map(
-    connection: AsyncConnection, user: AuthenticatedUser, rows: list[Record],
+    connection: AsyncConnection, user: AuthenticatedUser, rows: Sequence[Record],
 ) -> dict[UUID, ForwardedContentResponse]:
     forwarded = {row["id"]: row["forwarded"] for row in rows if row.get("forwarded")}
     feed_ids = {UUID(value["post_id"]) for value in forwarded.values() if value["kind"] == "feed"}
@@ -978,9 +984,7 @@ def message_response(
         entities=[] if redacted else (row.get("entities") or []),
         reply_quote=None if deleted else reply_quote,
         pin_protected=protected,
-        pin_hidden_for_me=bool(
-            pin and not protected and pin.get("dismissed_pin_at") == pin["pinned_at"]
-        ),
+        pin_hidden_for_me=pin_hidden_for_user(pin),
         can_unpin_for_self=bool(pin) and not deleted and not protected,
         can_unpin_for_all=bool(pin) and not deleted and not protected and can_pin,
         id=str(row["id"]),
@@ -1023,6 +1027,47 @@ def message_response(
     )
 
 
+def pin_hidden_for_user(pin: Record | None) -> bool:
+    return bool(
+        pin and pin["pinned_at"] is not None
+        and not (pin.get("protected") or is_executive_leader(pin.get("pinner_title")))
+        and pin.get("dismissed_pin_at") == pin["pinned_at"]
+    )
+
+
+async def messages_with_details(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    rows: Sequence[Record],
+    chat: Record,
+    member: Record,
+) -> list[ChatMessageResponse]:
+    message_ids = [row["id"] for row in rows]
+    reactions, pins = await message_detail_maps(connection, user, message_ids)
+    forwards = await forward_detail_map(connection, user, rows)
+    read_ids = await read_message_ids(connection, user, message_ids)
+    invitations = await invitation_detail_map(connection, user, rows)
+    quotes = await reply_quote_map(connection, user, rows)
+    permissions = member_permissions(member)
+    can_pin = can_pin_messages(
+        chat["kind"], permissions, is_member=not member.get("implicit_membership", False)
+    )
+    can_delete_others = can_manage_messages(chat["kind"], permissions)
+    return [message_response(
+        row,
+        user,
+        can_send=permissions.send_messages,
+        can_pin=can_pin,
+        can_delete_others=can_delete_others,
+        reactions=reactions.get(row["id"]),
+        pin=pins.get(row["id"]),
+        forwarded=forwards.get(row["id"]),
+        read_by_recipient=row["id"] in read_ids,
+        zoom_invitation=invitations.get(row["id"]),
+        reply_quote=quotes.get(row["id"]),
+    ) for row in rows]
+
+
 async def message_with_details(
     connection: AsyncConnection,
     user: AuthenticatedUser,
@@ -1032,27 +1077,7 @@ async def message_with_details(
 ) -> ChatMessageResponse:
     if not message_visible_to_member(row, member):
         raise WorkspaceRepositoryError(404, "Сообщение не найдено")
-    reactions, pins = await message_detail_maps(connection, user, [row["id"]])
-    forwards = await forward_detail_map(connection, user, [row])
-    read_ids = await read_message_ids(connection, user, [row["id"]])
-    invitations = await invitation_detail_map(connection, user, [row])
-    quotes = await reply_quote_map(connection, user, [row])
-    permissions = member_permissions(member)
-    return message_response(
-        row,
-        user,
-        can_send=permissions.send_messages,
-        can_pin=can_pin_messages(
-            chat["kind"], permissions, is_member=not member.get("implicit_membership", False)
-        ),
-        can_delete_others=can_manage_messages(chat["kind"], permissions),
-        reactions=reactions.get(row["id"]),
-        pin=pins.get(row["id"]),
-        forwarded=forwards.get(row["id"]),
-        read_by_recipient=row["id"] in read_ids,
-        zoom_invitation=invitations.get(row["id"]),
-        reply_quote=quotes.get(row["id"]),
-    )
+    return (await messages_with_details(connection, user, [row], chat, member))[0]
 
 
 async def respond_zoom_invitation(

@@ -1,0 +1,30 @@
+.messenger-view .message-history-edge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+  color: var(--ws-text-muted, currentColor);
+  font-size: 12px;
+  text-align: center;
+}
+
+.messenger-view [data-message-revealed] .message-body {
+  background: color-mix(in srgb, var(--ws-link) 12%, var(--ws-surface));
+}
+
+
+.messenger-view .message-history-error {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 12px;
+  top: 8px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin-inline: auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--ws-theme-surface, var(--ws-surface));
+  color: var(--ws-text, currentColor);
+}

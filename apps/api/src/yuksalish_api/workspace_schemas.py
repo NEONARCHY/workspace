@@ -152,7 +152,9 @@ class ChatSummaryResponse(ApiModel):
     context_id: str | None = None
     preview: str
     time: str
+    last_message_at: datetime | None = None
     unread: int
+    first_unread_message_id: str | None = None
     description: str = ""
     owner_id: str | None = None
     can_delete: bool = False
@@ -314,6 +316,38 @@ class AttachmentResponse(ApiModel):
     image_width: int | None = Field(default=None, ge=1, le=100_000)
     image_height: int | None = Field(default=None, ge=1, le=100_000)
     created_at: datetime
+
+
+CHAT_MESSAGE_PAGE_SIZE = 15
+CHAT_MESSAGE_PREVIEW_LENGTH = 240
+CHAT_MESSAGE_PIN_LIMIT = 50
+CHAT_MESSAGE_SEARCH_CHAT_LIMIT = 1000
+
+
+class ChatMessagePreview(ApiModel):
+    id: str
+    chat_id: str
+    author_id: str
+    body: str = Field(max_length=CHAT_MESSAGE_PREVIEW_LENGTH)
+    time: str
+    created_at: datetime
+    pinned_at: datetime | None = None
+    is_pinned: bool = False
+    pin_hidden_for_me: bool = False
+    attachment_name: str | None = None
+
+
+class ChatMessagePageResponse(ApiModel):
+    messages: list[ChatMessageResponse] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+    attachments: list[AttachmentResponse]
+    has_older: bool
+    has_newer: bool
+    pins: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PIN_LIMIT)
+    reply_previews: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+
+
+class ChatMessageSearchResponse(ApiModel):
+    chat_ids: list[str] = Field(max_length=CHAT_MESSAGE_SEARCH_CHAT_LIMIT)
 
 
 class SendMessageRequest(ApiModel):
@@ -1919,6 +1953,7 @@ class WorkspaceBootstrapResponse(ApiModel):
     departments: list["WorkspaceDepartmentResponse"]
     positions: list[WorkflowPositionResponse]
     chats: list[ChatSummaryResponse]
+    message_history_paged: bool = False
     messages: list[ChatMessageResponse]
     tasks: list[TaskResponse]
     requests: list[ApprovalRequestResponse]

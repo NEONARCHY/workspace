@@ -5,10 +5,26 @@ from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, delete, func, insert, or_, select, true, update
+from sqlalchemy import (
+    Select,
+    Uuid,
+    and_,
+    case,
+    delete,
+    false,
+    func,
+    insert,
+    or_,
+    select,
+    true,
+    tuple_,
+    update,
+)
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from . import messenger_service
 from .absence_service import presence_summary, visible_absences
@@ -61,6 +77,8 @@ from .tables import (
     hr_settings,
     message_receipts,
     messages,
+    pin_dismissals,
+    pinned_messages,
     positions,
     project_hub_items,
     project_hub_projects,
@@ -83,11 +101,17 @@ from .tables import (
     workspace_notification_preferences,
     workspace_notifications,
     workspace_projects,
+    zoom_meeting_participants,
+    zoom_meetings,
 )
 from .task_visibility import task_visibility_condition
 from .trip_brief_generator import generate_trip_brief, validate_edited_trip_brief
 from .workday_service import working_user_ids
 from .workspace_schemas import (
+    CHAT_MESSAGE_PAGE_SIZE,
+    CHAT_MESSAGE_PIN_LIMIT,
+    CHAT_MESSAGE_PREVIEW_LENGTH,
+    CHAT_MESSAGE_SEARCH_CHAT_LIMIT,
     ApprovalActionHistoryResponse,
     ApprovalActionRequest,
     ApprovalDeadlineControlResponse,
@@ -101,6 +125,8 @@ from .workspace_schemas import (
     CalendarEventResponse,
     ChangeProjectStageRequest,
     ChangeTaskStatusRequest,
+    ChatMessagePageResponse,
+    ChatMessagePreview,
     ChatMessageResponse,
     ChatPermissions,
     CreateApprovalRequest,
@@ -2917,9 +2943,33 @@ async def materialize_due_notifications(
     return created
 
 
+def _workspace_visible_chat_ids(
+    current_user: AuthenticatedUser, *, can_view_grants: bool,
+) -> Select[tuple[UUID]]:
+    member_chat_ids = select(chat_members.c.chat_id).where(
+        chat_members.c.user_id == current_user.id
+    )
+    leadership_contexts = messenger_service.leadership_chat_contexts(current_user)
+    scope: ColumnElement[bool] = chats.c.id.in_(member_chat_ids)
+    if leadership_contexts:
+        scope = or_(scope, chats.c.context_type.in_(leadership_contexts))
+    chat_ids = select(chats.c.id).where(
+        scope,
+        chats.c.deleted_at.is_(None),
+        chats.c.id.not_in(select(chat_dismissals.c.chat_id).where(
+            chat_dismissals.c.user_id == current_user.id,
+        )),
+    )
+    if not can_view_grants:
+        chat_ids = chat_ids.where(chats.c.context_type.is_distinct_from("grant"))
+    return chat_ids
+
+
 async def load_workspace(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
+    *,
+    include_message_history: bool = True,
 ) -> WorkspaceBootstrapResponse:
     module_access = await module_permissions_for_user(connection, current_user)
 
@@ -3134,35 +3184,20 @@ async def load_workspace(
     # Read chat history after notification materialization. Under READ COMMITTED,
     # reading it earlier can return a notification for a message missing from
     # the same bootstrap when a send commits during this request.
-    member_chat_ids = select(chat_members.c.chat_id).where(
-        chat_members.c.user_id == current_user.id
-    )
-    accessible_chat_ids = member_chat_ids
-    leadership_contexts = messenger_service.leadership_chat_contexts(current_user)
-    if leadership_contexts:
-        accessible_chat_ids = select(chats.c.id).where(
-            chats.c.id.in_(member_chat_ids)
-            | chats.c.context_type.in_(leadership_contexts)
-        )
-    accessible_chat_ids = select(chats.c.id).where(
-        chats.c.id.in_(accessible_chat_ids),
-        or_(chats.c.context_type.is_(None), chats.c.context_type != "grant")
-        if not can("grants") else chats.c.id.is_not(None),
-        chats.c.id.not_in(select(chat_dismissals.c.chat_id).where(
-            chat_dismissals.c.user_id == current_user.id,
-        )),
+    accessible_chat_ids = _workspace_visible_chat_ids(
+        current_user, can_view_grants=can("grants"),
     )
     chat_rows = (
         (
             await connection.execute(
                 select(chats)
-                .where(chats.c.id.in_(accessible_chat_ids), chats.c.deleted_at.is_(None))
+                .where(chats.c.id.in_(accessible_chat_ids))
                 .order_by(chats.c.updated_at.desc())
             )
         )
         .mappings()
         .all()
-    )
+    ) if can("messenger") else []
     message_rows = (
         (
             await connection.execute(
@@ -3186,12 +3221,12 @@ async def load_workspace(
                         messages.c.system_target_user_id == current_user.id,
                     ),
                 )
-                .order_by(messages.c.created_at)
+                .order_by(messages.c.created_at, messages.c.id)
             )
         )
         .mappings()
         .all()
-    )
+    ) if include_message_history and can("messenger") else []
     chat_responses = [
         await messenger_service.chat_summary(connection, current_user, row["id"])
         for row in chat_rows
@@ -3324,6 +3359,7 @@ async def load_workspace(
             WorkflowPositionResponse(id=str(row["id"]), name=row["name"]) for row in position_rows
         ],
         chats=chat_responses if can("messenger") else [],
+        message_history_paged=not include_message_history,
         messages=message_responses if can("messenger") else [],
         tasks=[
             _task(
@@ -3474,6 +3510,244 @@ async def mark_chat_read(
         .values(read_at=datetime.now(UTC))
     )
     return changed.rowcount > 0
+
+
+def _message_forward_visible(can_view_feed: bool) -> ColumnElement[bool]:
+    """Apply feed access before matching keywords or determining page boundaries."""
+    is_not_feed = cast(
+        ColumnElement[bool], messages.c.forwarded["kind"].as_string().is_distinct_from("feed"),
+    )
+    if not can_view_feed:
+        return is_not_feed
+    return or_(is_not_feed, select(feed_posts.c.id).where(
+        feed_posts.c.id == sql_cast(messages.c.forwarded["post_id"].as_string(), Uuid),
+        feed_posts.c.deleted_at.is_(None),
+    ).exists())
+
+
+def _message_invitation_visible(user_id: UUID) -> ColumnElement[bool]:
+    is_attendee = select(zoom_meeting_participants.c.meeting_id).where(
+        zoom_meeting_participants.c.meeting_id == zoom_meetings.c.id,
+        zoom_meeting_participants.c.user_id == user_id,
+    ).exists()
+    return or_(messages.c.zoom_meeting_id.is_(None), select(zoom_meetings.c.id).where(
+        zoom_meetings.c.id == messages.c.zoom_meeting_id,
+        or_(zoom_meetings.c.organizer_user_id == user_id, is_attendee),
+    ).exists())
+
+
+def _chat_message_preview_statement(
+    user_id: UUID, *, can_view_feed: bool,
+) -> Select[tuple[Any, ...]]:
+    attachment_name = select(attachments.c.file_name).where(
+        attachments.c.owner_type == "message",
+        attachments.c.owner_id == messages.c.id,
+        messages.c.system_kind.is_(None),
+    ).order_by(attachments.c.created_at, attachments.c.id).limit(1).scalar_subquery()
+    return select(
+        messages.c.id, messages.c.chat_id, messages.c.author_user_id, messages.c.created_at,
+        case(
+            (~_message_invitation_visible(user_id), "Приглашение недоступно"),
+            (~_message_forward_visible(can_view_feed), "Объявление недоступно"),
+            else_=func.left(messages.c.body, CHAT_MESSAGE_PREVIEW_LENGTH),
+        ).label("body"),
+        pinned_messages.c.pinned_at,
+        pinned_messages.c.protected,
+        users.c.job_title.label("pinner_title"),
+        pin_dismissals.c.pinned_at.label("dismissed_pin_at"),
+        attachment_name.label("attachment_name"),
+    ).select_from(
+        messages.outerjoin(pinned_messages, pinned_messages.c.message_id == messages.c.id)
+        .outerjoin(users, users.c.id == pinned_messages.c.pinned_by_user_id)
+        .outerjoin(pin_dismissals, and_(
+            pin_dismissals.c.message_id == messages.c.id,
+            pin_dismissals.c.user_id == user_id,
+        )),
+    )
+
+
+def _chat_message_preview(row: Record) -> ChatMessagePreview:
+    return ChatMessagePreview(
+        id=str(row["id"]),
+        chat_id=str(row["chat_id"]),
+        author_id=str(row["author_user_id"]),
+        body=row["body"],
+        time=row["created_at"].astimezone(ZoneInfo("Asia/Tashkent")).strftime("%H:%M"),
+        created_at=row["created_at"],
+        pinned_at=row["pinned_at"],
+        is_pinned=row["pinned_at"] is not None,
+        pin_hidden_for_me=messenger_service.pin_hidden_for_user(row),
+        attachment_name=row["attachment_name"],
+    )
+
+
+async def load_chat_message_page(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+    chat_id: UUID,
+    *,
+    limit: int = CHAT_MESSAGE_PAGE_SIZE,
+    before: UUID | None = None,
+    after: UUID | None = None,
+    around: UUID | None = None,
+    pinned: bool = False,
+    own: bool = False,
+    query: str | None = None,
+) -> ChatMessagePageResponse:
+    if sum(cursor is not None for cursor in (before, after, around)) > 1:
+        raise WorkspaceRepositoryError(422, "Укажите только один курсор истории")
+    if not 1 <= limit <= CHAT_MESSAGE_PAGE_SIZE:
+        raise WorkspaceRepositoryError(422, "Недопустимый размер страницы истории")
+    chat, member = await messenger_service.chat_access(connection, current_user, chat_id)
+    visible = (
+        messages.c.chat_id == chat_id,
+        messages.c.deleted_at.is_(None),
+        messenger_service.message_access_filter(member, current_user.id),
+    )
+    cursor_id = before or after or around
+    anchor: tuple[datetime, UUID] | None = None
+    if cursor_id is not None:
+        cursor = (await connection.execute(select(messages.c.created_at, messages.c.id).where(
+            *visible, messages.c.id == cursor_id,
+        ))).one_or_none()
+        if cursor is None:
+            raise WorkspaceRepositoryError(404, "Сообщение не найдено")
+        anchor = cursor.created_at, cursor.id
+
+    rights = await module_permissions_for_user(connection, current_user)
+    can_view_feed = rights["feed"]["view"]
+    previews = _chat_message_preview_statement(current_user.id, can_view_feed=can_view_feed)
+    pin_rows = (await connection.execute(previews.where(
+        *visible, pinned_messages.c.chat_id == chat_id,
+    ).order_by(pinned_messages.c.pinned_at.desc(), messages.c.id.desc())
+        .limit(CHAT_MESSAGE_PIN_LIMIT))).mappings().all()
+    filters = list(visible)
+    if pinned:
+        filters.append(messages.c.id.in_([
+            row["id"] for row in pin_rows if not messenger_service.pin_hidden_for_user(row)
+        ]))
+    if own:
+        filters.extend((
+            messages.c.author_user_id == current_user.id,
+            messages.c.system_kind.is_(None),
+        ))
+    if query and (normalized := query.strip()):
+        filters.extend((
+            messages.c.body.icontains(normalized, autoescape=True),
+            _message_forward_visible(can_view_feed),
+            _message_invitation_visible(current_user.id),
+        ))
+
+    statement = select(messages).where(*filters)
+    key = tuple_(messages.c.created_at, messages.c.id)
+    ascending = messages.c.created_at.asc(), messages.c.id.asc()
+    descending = messages.c.created_at.desc(), messages.c.id.desc()
+
+    async def page_rows(
+        size: int, clause: ColumnElement[bool] | None = None, *, newest_first: bool = False,
+    ) -> list[RowMapping]:
+        if size == 0:
+            return []
+        matched = statement.where(clause) if clause is not None else statement
+        records = (await connection.execute(matched.order_by(
+            *(descending if newest_first else ascending),
+        ).limit(size))).mappings().all()
+        return list(reversed(records)) if newest_first else list(records)
+
+    if anchor is None:
+        rows = await page_rows(limit, newest_first=True)
+    elif around is not None:
+        center = await page_rows(1, messages.c.id == around)
+        if not center:
+            raise WorkspaceRepositoryError(404, "Сообщение не найдено")
+        older = await page_rows((limit - 1) // 2, key < anchor, newest_first=True)
+        newer = await page_rows(limit - 1 - len(older), key > anchor)
+        boundary = (older[0]["created_at"], older[0]["id"]) if older else anchor
+        extra = await page_rows(limit - 1 - len(older) - len(newer),
+                                key < boundary, newest_first=True)
+        rows = [*extra, *older, *center, *newer]
+    elif before is not None:
+        rows = await page_rows(limit, key < anchor, newest_first=True)
+    else:
+        rows = await page_rows(limit, key > anchor)
+
+    oldest = (rows[0]["created_at"], rows[0]["id"]) if rows else anchor
+    newest = (rows[-1]["created_at"], rows[-1]["id"]) if rows else anchor
+    has_older = False
+    has_newer = False
+    if oldest is not None and newest is not None:
+        candidates = select(1).select_from(messages).where(*filters)
+        pagination = (await connection.execute(select(
+            candidates.where(key < oldest).exists(),
+            candidates.where(key > newest).exists() if anchor is not None else false(),
+        ))).one()
+        has_older, has_newer = pagination
+
+    message_ids = {row["id"] for row in rows}
+    reply_ids = {row["reply_to_message_id"] for row in rows if row["reply_to_message_id"]}
+    missing_reply_ids = reply_ids - message_ids
+    reply_rows = (await connection.execute(previews.where(
+        *visible, messages.c.id.in_(missing_reply_ids),
+    ).order_by(*ascending))).mappings().all() if missing_reply_ids else []
+    attachment_owner_ids = [row["id"] for row in rows if row["system_kind"] is None]
+    attachment_rows = (
+        (await connection.execute(select(attachments).where(
+            attachments.c.owner_type == "message",
+            attachments.c.owner_id.in_(attachment_owner_ids),
+        ).order_by(attachments.c.created_at, attachments.c.id))).mappings().all()
+        if attachment_owner_ids else []
+    )
+    return ChatMessagePageResponse(
+        messages=await messenger_service.messages_with_details(
+            connection, current_user, rows, chat, member,
+        ),
+        attachments=[_attachment(row) for row in attachment_rows],
+        has_older=has_older,
+        has_newer=has_newer,
+        pins=[_chat_message_preview(row) for row in pin_rows],
+        reply_previews=[_chat_message_preview(row) for row in reply_rows],
+    )
+
+
+async def search_chat_ids_by_message(
+    connection: AsyncConnection, current_user: AuthenticatedUser, query: str,
+) -> list[str]:
+    normalized = query.strip()
+    if not normalized:
+        return []
+    rights = await module_permissions_for_user(connection, current_user)
+    visible_ids = _workspace_visible_chat_ids(
+        current_user, can_view_grants=rights["grants"]["view"],
+    )
+    membership = chat_members.alias()
+    has_match = select(1).select_from(messages).where(
+        messages.c.chat_id == chats.c.id,
+        messages.c.deleted_at.is_(None),
+        or_(membership.c.history_visible_from.is_(None),
+            messages.c.created_at >= membership.c.history_visible_from),
+        or_(messages.c.system_target_user_id.is_(None),
+            messages.c.system_target_user_id == current_user.id),
+        messages.c.body.icontains(normalized, autoescape=True),
+        _message_forward_visible(rights["feed"]["view"]),
+        _message_invitation_visible(current_user.id),
+    ).exists()
+    matches = (await connection.execute(select(chats.c.id, chats.c.context_type).outerjoin(
+        membership, and_(membership.c.chat_id == chats.c.id,
+                         membership.c.user_id == current_user.id),
+    ).where(chats.c.id.in_(visible_ids), has_match)
+        .order_by(chats.c.updated_at.desc(), chats.c.id)
+        .limit(CHAT_MESSAGE_SEARCH_CHAT_LIMIT))).all()
+    chat_ids = []
+    for chat_id, context_type in matches:
+        if context_type == "grant":
+            try:
+                await messenger_service.chat_access(connection, current_user, chat_id)
+            except WorkspaceRepositoryError as error:
+                if error.status_code == 404:
+                    continue
+                raise
+        chat_ids.append(str(chat_id))
+    return chat_ids
 
 
 async def search_messages(

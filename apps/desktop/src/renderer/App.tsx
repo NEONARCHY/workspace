@@ -266,6 +266,8 @@ interface WorkspaceState {
   readonly positions: readonly WorkflowPosition[];
   readonly chats: readonly ChatSummary[];
   readonly messages: readonly ChatMessage[];
+  readonly messageHistoryPaged?: boolean;
+  readonly messageHistoryRevision?: number;
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
   readonly requestWorkflows?: readonly WorkflowDefinition[];
@@ -433,6 +435,12 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 export function App() {
   useTabFocusMode();
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
+  const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
+  const [previewHistoryImages, setPreviewHistoryImages] = useState<readonly GalleryImage<WorkspaceAttachment>[]>([]);
+  const handleHistoryMediaChange = useCallback((chatId: string, images: readonly GalleryImage<WorkspaceAttachment>[]) => {
+    setHistoryMedia(current => images.length ? { chatId, images } : current?.chatId === chatId ? undefined : current);
+  }, []);
+  const closeAttachmentPreview = useCallback(() => { setPreviewAttachment(undefined); setPreviewHistoryImages([]); }, []);
   const [forwardPhoto, setForwardPhoto] = useState<GalleryImage<WorkspaceAttachment>>();
   const [activeSection, setActiveSection] = useState<WorkspaceSection | "notifications">("home");
   const [hisobotIncoming, setHisobotIncoming] = useState<{ userId: string; draft: HisobotDraftHandoff }>();
@@ -460,8 +468,8 @@ export function App() {
     return { ...chat, title: peer?.name ?? employeeDisplayName(chat.title) };
   }), [workspace.chats, workspace.currentUser.id, displayPeople]);
   const previewImages = useMemo(() => previewAttachment && fileViewerKind(previewAttachment) === "image"
-    ? workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople) : [],
-  [previewAttachment, workspace.attachments, workspace.messages, displayPeople]);
+    ? previewHistoryImages.length ? previewHistoryImages : workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople) : [],
+  [previewAttachment, previewHistoryImages, workspace.attachments, workspace.messages, displayPeople]);
   useNotificationSounds(session && workspace.currentUser.id === session.user.id ? session.user.id : undefined,
     workspace.notifications, workspace.notificationPreferences);
   const [efficiency, setEfficiency] = useState<EfficiencyOverview>();
@@ -549,7 +557,7 @@ export function App() {
     setSession(current => current && current.user.id === loaded.currentUser.id
       && loaded.currentUser.adminModeEnabled != null && current.user.role !== loaded.currentUser.role
       ? { ...current, user: loaded.currentUser } : current);
-    setWorkspace((current) => ({ ...loaded, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
+    setWorkspace((current) => ({ ...loaded, messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
       ? latestPreferences(current.personalPreferences, loaded.personalPreferences ?? defaultPersonalPreferences)
       : loaded.personalPreferences ?? defaultPersonalPreferences }));
     setBackgroundError("");
@@ -651,6 +659,8 @@ export function App() {
     setAccountInvite(false);
     setNavigationEditing(false);
     setSession(undefined);
+    closeAttachmentPreview();
+    setHistoryMedia(undefined);
     setUpdatePolicy(undefined);
     setMembersRegistry(undefined);
     setSupportRegistry(undefined);
@@ -1011,7 +1021,10 @@ export function App() {
 
   const handleDownloadAttachment = async (attachment: WorkspaceAttachment) => {
     if (fileViewerKind(attachment) === "unsupported") await handleSaveAttachment(attachment);
-    else setPreviewAttachment(attachment);
+    else {
+      setPreviewHistoryImages(historyMedia?.images.some(image => image.attachment.id === attachment.id) ? historyMedia.images : []);
+      setPreviewAttachment(attachment);
+    }
   };
 
   const handleDeleteTaskAttachment = async (attachment: WorkspaceAttachment) => {
@@ -1049,7 +1062,8 @@ export function App() {
     refreshWorkspace.invalidate(session.accessToken);
     setWorkspace((current) => ({
       ...current,
-      messages: current.messages.some((item) => item.id === message.id)
+      messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1,
+      messages: current.messageHistoryPaged ? [message] : current.messages.some((item) => item.id === message.id)
         ? current.messages.map((item) => item.id === message.id ? message : item)
         : [...current.messages, message],
     }));
@@ -2172,6 +2186,9 @@ export function App() {
     chats={displayChats}
     personalPreferences={workspace.personalPreferences}
     messages={workspace.messages}
+    messageHistoryPaged={workspace.messageHistoryPaged}
+    messageHistoryRevision={workspace.messageHistoryRevision}
+    onHistoryMediaChange={handleHistoryMediaChange}
     tasks={workspace.tasks}
     attachments={workspace.attachments}
     people={displayPeople}
@@ -2207,6 +2224,8 @@ export function App() {
     onPersonalChat: (chatId, action) => personalMutation((token) => changePersonalChat(token, chatId, action)),
     onPinnedOrder: (order) => personalMutation((token) => reorderPinnedChats(token, order, workspace.personalPreferences.revision)),
     messages: workspace.messages, tasks: workspace.tasks, attachments: workspace.attachments,
+    messageHistoryPaged: workspace.messageHistoryPaged, messageHistoryRevision: workspace.messageHistoryRevision,
+    onHistoryMediaChange: handleHistoryMediaChange,
     people: displayPeople, departments: workspace.departments, currentUserId: workspace.currentUser.id,
     currentUserRole: workspace.currentUser.role, chatActions,
     onSendMessage: handleSendMessage, onForwardContent: handleForwardContent, onOpenFeedPost: openFeedPost,
@@ -2968,15 +2987,15 @@ export function App() {
         </Suspense>
       ) : null}
       {previewAttachment ? <Suspense fallback={null}><FileViewer key={previewAttachment.id} attachment={previewAttachment}
-        onClose={() => setPreviewAttachment(undefined)} onLoad={handleLoadAttachment}
+        onClose={closeAttachmentPreview} onLoad={handleLoadAttachment}
         images={previewImages}
         onGoToMessage={(image) => {
-          setPreviewAttachment(undefined);
+          closeAttachmentPreview();
           const target = image.messageId ? document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(image.messageId)}"]`) : null;
           if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "center", behavior: "instant" }));
           else if (image.chatId) { setFocusTarget((current) => ({ section: "messenger", entityId: image.chatId, messageId: image.messageId, revision: (current?.revision ?? 0) + 1 })); setActiveSection("messenger"); }
         }}
-        onForward={canView("messenger") ? (image) => { setPreviewAttachment(undefined); setForwardPhoto(image); } : undefined}
+        onForward={canView("messenger") ? (image) => { closeAttachmentPreview(); setForwardPhoto(image); } : undefined}
         onLoadOffice={handleLoadOffice} onDownload={handleSaveAttachment} /></Suspense> : null}
       {forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
         chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}

@@ -92,6 +92,7 @@ import type {
   CalendarEvent,
   CalendarEventInput,
   ChatMessage,
+  ChatMessagePage,
   ChatMember,
   ChatSummary,
   ChatAvatarIconKey,
@@ -1457,7 +1458,32 @@ export function createDevelopmentSession(username: string): Promise<DevelopmentS
 }
 
 export function loadWorkspace(token: string): Promise<WorkspaceBootstrap> {
-  return apiRequest<WorkspaceBootstrap>("/workspace/bootstrap", {}, token);
+  return apiRequest<WorkspaceBootstrap>("/workspace/bootstrap?includeMessageHistory=false", {}, token);
+}
+
+export interface ChatMessagePageOptions {
+  readonly limit?: number;
+  readonly before?: string;
+  readonly after?: string;
+  readonly around?: string;
+  readonly pinned?: boolean;
+  readonly own?: boolean;
+  readonly query?: string;
+}
+
+export function loadChatMessagePage(token: string, chatId: string, options: ChatMessagePageOptions = {}, signal?: AbortSignal): Promise<ChatMessagePage> {
+  if ([options.before, options.after, options.around].filter(Boolean).length > 1) {
+    return Promise.reject(new Error("Выберите одно направление загрузки переписки."));
+  }
+  const query = new URLSearchParams({ limit: String(Math.min(15, Math.max(1, Math.trunc(options.limit ?? 15) || 15))) });
+  for (const key of ["before", "after", "around", "query"] as const) if (options[key]) query.set(key, options[key]);
+  if (options.pinned) query.set("pinned", "true");
+  if (options.own) query.set("own", "true");
+  return apiRequest<ChatMessagePage>(`/chats/${encodeURIComponent(chatId)}/messages?${query}`, { signal }, token);
+}
+
+export function searchChatMessageIds(token: string, query: string, signal?: AbortSignal): Promise<{ readonly chatIds: readonly string[] }> {
+  return apiRequest(`/chats/message-search?${new URLSearchParams({ query })}`, { signal }, token);
 }
 
 export function deleteWorkspaceNotification(token: string, id: string): Promise<void> {

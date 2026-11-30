@@ -442,7 +442,9 @@ export interface ChatSummary {
   readonly contextId?: string | null;
   readonly preview: string;
   readonly time: string;
+  readonly lastMessageAt?: string | null;
   readonly unread: number;
+  readonly firstUnreadMessageId?: string | null;
   readonly description: string;
   readonly ownerId?: string | null;
   readonly canDelete?: boolean;
@@ -484,6 +486,32 @@ export interface ChatMessage {
   readonly pinnedAt?: string | null;
   readonly pinnedByUserId?: string | null;
   readonly canPin?: boolean;
+}
+
+export interface ChatMessagePreview {
+  readonly id: string;
+  readonly chatId: string;
+  readonly authorId: string;
+  readonly body: string;
+  readonly time: string;
+  readonly createdAt: string;
+  readonly pinnedAt?: string | null;
+  readonly isPinned: boolean;
+  readonly pinHiddenForMe: boolean;
+  readonly attachmentName?: string | null;
+}
+
+export interface ChatMessagePage {
+  readonly messages: readonly ChatMessage[];
+  readonly attachments: readonly WorkspaceAttachment[];
+  readonly hasOlder: boolean;
+  readonly hasNewer: boolean;
+  readonly pins: readonly ChatMessagePreview[];
+  readonly replyPreviews: readonly ChatMessagePreview[];
+}
+
+export interface ChatMessageSearchResult {
+  readonly chatIds: readonly string[];
 }
 
 export interface ZoomInvitation {
@@ -2631,6 +2659,7 @@ export interface WorkspaceBootstrap {
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
   readonly chats: readonly ChatSummary[];
+  readonly messageHistoryPaged?: boolean;
   readonly messages: readonly ChatMessage[];
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];

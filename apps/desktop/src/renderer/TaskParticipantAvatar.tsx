@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { motion, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
@@ -8,60 +8,41 @@ import { ProfileAvatar } from "./ProfileAvatar";
 
 let closeActiveParticipantPopover: (() => void) | undefined;
 export const WorkingUserIdsContext = createContext<readonly string[]>([]);
+type ParticipantRole = "Постановщик" | "Исполнитель" | "Соисполнитель" | "Наблюдатель";
 
 export function TaskParticipantAvatar({ person, role, token }: {
   readonly person?: WorkspacePerson;
-  readonly role: "Постановщик" | "Исполнитель" | "Соисполнитель" | "Наблюдатель";
+  readonly role: ParticipantRole;
   readonly token?: string;
 }) {
   const workingUserIds = useContext(WorkingUserIdsContext);
   const isWorking = person !== undefined && workingUserIds.includes(person.id);
-  const [open, setOpen] = useState(false);
-  const [pointerOpened, setPointerOpened] = useState(false);
-  const reduceMotion = useReducedMotion();
-  const cursorX = useMotionValue(0);
-  const cursorTilt = useMotionValue(0);
-  const springX = useSpring(cursorX, { stiffness: 130, damping: 16 });
-  const springTilt = useSpring(cursorTilt, { stiffness: 130, damping: 16 });
-  const pointerFrame = useRef<number | undefined>(undefined);
+  const [opening, setOpening] = useState<{ pointerX: number | null }>();
   const anchorRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const movePopoverRef = useRef<((clientX: number) => void) | null>(null);
   const closeTimer = useRef<number | undefined>(undefined);
-  const closeSelf = useRef(() => setOpen(false));
   const suppressFocus = useRef(false);
   const name = person?.name ?? "Сотрудник";
-  const show = (fromPointer: boolean) => {
-    if (suppressFocus.current) return;
+  const cancelClose = () => window.clearTimeout(closeTimer.current);
+  const close = useCallback(function closePopover() {
     window.clearTimeout(closeTimer.current);
-    if (closeActiveParticipantPopover !== closeSelf.current) closeActiveParticipantPopover?.();
-    closeActiveParticipantPopover = closeSelf.current;
-    const rect = anchorRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    cursorX.set(0);
-    cursorTilt.set(0);
-    setPointerOpened(fromPointer);
-    setOpen(true);
-  };
-  const followPointer = (clientX: number) => {
-    if (reduceMotion) return;
-    window.cancelAnimationFrame(pointerFrame.current ?? 0);
-    pointerFrame.current = window.requestAnimationFrame(() => {
-      const rect = anchorRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const offset = Math.max(-1, Math.min(1, (clientX - rect.left - rect.width / 2) / (rect.width / 2)));
-      cursorX.set(offset * 9);
-      cursorTilt.set(offset * 6);
-    });
+    if (closeActiveParticipantPopover === closePopover) closeActiveParticipantPopover = undefined;
+    setOpening(undefined);
+  }, []);
+  const show = (pointerX: number | null) => {
+    if (suppressFocus.current || !anchorRef.current) return;
+    cancelClose();
+    if (closeActiveParticipantPopover !== close) closeActiveParticipantPopover?.();
+    closeActiveParticipantPopover = close;
+    setOpening({ pointerX });
   };
   const hideSoon = () => {
-    window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => {
-      setOpen(false);
-      if (closeActiveParticipantPopover === closeSelf.current) closeActiveParticipantPopover = undefined;
-    }, 140);
+    cancelClose();
+    closeTimer.current = window.setTimeout(close, 140);
   };
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!opening) return;
     const anchor = anchorRef.current?.getBoundingClientRect();
     const popover = popoverRef.current;
     if (!anchor || !popover) return;
@@ -72,21 +53,21 @@ export function TaskParticipantAvatar({ person, role, token }: {
     popover.style.left = `${left}px`;
     popover.style.top = `${above ? anchor.top - height - 9 : anchor.bottom + 9}px`;
     popover.style.transformOrigin = `${Math.max(0, Math.min(width, anchor.left + anchor.width / 2 - left))}px ${above ? "100%" : "0%"}`;
-  }, [open, name, role]);
+  }, [opening, name, role]);
+  const open = opening !== undefined;
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setOpen(false);
+      close();
       suppressFocus.current = true;
       anchorRef.current?.querySelector<HTMLElement>(".employee-profile-link")?.focus();
       suppressFocus.current = false;
     };
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node)) return;
-      if (!anchorRef.current?.contains(event.target) && !popoverRef.current?.contains(event.target)) setOpen(false);
+      if (!anchorRef.current?.contains(event.target) && !popoverRef.current?.contains(event.target)) close();
     };
-    const close = () => setOpen(false);
     document.addEventListener("keydown", onKeyDown, true);
     document.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("scroll", close, true);
@@ -97,20 +78,19 @@ export function TaskParticipantAvatar({ person, role, token }: {
       window.removeEventListener("scroll", close, true);
       window.removeEventListener("resize", close);
     };
-  }, [open]);
+  }, [close, open]);
   useEffect(() => () => {
     window.clearTimeout(closeTimer.current);
-    window.cancelAnimationFrame(pointerFrame.current ?? 0);
-    if (closeActiveParticipantPopover === closeSelf.current) closeActiveParticipantPopover = undefined;
-  }, []);
+    if (closeActiveParticipantPopover === close) closeActiveParticipantPopover = undefined;
+  }, [close]);
   const avatar = () => person && token
     ? <ProfileAvatar person={person} token={token} size={28} />
     : <Avatar name={name} size={28} color="colorful" />;
 
   return <>
     <span ref={anchorRef} data-working={isWorking || undefined} className={`task-participant-anchor task-participant-${role === "Исполнитель" ? "primary" : role === "Соисполнитель" ? "co" : role === "Наблюдатель" ? "observer" : "author"}`}
-      onPointerEnter={(event) => { show(true); followPointer(event.clientX); }} onPointerMove={(event) => followPointer(event.clientX)}
-      onPointerLeave={hideSoon} onFocus={() => show(false)} onBlur={hideSoon} onClickCapture={() => setOpen(false)}
+      onPointerEnter={(event) => show(event.clientX)} onPointerMove={(event) => movePopoverRef.current?.(event.clientX)}
+      onPointerLeave={hideSoon} onFocus={() => show(null)} onBlur={hideSoon} onClickCapture={close}
       onKeyDown={(event) => {
         if (event.key !== "ArrowDown" || !open) return;
         event.preventDefault();
@@ -120,15 +100,58 @@ export function TaskParticipantAvatar({ person, role, token }: {
         {avatar()}
       </EmployeeProfileLink>
     </span>
-    {open ? createPortal(<motion.div ref={popoverRef} className="task-participant-popover" role="dialog" aria-label={`${role}: ${name}`}
-      initial={reduceMotion || !pointerOpened ? false : { opacity: 0, y: 7 }}
+    {opening ? createPortal(<ParticipantPopover
+      anchorRef={anchorRef} popoverRef={popoverRef} movePopoverRef={movePopoverRef} opening={opening}
+      userId={person?.id} role={role} name={name} cancelClose={cancelClose} hideSoon={hideSoon} close={close}
+    />, document.body) : null}
+  </>;
+}
+
+function ParticipantPopover({ anchorRef, popoverRef, movePopoverRef, opening, userId, role, name, cancelClose, hideSoon, close }: {
+  readonly anchorRef: RefObject<HTMLSpanElement | null>;
+  readonly popoverRef: RefObject<HTMLDivElement | null>;
+  readonly movePopoverRef: RefObject<((clientX: number) => void) | null>;
+  readonly opening: { pointerX: number | null };
+  readonly userId?: string;
+  readonly role: ParticipantRole;
+  readonly name: string;
+  readonly cancelClose: () => void;
+  readonly hideSoon: () => void;
+  readonly close: () => void;
+}) {
+  const reduceMotion = useReducedMotion();
+  const cursorX = useMotionValue(0);
+  const cursorTilt = useMotionValue(0);
+  const springX = useSpring(cursorX, { stiffness: 130, damping: 16 });
+  const springTilt = useSpring(cursorTilt, { stiffness: 130, damping: 16 });
+  const pointerFrame = useRef<number | undefined>(undefined);
+  const followPointer = useCallback((clientX: number) => {
+    if (reduceMotion) return;
+    window.cancelAnimationFrame(pointerFrame.current ?? 0);
+    pointerFrame.current = window.requestAnimationFrame(() => {
+      const rect = anchorRef.current?.getBoundingClientRect();
+      if (!rect?.width) return;
+      const offset = Math.max(-1, Math.min(1, (clientX - rect.left - rect.width / 2) / (rect.width / 2)));
+      cursorX.set(offset * 9);
+      cursorTilt.set(offset * 6);
+    });
+  }, [anchorRef, cursorTilt, cursorX, reduceMotion]);
+  useImperativeHandle(movePopoverRef, () => followPointer, [followPointer]);
+  useLayoutEffect(() => {
+    cursorX.set(0);
+    cursorTilt.set(0);
+    if (opening.pointerX !== null) followPointer(opening.pointerX);
+    return () => window.cancelAnimationFrame(pointerFrame.current ?? 0);
+  }, [cursorX, cursorTilt, followPointer, opening]);
+
+  return <motion.div ref={popoverRef} className="task-participant-popover" role="dialog" aria-label={`${role}: ${name}`}
+      initial={reduceMotion || opening.pointerX === null ? false : { opacity: 0, y: 7 }}
       animate={{ opacity: 1, y: 0 }} transition={{ type: "spring", stiffness: 360, damping: 29 }}
       style={{ x: springX, rotate: springTilt }}
-      onPointerEnter={() => { window.clearTimeout(closeTimer.current); cursorX.set(0); cursorTilt.set(0); }} onPointerLeave={hideSoon}
-      onFocus={() => window.clearTimeout(closeTimer.current)} onBlur={hideSoon} onClickCapture={() => setOpen(false)}>
-      <EmployeeProfileLink userId={person?.id} personName={name} className="task-participant-profile">
+      onPointerEnter={() => { cancelClose(); cursorX.set(0); cursorTilt.set(0); }} onPointerLeave={hideSoon}
+      onFocus={cancelClose} onBlur={hideSoon} onClickCapture={close}>
+      <EmployeeProfileLink userId={userId} personName={name} className="task-participant-profile">
         <small>{role}</small><strong>{name}</strong>
       </EmployeeProfileLink>
-    </motion.div>, document.body) : null}
-  </>;
+    </motion.div>;
 }

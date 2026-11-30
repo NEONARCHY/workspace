@@ -389,7 +389,7 @@ export function mockServer(
         user: currentUser,
       });
     }
-    if (url.endsWith("/workspace/bootstrap")) {
+    if (url.split("?")[0]?.endsWith("/workspace/bootstrap")) {
       const activeWorkflow = serverOptions.restrictPaymentCreators
         ? {
             ...workflow,

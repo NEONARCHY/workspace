@@ -13,9 +13,14 @@ from yuksalish_api.events import WorkspaceEventBus
 from yuksalish_api.forward_service import forward_message
 from yuksalish_api.link_preview import UnsafePreviewUrl, load_link_preview
 from yuksalish_api.object_storage import ObjectStorage, ObjectStorageError
+from yuksalish_api.repository import load_chat_message_page, search_chat_ids_by_message
 from yuksalish_api.workspace_schemas import (
+    CHAT_MESSAGE_PAGE_SIZE,
+    CHAT_MESSAGE_PREVIEW_LENGTH,
     AddChatMembersRequest,
+    ChatMessagePageResponse,
     ChatMessageResponse,
+    ChatMessageSearchResponse,
     ChatSummaryResponse,
     CreateChatRequest,
     DeleteMessageRequest,
@@ -95,6 +100,40 @@ async def forward(
         raise HTTPException(503, "Ошибка копирования вложений. Повторите пересылку.") from error
     await changed(connection, request)
     return result
+
+
+@router.get("/chats/message-search", response_model=ChatMessageSearchResponse)
+async def chat_message_search(
+    user: User,
+    connection: Connection,
+    query: Annotated[str, Query(min_length=1, max_length=CHAT_MESSAGE_PREVIEW_LENGTH)],
+) -> ChatMessageSearchResponse:
+    return ChatMessageSearchResponse(
+        chat_ids=await search_chat_ids_by_message(connection, user, query),
+    )
+
+
+@router.get("/chats/{chat_id}/messages", response_model=ChatMessagePageResponse)
+async def chat_messages(
+    chat_id: UUID,
+    user: User,
+    connection: Connection,
+    limit: Annotated[int, Query(ge=1, le=CHAT_MESSAGE_PAGE_SIZE)] = CHAT_MESSAGE_PAGE_SIZE,
+    before: UUID | None = None,
+    after: UUID | None = None,
+    around: UUID | None = None,
+    pinned: bool = False,
+    own: bool = False,
+    query: Annotated[str | None, Query(max_length=CHAT_MESSAGE_PREVIEW_LENGTH)] = None,
+) -> ChatMessagePageResponse:
+    try:
+        return await load_chat_message_page(
+            connection, user, chat_id,
+            limit=limit, before=before, after=after, around=around,
+            pinned=pinned, own=own, query=query,
+        )
+    except WorkspaceRepositoryError as error:
+        raise HTTPException(error.status_code, error.detail) from error
 
 
 @router.post("/chats", response_model=ChatSummaryResponse, status_code=201)

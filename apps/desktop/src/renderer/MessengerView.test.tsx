@@ -16,12 +16,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatManagement, type ChatActions } from "./ChatManagement";
 import { initialChats, initialMessages, initialTasks, people } from "./test-fixtures/demo-data";
 import { EmbeddedConversation, MessengerView } from "./MessengerView";
-import { rewriteMessengerDraft } from "./workspace-api";
+import { loadChatMessagePage, rewriteMessengerDraft } from "./workspace-api";
 import type * as WorkspaceApi from "./workspace-api";
 
 vi.mock("./workspace-api", async (importOriginal) => ({
   ...await importOriginal<typeof WorkspaceApi>(),
   rewriteMessengerDraft: vi.fn(),
+  loadChatMessagePage: vi.fn(),
 }));
 
 function actions(): ChatActions {
@@ -2179,5 +2180,90 @@ describe("Private messenger", () => {
     const taskChats = screen.getByRole("list", { name: "Чаты задач" });
     expect(within(taskChats).getByText(taskChat)).toBeInTheDocument();
     expect(within(taskChats).queryByText(normalChat)).not.toBeInTheDocument();
+  });
+});
+
+describe("paged conversation history", () => {
+  const synthetic = Array.from({ length: 105 }, (_, index): ChatMessage => ({
+    id: `paging-${index}`, chatId: "finance", authorId: "baxtiyor", body: `Synthetic paging text ${index}`,
+    time: "10:00", createdAt: new Date(Date.UTC(2026, 8, 1, 10, index)).toISOString(),
+  }));
+  afterEach(() => vi.mocked(loadChatMessagePage).mockReset());
+
+  it("mounts a bounded DOM window only after opening a compact chat and keeps its draft on hide", async () => {
+    const onHistoryMediaChange = vi.fn();
+    const attachments: WorkspaceAttachment[] = synthetic.map(message => ({
+      id: `image-${message.id}`, ownerId: message.id, ownerType: "message", fileName: `${message.id}.jpg`,
+      contentType: "image/jpeg", byteSize: 100, sha256: "", uploadedByUserId: message.authorId, documentRole: "general",
+      imageWidth: 100, imageHeight: 100, createdAt: message.createdAt!,
+    }));
+    const request = vi.mocked(loadChatMessagePage).mockImplementation(async (_token, _chatId, options) => {
+      const limit = options?.limit ?? 15;
+      const index = (id: string) => synthetic.findIndex(message => message.id === id);
+      const end = options?.before ? index(options.before) : synthetic.length;
+      const start = options?.after ? index(options.after) + 1 : Math.max(0, end - limit);
+      return { messages: synthetic.slice(start, Math.min(end, start + limit)),
+        attachments: attachments.slice(start, Math.min(end, start + limit)), pins: [], replyPreviews: [],
+        hasOlder: start > 0, hasNewer: start + limit < synthetic.length };
+    });
+    const view = renderMessenger({ compact: true, messageHistoryPaged: true, messages: [], onHistoryMediaChange,
+      onLoadAttachment: vi.fn(() => new Promise<Blob>(() => {})),
+    });
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-message-row-id]")].map(row => row.dataset.messageRowId);
+    expect(request).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Финансы и закупки/ }));
+    await waitFor(() => expect(rows()).toHaveLength(15));
+    expect(request.mock.calls[0]?.[1]).toBe("finance");
+    expect(rows()[0]).toBe("paging-90");
+    expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(15);
+    expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({
+      messageId: "paging-90", chatId: "finance", caption: "Synthetic paging text 90", createdAt: synthetic[90]?.createdAt,
+      attachment: { id: "image-paging-90" },
+    });
+    for (let page = 0; page < 3; page++) {
+      fireEvent.click(screen.getByRole("button", { name: "Загрузить более ранние сообщения" }));
+      await waitFor(() => expect(rows()[0]).toBe(`paging-${75 - page * 15}`));
+      expect(rows()).toHaveLength(30);
+    }
+    expect(rows()).not.toContain("paging-104");
+    expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(30);
+    expect(onHistoryMediaChange.mock.lastCall?.[1]).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ messageId: "paging-104" }),
+    ]));
+    fireEvent.click(screen.getByRole("button", { name: "Загрузить более новые сообщения" }));
+    await waitFor(() => expect(rows()[0]).toBe("paging-60"));
+    expect(rows()).toHaveLength(30);
+    expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ after: "paging-74", limit: 15 });
+    const editor = screen.getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: "Черновик в истории" } });
+    const count = request.mock.calls.length;
+    view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
+    expect(rows()).toHaveLength(0);
+    expect(editor).toHaveTextContent("Черновик в истории");
+    expect(request).toHaveBeenCalledTimes(count);
+    expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []);
+  });
+
+  it("opens the first unread outside the latest page even after the receipt clears", async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    let complete: (() => void) | undefined;
+    try {
+      const chats = [{ ...initialChats[0]!, unread: 80, firstUnreadMessageId: "paging-25" }];
+      const request = vi.mocked(loadChatMessagePage).mockImplementation(() => new Promise(resolve => {
+        complete = () => resolve({ messages: synthetic.slice(18, 33), attachments: [], pins: [], replyPreviews: [],
+          hasOlder: true, hasNewer: true });
+      }));
+      const view = renderMessenger({ chats, messageHistoryPaged: true, messages: [] });
+      expect(request.mock.calls[0]?.[2]).toMatchObject({ around: "paging-25", limit: 15 });
+      view.rerender(<FluentProvider theme={webLightTheme}>
+        <MessengerView {...view.props} chats={chats.map(chat => ({ ...chat, unread: 0, firstUnreadMessageId: undefined }))} />
+      </FluentProvider>);
+      await act(async () => complete?.());
+      const divider = screen.getByRole("separator", { name: "Непрочитанные сообщения" });
+      expect(divider.closest("[data-message-row-id]")).toHaveAttribute("data-message-row-id", "paging-25");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally { rects.mockRestore(); height.mockRestore(); }
   });
 });

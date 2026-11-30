@@ -254,9 +254,12 @@ def _safe_file_name(value: str) -> str:
 async def workspace_bootstrap(
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
+    include_message_history: Annotated[bool, Query(alias="includeMessageHistory")] = True,
 ) -> WorkspaceBootstrapResponse:
     try:
-        return await load_workspace(connection, current_user)
+        return await load_workspace(
+            connection, current_user, include_message_history=include_message_history
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 

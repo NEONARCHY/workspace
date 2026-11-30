@@ -15,6 +15,12 @@ const list = (items: readonly ChatSummary[], extra: Partial<Parameters<typeof Or
 </FluentProvider>;
 const rows = () => document.querySelectorAll(".chat-list > [data-chat-id], .chat-list > [data-person-id]");
 const load = () => fireEvent.click(screen.getByRole("button", { name: "Показать ещё 15" }));
+
+it("orders chats from summary timestamps without fetching or retaining unopened histories", () => {
+  const items = chats("group", 3).map((chat, index) => ({ ...chat, lastMessageAt: `2026-11-${10 + index}T12:00:00Z` }));
+  render(list(items, { token: "token", messageHistoryPaged: true, messages: [] }));
+  expect([...rows()].map(row => row.getAttribute("data-chat-id"))).toEqual(["group-2", "group-1", "group-0"]);
+});
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 it.each(["group", "task", "project", "project_hub", "trip", "archive"] as const)("limits %s rows to batches of 15 and reaches the last chat", kind => {
