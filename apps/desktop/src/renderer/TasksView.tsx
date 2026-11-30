@@ -912,9 +912,9 @@ function TaskWorkspaceView(props: TasksViewProps) {
           <WorkspaceSelect className="task-role-filter" aria-label="Моя роль в задаче" value={roleFilter} onChange={event => setRoleFilter(event.target.value)}><option value="all">Все роли</option><option value="author">Я постановщик</option><option value="assignee">Я исполнитель</option><option value="co_assignee">Я соисполнитель</option><option value="observer">Я наблюдатель</option></WorkspaceSelect>
           <WorkspaceSelect className="task-role-filter" aria-label="Фильтр по плану" value={planFilter} onChange={(event) => setPlanFilter(event.target.value)} disabled={plansLoading || Boolean(plansError)}><option value="">Все планы</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.title}</option>)}</WorkspaceSelect>
           </div>}
-          {!phoneLayout && <SlidingSegmented className="task-filter-tabs workspace-queue-filters" role="group" aria-label="Фильтры задач">
+          {!phoneLayout && <SlidingSegmented className="task-filter-tabs workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтры задач">
           {(Object.keys(taskFilterLabels) as TaskFilter[]).map((key) => (
-            <button className={filter === key ? "active" : ""} aria-label={taskFilterLabels[key]} aria-pressed={filter === key} key={key} onClick={() => setFilter(key)} type="button"><span>{taskFilterLabels[key]}</span><b aria-hidden="true">{taskCounts[key]}</b></button>
+            <button className={filter === key ? "active" : ""} aria-label={taskFilterLabels[key]} aria-pressed={filter === key} key={key} onClick={() => setFilter(key)} type="button"><span>{taskFilterLabels[key]}</span><b className="workspace-segmented-count" aria-hidden="true">{taskCounts[key]}</b></button>
           ))}
           </SlidingSegmented>}
           {phoneLayout && mode === "list" && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}

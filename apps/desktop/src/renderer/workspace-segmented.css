@@ -1,0 +1,114 @@
+/* Section navigation and status filters share the payment queue's reference.
+   Native groups stay native; existing sliding indicators retain their motion. */
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented {
+  --ws-segmented-surface: #d6e3e6;
+  --ws-segmented-selected: #fff;
+  --ws-segmented-hover: #e7eff1;
+  --ws-segmented-count: #edf6f4;
+  --ws-segmented-shadow: 0 4px 12px rgb(31 62 72 / 10%);
+  --sliding-indicator-background: var(--ws-segmented-selected);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 4px;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--ws-queue-control, 44px);
+  padding: 4px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ws-segmented-surface);
+  box-shadow: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > :is(button, .fui-Tab) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--ws-queue-button, 36px);
+  height: var(--ws-queue-button, 36px);
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-text);
+  box-shadow: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: none;
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
+  color: var(--ws-text);
+  font-weight: 600;
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented:not(.sliding-segmented) > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
+  border-radius: 10px;
+  background: var(--ws-segmented-selected);
+  box-shadow: var(--ws-segmented-shadow);
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]):not([aria-current="page"]):hover {
+  background: var(--ws-segmented-hover);
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .sliding-segmented-indicator {
+  border-radius: 10px;
+  background: var(--ws-segmented-selected);
+  box-shadow: var(--ws-segmented-shadow);
+}
+/* Fluent overlays its hidden bold-width reserve in the same grid cell as
+   the label. Keep that grid; flex would lay out both copies side by side. */
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .fui-Tab { display: grid; }
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented .fui-Tab__content { color: inherit; font: inherit; }
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented .workspace-segmented-count {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--ws-segmented-count);
+  color: var(--ws-link);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+html:root:where([data-color-theme="dark"]) body .app-provider .workspace-view.workspace-queue .workspace-segmented {
+  --ws-segmented-surface: var(--ws-surface-raised);
+  --ws-segmented-selected: var(--ws-segment-selected);
+  --ws-segmented-hover: var(--ws-button-surface);
+  --ws-segmented-count: var(--ws-muted-surface);
+  --ws-segmented-shadow: none;
+}
+@media (forced-colors: none) {
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .fui-Tab::before,
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .fui-Tab::after { content: none; }
+}
+html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:focus-visible {
+  outline: 2px solid var(--ws-link);
+  outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented {
+    --ws-segmented-surface: Canvas;
+    --ws-segmented-selected: Highlight;
+    --ws-segmented-hover: ButtonFace;
+    --ws-segmented-count: ButtonFace;
+    --ws-segmented-shadow: none;
+  }
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) { color: HighlightText; }
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:focus-visible { outline-color: CanvasText; }
+  html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]):focus-visible { outline-color: HighlightText; }
+}

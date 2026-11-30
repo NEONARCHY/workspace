@@ -234,8 +234,8 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
     <div className="grants-toolbar workspace-queue-toolbar"><div className="workspace-queue-controls">
       {phoneLayout ? <WorkspaceSelect className="mobile-queue-select" aria-label="Статус грантов" value={filter} onChange={event => { const next = filters.find(([key]) => key === event.target.value); if (next) setFilter(next[0]); }}>
         {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </WorkspaceSelect> : <div className="grants-filters ws2-segmented workspace-queue-filters" role="group" aria-label="Фильтр грантов">
-      {filters.map(([key, label]) => <Button key={key} aria-pressed={filter === key} appearance={filter === key ? "primary" : "subtle"} onClick={() => setFilter(key)}>{label}</Button>)}
+      </WorkspaceSelect> : <div className="grants-filters ws2-segmented workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтр грантов">
+      {filters.map(([key, label]) => <Button key={key} aria-pressed={filter === key} appearance="subtle" onClick={() => setFilter(key)}>{label}</Button>)}
     </div>}<span className="grants-count" aria-live="polite">Найдено: {visible.length}</span>{phoneLayout && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}</div><Input type="search" aria-label="Поиск заявок" value={query} onChange={event => setQuery(event.target.value)} placeholder="Название или сотрудник" /></div>
     {loading ? <p role="status">Загружаем заявки…</p> : <GrantRecords compact={phoneLayout} compactToolsTarget={mobileSortTarget} grants={visible} people={people} token={token} selectedId={selectedId} filterKey={`${filter}:${query}`} statusLabels={grantStatusLabels} now={now} onSelect={openDetail} />}
 
