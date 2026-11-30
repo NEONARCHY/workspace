@@ -1,0 +1,19 @@
+.progressive-record-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-inline-size: 0;
+  padding: 4px 2px;
+  color: var(--ws-theme-muted, #586b7d);
+  font-size: 12px;
+}
+
+.progressive-record-footer .fui-Button {
+  min-block-size: 36px;
+}
+
+@media (max-width: 700px), (pointer: coarse) {
+  .progressive-record-footer .fui-Button { min-block-size: 44px; }
+}

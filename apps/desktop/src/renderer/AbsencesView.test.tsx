@@ -39,6 +39,31 @@ it("keeps the organization summary hidden without administration rights", () => 
   view(false);
   expect(screen.queryByRole("region", { name: "Сводка присутствия" })).not.toBeInTheDocument();
 });
+it("opens each absence list with its own batch and keeps presence counts and later request details", () => {
+  const ownRequests = Array.from({ length: 100 }, (_, index) => ({ ...absence, id: `own-${index}`, reason: `Личная причина ${index}` }));
+  const teamRequests = Array.from({ length: 100 }, (_, index) => ({
+    ...absence, id: `team-${index}`, requesterUserId: `person-${index}`, directManagerUserId: "self", reason: `Причина команды ${index}`,
+  }));
+  const summary = Array.from({ length: 100 }, (_, index) => ({ userId: `person-${index}`, status: "working" as const }));
+  const { container } = render(<FluentProvider theme={workspaceTheme}><AbsencesView currentUserId="self" people={[]}
+    requests={[...ownRequests, ...teamRequests]} summary={summary} canAdmin
+    onCreate={vi.fn()} onAction={vi.fn()} onUploadDocument={vi.fn()} /></FluentProvider>);
+
+  const [own, team, presence] = container.querySelectorAll<HTMLElement>(".absence-column");
+  if (!own || !team || !presence) throw new Error("Expected all three absence columns");
+  expect(own.querySelectorAll(".absence-card")).toHaveLength(15);
+  expect(team.querySelectorAll(".absence-card")).toHaveLength(15);
+  expect(presence.querySelectorAll(".absence-presence-row")).toHaveLength(15);
+  expect(screen.getByRole("button", { name: /: 100\. Открыть список сотрудников/ })).toBeInTheDocument();
+
+  fireEvent.click(within(team).getByRole("button", { name: "Показать ещё 15" }));
+  expect(team.querySelectorAll(".absence-card")).toHaveLength(30);
+  expect(own.querySelectorAll(".absence-card")).toHaveLength(15);
+  const nextRequest = within(team).getByRole("button", { name: /Причина команды 15/ });
+  expect(nextRequest).toHaveFocus();
+  fireEvent.click(nextRequest);
+  expect(within(screen.getByRole("dialog")).getByText("Причина команды 15")).toBeInTheDocument();
+});
 it("keeps request dates readable and tolerates an invalid server date in cards and details", () => {
   const request = { ...absence, endsAt: "invalid" };
   render(<FluentProvider theme={workspaceTheme}><AbsencesView currentUserId="self" people={[]} requests={[request]} summary={[]} canAdmin={false}

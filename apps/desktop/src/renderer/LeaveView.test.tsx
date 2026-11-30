@@ -59,6 +59,31 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("LeaveView", () => {
+  it("opens with 15 requests, shows later details and filters the full registry", async () => {
+    api.loadLeaves.mockResolvedValue(Array.from({ length: 100 }, (_, index): LeaveRequest => ({
+      ...request, id: `leave-${index}`, status: index >= 65 ? "approved" : "pending_hr",
+      statusLabel: `Статус заявления ${index}`, applicationText: `Заявление для проверки ${index}`,
+    })));
+    const { container } = view();
+    await screen.findByRole("button", { name: /Статус заявления 0/ });
+    const mountedRows = () => container.querySelectorAll(".leave-list-item");
+    expect(mountedRows()).toHaveLength(15);
+    expect(screen.getByText("Показано 15 из 100")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё 15" }));
+    expect(mountedRows()).toHaveLength(30);
+    const nextRequest = screen.getByRole("button", { name: /Статус заявления 15\b/ });
+    expect(nextRequest).toHaveFocus();
+    fireEvent.click(nextRequest);
+    expect(screen.getByText("Заявление для проверки 15")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Утверждены" }));
+    expect(mountedRows()).toHaveLength(15);
+    expect(screen.getByText("Показано 15 из 35")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Статус заявления 65\b/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Все" }));
+    expect(mountedRows()).toHaveLength(15);
+  });
+
   it("shows the leave application example beside the editor without changing the draft", async () => {
     view();
     await openCreationForm();
@@ -150,10 +175,12 @@ describe("LeaveView", () => {
   });
 
   it("opens the current application text for editing when reached from a notification", async () => {
-    api.loadLeaves.mockResolvedValue([{ ...request, canRevise: true }]);
-    render(<FluentProvider theme={webLightTheme}><LeaveView token="test-token" people={[employee, deputy]}
+    const earlierRequests = Array.from({ length: 30 }, (_, index) => ({ ...request, id: `other-leave-${index}`, canReviewHr: false }));
+    api.loadLeaves.mockResolvedValue([...earlierRequests, { ...request, canRevise: true }]);
+    const { container } = render(<FluentProvider theme={webLightTheme}><LeaveView token="test-token" people={[employee, deputy]}
       currentUserId="hr" canCreate focusRequestId={request.id} /></FluentProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Исправить заявление" }));
+    expect(container.querySelectorAll(".leave-list-item")).toHaveLength(15);
     expect(screen.getByRole("textbox", { name: "Текст заявления" })).toHaveValue(request.applicationText);
     expect(screen.getByLabelText(/Предполагаемое начало/)).toHaveValue(request.requestedStartsOn);
   });

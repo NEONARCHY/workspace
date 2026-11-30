@@ -4,6 +4,7 @@ import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { useMiddleMousePan } from "./useMiddleMousePan";
 import { ProcessWorkflowDesigner } from "./ProcessWorkflowDesigner";
 import { DecisionReason } from "./DecisionReason";
@@ -60,6 +61,8 @@ const dateLabel = (value: string) => {
   return Number.isNaN(date.getTime()) ? date.toString() : tripDateFormat.format(date);
 };
 const tripParticipantAvatarLimit = 4;
+const tripNonDecisionActions = new Set<TripAction>(["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"]);
+const tripNeedsDecision = (request: TripRequest) => request.allowedActions.some((action) => !tripNonDecisionActions.has(action));
 const isFinished = (request: TripRequest) => ["approved", "rejected", "annulled"].includes(request.status) && !request.orderRevisionStage;
 const needsBriefForSubmission = (request: TripRequest) => {
   if ((request.workflowVersion ?? 1) < 2) return false;
@@ -118,6 +121,7 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
   const boardPan = useMiddleMousePan<HTMLDivElement>();
   const participantSummaryPrefix = useId();
   const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
+  const requestsById = useMemo(() => new Map(requests.map((request) => [request.id, request])), [requests]);
   const restoreFocusTarget = useRestoreFocusTarget();
   const detailSurfaceRef = useRef<HTMLDivElement>(null);
   const detailCloseRef = useRef<HTMLButtonElement>(null);
@@ -167,7 +171,7 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
   }>();
   const [briefEditorRequest, setBriefEditorRequest] = useState<TripRequest>();
   const [error, setError] = useState("");
-  const selected = requests.find((request) => request.id === selectedId);
+  const selected = requestsById.get(selectedId);
   const canChooseOthers = ["manager", "admin", "superadmin"].includes(currentUser.role);
   const isAdministrator = ["admin", "superadmin"].includes(currentUser.role);
   const workflowTripNodes = workflow?.nodes
@@ -185,7 +189,7 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
     : tripColumns;
   const displayTripColumns = tripBoardColumns(allTripColumns);
   const personName = (id: string) => peopleById.get(id)?.name ?? "Сотрудник";
-  const personLink = (id: string, children: ReactNode, className?: string) => <EmployeeProfileLink userId={people.some((person) => person.id === id) ? id : undefined} personName={personName(id)} className={className}>{children}</EmployeeProfileLink>;
+  const personLink = (id: string, children: ReactNode, className?: string) => <EmployeeProfileLink userId={peopleById.has(id) ? id : undefined} personName={personName(id)} className={className}>{children}</EmployeeProfileLink>;
   const participantSummaryId = (request: TripRequest) => request.employeeIds.length
     ? `${participantSummaryPrefix}-participants-${request.id}`
     : undefined;
@@ -206,29 +210,38 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
       </span>
     </span>;
   };
-  const runningCount = requests.filter((request) => !isFinished(request)).length;
-  const finishedCount = requests.length - runningCount;
-  const actionableCount = requests.filter((request) => request.allowedActions.some(
-    (action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action),
-  )).length;
-  const revisionCount = requests.filter((request) => request.status === "needs_revision").length;
-  const filterCounts = {
-    actionable: actionableCount,
-    running: runningCount,
-    revision: revisionCount,
-    approved: requests.filter((request) => request.status === "approved").length,
-    all: requests.length,
-    finished: finishedCount,
-  };
-  const visibleRequests = requests.filter((request) => {
-    if (filter === "actionable" && !request.allowedActions.some((action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action))) return false;
+  const filterCounts = useMemo(() => {
+    const counts = { all: requests.length, actionable: 0, running: 0, revision: 0, approved: 0, finished: 0 };
+    for (const request of requests) {
+      if (isFinished(request)) counts.finished++;
+      else counts.running++;
+      if (request.status === "needs_revision") counts.revision++;
+      if (request.status === "approved") counts.approved++;
+      if (tripNeedsDecision(request)) counts.actionable++;
+    }
+    return counts;
+  }, [requests]);
+  const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
+  const recordsResetKey = JSON.stringify([filter, normalizedQuery]);
+  const visibleRequests = useMemo(() => requests.filter((request) => {
+    if (filter === "actionable" && !tripNeedsDecision(request)) return false;
     if (filter === "running" && isFinished(request)) return false;
     if (filter === "revision" && request.status !== "needs_revision") return false;
     if (filter === "approved" && request.status !== "approved") return false;
     if (filter === "finished" && !isFinished(request)) return false;
-    return [request.number, request.purpose, request.destination, request.stageLabel, ...request.employeeIds.map(personName)]
-      .join(" ").toLocaleLowerCase("ru-RU").includes(query.trim().toLocaleLowerCase("ru-RU"));
-  });
+    return !normalizedQuery || [request.number, request.purpose, request.destination, request.stageLabel,
+      ...request.employeeIds.map(id => peopleById.get(id)?.name ?? "Сотрудник")]
+      .join(" ").toLocaleLowerCase("ru-RU").includes(normalizedQuery);
+  }), [filter, normalizedQuery, peopleById, requests]);
+  const boardGroups = useMemo(() => {
+    const lanes = new Map<TripStage, TripRequest[]>();
+    for (const request of visibleRequests) {
+      const items = lanes.get(request.stage);
+      if (items) items.push(request);
+      else lanes.set(request.stage, [request]);
+    }
+    return lanes;
+  }, [visibleRequests]);
 
   const openRequest = (id: string) => { setDocumentPreview(undefined); setFormOpen(false); setFormMode(null); setSelectedId(id); setDetailOpen(true); setPendingDecision(undefined); setConfirmDeleteId(""); setError(""); };
   const closeDetail = () => { if (!busyRef.current) { setDetailOpen(false); setPendingDecision(undefined); setConfirmDeleteId(""); setError(""); } };
@@ -374,17 +387,19 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
       {feedback}
       {visibleRequests.length === 0 ? <WorkspaceNotice tone="info" className="trip-board-help" role="status"><span>{requests.length ? "По выбранным фильтрам поездок нет. Измените поиск или выберите «Все»." : "Поездок пока нет. Создайте первую командировку — она появится в колонке «Запуск»."}</span></WorkspaceNotice> : null}
       {view === "kanban" ? (
-        <SpatialBoard canDrop={(id, target) => { const request = requests.find(item => item.id === id); const action = request && tripDropAction(request, target as TripStage, isAdministrator); return !busy && !!action && !(request && (action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); }} onMove={async (id, target) => { const request = requests.find(item => item.id === id); const targetStage = target as TripStage; const action = request && tripDropAction(request, targetStage, isAdministrator); if (request && action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request))) { if (action === "move") await commitAction(request, action, `Перенос на этап «${displayTripColumns.find((column) => column.key === targetStage)?.label ?? targetStage}»`, targetStage); else await act(request, action); } }}>
+        <SpatialBoard canDrop={(id, target) => { const request = requestsById.get(id); const action = request && tripDropAction(request, target as TripStage, isAdministrator); return !busy && !!action && !(request && (action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); }} onMove={async (id, target) => { const request = requestsById.get(id); const targetStage = target as TripStage; const action = request && tripDropAction(request, targetStage, isAdministrator); if (request && action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request))) { if (action === "move") await commitAction(request, action, `Перенос на этап «${displayTripColumns.find((column) => column.key === targetStage)?.label ?? targetStage}»`, targetStage); else await act(request, action); } }}>
         <div className="approval-kanban trip-kanban middle-pan-surface" role="region" tabIndex={0} aria-label="Стадии поездок" aria-busy={busy} {...boardPan}>
           {displayTripColumns.map((column) => {
-            const items = visibleRequests.filter((request) => request.stage === column.key);
+            const items = boardGroups.get(column.key) ?? [];
             return <SpatialLane id={column.key} key={column.key} data-stage-key={column.key} className={`approval-column trip-column `}
               style={{ "--approval-stage-color": column.color, "--approval-stage-ink": "#111111" } as CSSProperties}
               aria-label={`${column.label}: ${items.length} поездок`}>
               <header><strong title={column.label}>{column.label}</strong><span className="approval-column-count" aria-label={`${items.length} поездок`}>{items.length}</span></header>
               <div className="approval-column-total" aria-label={`${items.length} поездок на этапе «${column.label}»`}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
-              <div className="approval-column-stack" tabIndex={0} aria-label={`Поездки на этапе «${column.label}»`}>
-                {items.map((request) => {
+              <ProgressiveRecordList items={items} boardLane={column.key} resetKey={recordsResetKey}
+                className="approval-column-stack" focusSelector=".approval-card-open" tabIndex={0} aria-label={`Поездки на этапе «${column.label}»`}
+                empty={<div className="approval-column-empty">Нет поездок</div>}>
+                {(request) => {
                   const forward = request.allowedActions.find((action) => action === "submit" || action === "resubmit" || action === "approve" || action === "complete");
                   const movable = !busy && displayTripColumns.some((target) => { const action = tripDropAction(request, target.key, isAdministrator); return action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); });
                   return <SpatialCard id={request.id} lane={column.key} label={request.destination} disabled={!movable} key={request.id} data-trip-id={request.id} className={`approval-board-card trip-board-card ${movable ? "movable" : ""}`}>
@@ -392,24 +407,25 @@ export function TripApprovalsView({ token, focusRequestId, requests, people, dep
                       <span className="approval-card-topline"><span>{request.number}</span>{request.status === "needs_revision" ? <em>Доработка</em> : null}</span>
                       <strong className="trip-list-title" title={request.destination}>{request.destination}</strong>
                       <span className="approval-card-project">{dateLabel(request.startDate)} — {dateLabel(request.endDate)}</span>
-                      {personLink(request.requesterUserId, <><PersonAvatar size={24} person={people.find((person) => person.id === request.requesterUserId)} token={token} /><span>{personName(request.requesterUserId)}</span></>, "approval-card-owner")}
+                      {personLink(request.requesterUserId, <><PersonAvatar size={24} person={peopleById.get(request.requesterUserId)} token={token} /><span>{personName(request.requesterUserId)}</span></>, "approval-card-owner")}
                       {participantSummary(request)}
                       <span className="approval-card-meta"><span>{request.stageLabel}</span></span>
                     </button>
                     <footer><span>{movable ? "Можно перенести" : request.statusLabel}</span>{request.chatId && onOpenChat ? <Button size="small" className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={`Открыть чат поездки ${request.number}`} onClick={() => onOpenChat(request.chatId!)} /> : null}{forward ? <Button size="small" appearance="subtle" disabled={busy || ((forward === "submit" || forward === "resubmit") && needsBriefForSubmission(request))} aria-label={`${forward === "submit" && request.workflowVersion === 3 ? "Отправить первому заместителю" : actionLabels[forward]}: ${request.number}`} onClick={() => void act(request, forward)}>{moveLabels[forward]}</Button> : null}</footer>
                   </SpatialCard>;
-                })}
-                {!items.length ? <div className="approval-column-empty">Нет поездок</div> : null}
-              </div>
+                }}
+              </ProgressiveRecordList>
             </SpatialLane>;
           })}
         </div>
         </SpatialBoard>
       ) : (
-        <div className="trip-list" aria-label="Список поездок">{visibleRequests.map((request) => <button className="trip-list-item" key={request.id} onClick={() => openRequest(request.id)} type="button">
+        <ProgressiveRecordList items={visibleRequests} resetKey={recordsResetKey} focusSelector=".trip-list-item" className="trip-list" aria-label="Список поездок">
+          {request => <button className="trip-list-item" key={request.id} onClick={() => openRequest(request.id)} type="button">
           <span><strong>{request.number}</strong><Badge appearance="tint">{request.stageLabel}</Badge></span><b className="trip-list-title" title={request.destination}>{request.destination}</b><small>{request.startDate} — {request.endDate} · {request.statusLabel}</small>
           {participantSummary(request)}
-        </button>)}</div>
+          </button>}
+        </ProgressiveRecordList>
       )}
       </>}
 

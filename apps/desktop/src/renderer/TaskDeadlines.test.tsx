@@ -32,6 +32,20 @@ function freeze(date = new Date(2026, 9, 12, 12)) {
 }
 
 describe("My tasks participation filter", () => {
+  it("batches kanban cards while filters and details keep access to later tasks", () => {
+    const items = Array.from({ length: 100 }, (_, index) => task(`Задача очереди ${index}`, 100000, { authorId: people[0]!.id, assigneeId: people[0]!.id }));
+    render(wrap(<TasksView {...props(items)} />));
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    const lane = document.querySelector<HTMLElement>('.kanban-column[data-task-status="new"]')!;
+    expect(lane.querySelectorAll(".kanban-card")).toHaveLength(15);
+    expect(lane.querySelector("header")).toHaveTextContent("100");
+    fireEvent.click(within(lane).getByRole("button", { name: "Показать ещё 15" }));
+    expect(lane.querySelectorAll(".kanban-card")).toHaveLength(30);
+    fireEvent.change(screen.getByLabelText("Поиск задач"), { target: { value: "Задача очереди 99" } });
+    expect(lane.querySelectorAll(".kanban-card")).toHaveLength(1);
+    fireEvent.click(lane.querySelector<HTMLButtonElement>(".spatial-card-open")!);
+    expect(screen.getByRole("dialog")).toHaveTextContent(items[99]!.title);
+  });
   const userId = people[0]!.id;
   const otherId = people[1]!.id;
   const tasks = [

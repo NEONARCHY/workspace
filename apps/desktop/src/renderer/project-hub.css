@@ -127,6 +127,7 @@
 .project-hub-task-card.selected { border-color: var(--ws-theme-line-teal, #0091a8); box-shadow: inset 3px 0 #0091a8; }
 .project-hub-task-card > button:first-child { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; padding: 12px 28px 12px 12px; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .project-hub-task-card strong { overflow-wrap: anywhere; }
+.project-hub-workstream-grid > .progressive-record-footer { grid-column: 1 / -1; }
 .project-hub-task-card small, .project-hub-task-card span { color: var(--ws-theme-muted, #62728a); font-size: 12px; }
 .project-hub-item-detail { min-width: 0; max-height: min(76vh, 760px); overflow: auto; padding: 18px; border: 1px solid var(--ws-theme-line, #dce7ec); border-radius: 16px; background: var(--ws-theme-surface, white); }
 .project-hub-item-detail h4 { margin: 6px 0; font-size: 19px; }

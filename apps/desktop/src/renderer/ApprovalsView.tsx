@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { useModalFocus } from "./useModalFocus";
 import { RecordComposer, RecordSummary } from "./RecordComposer";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { useHorizontalBoardScroll } from "./useHorizontalBoardScroll";
 import { useFrameNodeChanges } from "./useFrameNodeChanges";
 import { WorkspaceSelect } from "./WorkspaceSelect";
@@ -1043,6 +1044,8 @@ export function ApprovalsView({
   const [creatingBusy, setCreatingBusy] = useState(false);
   const creatingBusyRef = useRef(false);
   const [selectedRequestId, setSelectedRequestId] = useState(focusRequestId ?? "");
+  const requestsById = useMemo(() => new Map(requests.map((request) => [request.id, request])), [requests]);
+  const selectedRequest = requestsById.get(selectedRequestId);
   const [detailTab, setDetailTab] = useState<ApprovalDetailTab>("overview");
   const [actionBusy, setActionBusy] = useState(false);
   const actionBusyRef = useRef(false);
@@ -1075,7 +1078,7 @@ export function ApprovalsView({
     }
   };
   useModalFocus(createPanelRef, creatingRequest, closeCreate);
-  useModalFocus(detailPanelRef, requests.some((request) => request.id === selectedRequestId), closeDetail);
+  useModalFocus(detailPanelRef, selectedRequest !== undefined, closeDetail);
   const [boardFilter, setBoardFilter] = useState<ApprovalBoardFilter>("all");
   const [presentation, setPresentation] = useState<"kanban" | "list">("kanban");
   const [requestQuery, setRequestQuery] = useState("");
@@ -1156,10 +1159,24 @@ export function ApprovalsView({
       return true;
     });
   }, [boardFilter, currentUserId, matchingRequests]);
-  const selectedRequest = useMemo(
-    () => requests.find((request) => request.id === selectedRequestId),
-    [requests, selectedRequestId],
-  );
+  const boardGroups = useMemo(() => {
+    const lanes = new Map<string, ApprovalRequestSummary[]>();
+    for (const request of filteredRequests) {
+      const key = requestBoardColumn(request, boardColumns);
+      const items = lanes.get(key);
+      if (items) items.push(request);
+      else lanes.set(key, [request]);
+    }
+    return lanes;
+  }, [boardColumns, filteredRequests]);
+  const attachmentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const attachment of attachments) {
+      if (attachment.ownerType === "approval_request") counts.set(attachment.ownerId, (counts.get(attachment.ownerId) ?? 0) + 1);
+    }
+    return counts;
+  }, [attachments]);
+  const recordsResetKey = JSON.stringify([boardFilter, requestQuery.trim().toLocaleLowerCase("ru-RU")]);
   const canEditRequest = (request: ApprovalRequestSummary) =>
     ["running", "needs_revision"].includes(request.status) && (
       isSuperadmin || request.requesterId === currentUserId
@@ -1541,7 +1558,7 @@ export function ApprovalsView({
   };
 
   const moveRequest = async (requestId: string, columnKey: string) => {
-    const request = requests.find(item => item.id === requestId);
+    const request = requestsById.get(requestId);
     const plan = request && approvalAdvancePlan(request, workflow, currentUserId);
     const target = boardColumns.find(column => column.key === columnKey);
     const targetNode = workflow?.nodes?.find((node) => node.id === columnKey);
@@ -1753,7 +1770,7 @@ export function ApprovalsView({
           ) : null}
 
           {presentation === "kanban" ? <SpatialBoard interactionMode="payment" canDrop={(id, target) => {
-            const request = requests.find((item) => item.id === id);
+            const request = requestsById.get(id);
             if (!request || target === requestBoardColumn(request, boardColumns)) return false;
             const plan = approvalAdvancePlan(request, workflow, currentUserId);
             const canAdvance = plan?.targetKeys.includes(target) ?? false;
@@ -1765,9 +1782,7 @@ export function ApprovalsView({
           }} onMove={moveRequest}>
           <div ref={boardScrollRef} className="approval-kanban" role="region" tabIndex={0} aria-label="Доска заявок по стадиям">
             {boardColumns.map((column) => {
-              const columnRequests = filteredRequests.filter((request) =>
-                requestBoardColumn(request, boardColumns) === column.key,
-              );
+              const columnRequests = boardGroups.get(column.key) ?? [];
               const palette = approvalStagePalette(column);
               const totals = approvalColumnTotals(columnRequests);
               return (
@@ -1786,17 +1801,17 @@ export function ApprovalsView({
                     <span>Сумма в колонке</span>
                     {totals.map((total) => <AnimatedAmount key={total.currency} currency={total.currency} minorUnits={total.minorUnits} />)}
                   </div>
-                  <div className="approval-column-stack">
-                    {columnRequests.map((request) => {
+                  <ProgressiveRecordList items={columnRequests} boardLane={column.key} resetKey={recordsResetKey}
+                    className="approval-column-stack" focusSelector=".approval-card-open"
+                    empty={<div className="approval-column-empty">Нет заявок</div>}>
+                    {(request) => {
                       const plan = approvalAdvancePlan(request, workflow, currentUserId);
                       const deadline = approvalDeadlinePresentation(request);
                       const cardStatus = approvalCardStatusPresentation(request, currentUserId);
                       const responsibleName = peopleById.get(request.responsibleUserId)?.name
                         || "Ответственный не указан";
                       const canRevise = canEditRequest(request);
-                      const requestAttachments = attachments.filter((attachment) =>
-                        attachment.ownerType === "approval_request" && attachment.ownerId === request.id,
-                      ).length;
+                      const requestAttachments = attachmentCounts.get(request.id) ?? 0;
                       return (
                         <SpatialCard id={request.id} lane={column.key} label={request.title} disabled={(!plan && !canManage && !request.activeStages.some((stage) => stage.canAct)) || movingRequestId === request.id}
                           key={request.id}
@@ -1880,13 +1895,8 @@ export function ApprovalsView({
                           </footer> : null}
                         </SpatialCard>
                       );
-                    })}
-                    {columnRequests.length === 0 ? (
-                      <div className="approval-column-empty">
-                        Нет заявок
-                      </div>
-                    ) : null}
-                  </div>
+                    }}
+                  </ProgressiveRecordList>
                 </SpatialLane>
               );
             })}
@@ -1899,8 +1909,10 @@ export function ApprovalsView({
             ) : null}
           </div>
           </SpatialBoard> : (
-            <div className="process-record-list approval-record-list" aria-label="Список заявок">
-              {filteredRequests.map((request) => {
+            <ProgressiveRecordList items={filteredRequests} resetKey={recordsResetKey} focusSelector=".process-record-row"
+              className="process-record-list approval-record-list" aria-label="Список заявок"
+              empty={<div className="process-record-empty"><Money24Regular /><strong>{requests.length ? "Заявки не найдены" : "Заявок пока нет"}</strong><span>{requests.length ? "Измените поиск или фильтр." : "Создайте первую заявку — она появится здесь и на доске."}</span></div>}>
+              {(request) => {
                 const column = boardColumns.find((candidate) => candidate.key === requestBoardColumn(request, boardColumns));
                 const cardStatus = approvalCardStatusPresentation(request, currentUserId);
                 const responsibleName = peopleById.get(request.responsibleUserId)?.name || "Ответственный не указан";
@@ -1912,9 +1924,8 @@ export function ApprovalsView({
                   <span className="process-record-fact process-record-money"><small>Сумма</small><strong>{formatMoney(request.amount, request.currency)}</strong></span>
                   <span className="process-record-arrow" aria-hidden="true">→</span>
                 </button>;
-              })}
-              {!filteredRequests.length ? <div className="process-record-empty"><Money24Regular /><strong>{requests.length ? "Заявки не найдены" : "Заявок пока нет"}</strong><span>{requests.length ? "Измените поиск или фильтр." : "Создайте первую заявку — она появится здесь и на доске."}</span></div> : null}
-            </div>
+              }}
+            </ProgressiveRecordList>
           )}
 
 

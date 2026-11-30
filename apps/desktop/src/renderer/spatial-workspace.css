@@ -620,9 +620,10 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .absence-empty { display: grid; flex: 1; place-content: center; justify-items: center; padding: 22px; border: 1px dashed var(--ws-theme-line, #d5e2e3); border-radius: 17px; color: var(--ws-theme-muted, #809094); text-align: center; }
 .absence-empty p { margin: 8px 0 3px; color: var(--ws-theme-muted, #52656c); font-weight: 650; }
 .absence-empty span { max-width: 190px; font-size: 11px; line-height: 1.45; }
-.absence-presence > button { display: grid; grid-template-columns: 9px minmax(0,1fr); gap: 2px 8px; padding: 9px 8px; border: 0; border-bottom: 1px solid var(--ws-theme-line, #e9efef); color: var(--ws-text); background: transparent; text-align: left; }
-.absence-presence > button strong { font-size: 12px; }
-.absence-presence > button small { grid-column: 2; color: var(--ws-muted); }
+.absence-column-records { display: grid; flex: none; gap: inherit; }
+.absence-presence-row { display: grid; grid-template-columns: 9px minmax(0,1fr); gap: 2px 8px; padding: 9px 8px; border: 0; border-bottom: 1px solid var(--ws-theme-line, #e9efef); color: var(--ws-text); background: transparent; text-align: left; }
+.absence-presence-row strong { font-size: 12px; }
+.absence-presence-row small { grid-column: 2; color: var(--ws-muted); }
 .absence-presence-dot { grid-row: 1 / 3; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: #69ae82; }
 .absence-presence-dot:not(.is-working) { background: #e4aa63; }
 .absence-drawer-scrim { position: fixed; z-index: 55; inset: 0; display: flex; justify-content: flex-end; padding: 14px; background: rgb(27 44 57 / 18%); backdrop-filter: blur(3px); }

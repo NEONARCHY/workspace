@@ -19,6 +19,7 @@ import {
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
 import { WorkspaceFileDropzone } from "./WorkspaceFileDropzone";
 import { PersonPicker } from "./PersonPicker";
@@ -180,7 +181,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   }, [reload]);
   const { selectedProject, selectedRequest, projectWorkstreams, selectedWorkstream, workstreamItems,
     selectedItem, fundingWorkstreams, fundingItems, requestProject, linkedPaymentRequests,
-    workstreamPaymentRequests, visibleProjects, itemsByWorkstream, overview } = useMemo(() => {
+    workstreamPaymentRequests, workstreamItemsByStatus, workstreamPaymentCounts, visibleProjects, itemsByWorkstream, overview } = useMemo(() => {
     const visibleProjects = hub.projects.filter(project => filter === "all" || project.lifecycleStatus === filter);
     const selectedProject = visibleProjects.find(project => project.id === selectedProjectId) ?? visibleProjects[0];
     const selectedRequest = requests.find(item => item.id === selectedRequestId);
@@ -201,13 +202,24 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
     }
     const workstreamItems = itemsByWorkstream.get(selectedWorkstreamId) ?? [];
     const linkedPaymentRequests = paymentRequests.filter(item => item.details.projectId === selectedProject?.id);
-    return { selectedProject, selectedRequest, projectWorkstreams, itemsByWorkstream, overview, workstreamItems,
+    const workstreamPaymentRequests = linkedPaymentRequests.filter(item => item.details.workstreamId === selectedWorkstreamId);
+    const workstreamItemsByStatus = new Map<ProjectHubItem["status"], ProjectHubItem[]>();
+    for (const item of workstreamItems) {
+      const group = workstreamItemsByStatus.get(item.status);
+      if (group) group.push(item); else workstreamItemsByStatus.set(item.status, [item]);
+    }
+    const workstreamPaymentCounts = new Map<string, number>();
+    for (const request of workstreamPaymentRequests) {
+      const itemId = request.details.projectItemId;
+      if (typeof itemId === "string") workstreamPaymentCounts.set(itemId, (workstreamPaymentCounts.get(itemId) ?? 0) + 1);
+    }
+    return { selectedProject, selectedRequest, projectWorkstreams, itemsByWorkstream, overview, workstreamItems, workstreamItemsByStatus, workstreamPaymentCounts,
       selectedWorkstream: projectWorkstreams.find(item => item.id === selectedWorkstreamId),
       selectedItem: workstreamItems.find(item => item.id === selectedItemId),
       fundingWorkstreams: hub.workstreams.filter(item => item.projectId === fundingProjectId),
       fundingItems: hub.items.filter(item => item.workstreamId === fundingWorkstreamId),
       requestProject: mode === "funding" ? hub.projects.find(item => item.id === fundingProjectId) : selectedProject,
-      linkedPaymentRequests, workstreamPaymentRequests: linkedPaymentRequests.filter(item => item.details.workstreamId === selectedWorkstreamId), visibleProjects };
+      linkedPaymentRequests, workstreamPaymentRequests, visibleProjects };
   }, [hub, requests, selectedProjectId, selectedRequestId, selectedWorkstreamId, selectedItemId, fundingProjectId, fundingWorkstreamId, paymentRequests, filter, asOf, mode]);
   const namesById = useMemo(() => new Map(people.map(person => [person.id, person.name])), [people]);
   const personName = (id: string) => namesById.get(id) ?? "Сотрудник";
@@ -328,11 +340,11 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
         <div id={projectIndexId} className="project-hub-index-body" data-open={projectIndexOpen}>
         <div className="project-hub-index-top"><div><strong>Ваши проекты</strong><small>{initialLoading ? <SkeletonBlock width="120px" height="12px" /> : `${visibleProjects.length} в выбранном срезе`}</small></div><WorkspaceSelect aria-label="Фильтр проектов" value={filter} onChange={(event) => { setFilter(event.target.value); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); }}><option value="active">Активные</option><option value="completed">Завершённые</option><option value="all">Все</option></WorkspaceSelect></div>
         {canCreateProject ? <Button className="project-hub-import-action" onClick={() => { setImportArchiveProjectId(undefined); setImportOpen(true); }}>Из документов с ИИ</Button> : null}
-        <div className="project-hub-index-list">{visibleProjects.map((project) => <button type="button" key={project.id} className={`project-hub-project ${project.id === selectedProject?.id ? "selected" : ""}`} aria-current={project.id === selectedProject?.id ? "true" : undefined} onClick={() => { setSelectedProjectId(project.id); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); setProjectIndexOpen(false); }}>
+        <ProgressiveRecordList items={visibleProjects} resetKey={JSON.stringify([filter, mode])} focusSelector=".project-hub-project" className="project-hub-index-list" aria-label="Доступные проекты" empty={initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем проекты…">{Array.from({ length: 4 }, (_, index) => <div className="project-hub-project ws-skeleton-copy" key={index}><SkeletonBlock width="50%" height="12px" /><SkeletonBlock width="85%" height="20px" /><SkeletonBlock width="65%" height="12px" /><SkeletonBlock width="90%" /></div>)}</LoadingSkeleton> : <p className="project-hub-empty">Пока нет проектов с таким статусом.</p>}>{(project) => <button type="button" key={project.id} className={`project-hub-project ${project.id === selectedProject?.id ? "selected" : ""}`} aria-current={project.id === selectedProject?.id ? "true" : undefined} onClick={() => { setSelectedProjectId(project.id); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); setProjectIndexOpen(false); }}>
           <span>{project.code} · {project.accessStatus === "closed" ? "Закрытый" : "Открытый"}</span><strong>{project.title}</strong><small>{personName(project.managerUserId)}</small>
           <span className="project-hub-mini-budget">{formatMoney(project.approvedAmount, project.currency)} согласовано из {formatMoney(project.budget, project.currency)}</span>
-        </button>)}
-        {initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем проекты…">{Array.from({ length: 4 }, (_, index) => <div className="project-hub-project ws-skeleton-copy" key={index}><SkeletonBlock width="50%" height="12px" /><SkeletonBlock width="85%" height="20px" /><SkeletonBlock width="65%" height="12px" /><SkeletonBlock width="90%" /></div>)}</LoadingSkeleton> : !visibleProjects.length ? <p className="project-hub-empty">Пока нет проектов с таким статусом.</p> : null}</div>
+        </button>}
+        </ProgressiveRecordList>
         </div>
       </aside>
       <main className={`project-hub-canvas${selectedProject || initialLoading ? "" : " is-empty"}`}>
@@ -359,7 +371,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
           </div>
           <div className="project-hub-context"><span>Руководитель: <strong>{personName(selectedProject.managerUserId)}</strong></span><span>Срок: <strong>{selectedProject.endDate || "Не указан"}</strong></span><span>В ближайшие 20 дней: <strong>{overview.upcoming}</strong></span><span>Завершено: <strong>{overview.completed}</strong></span></div>
           <section className="project-hub-work" aria-label="Направления и работы проекта"><div className="project-hub-section-head"><div><span className="view-kicker">ПЛАН И ИСПОЛНЕНИЕ</span><h3>{selectedWorkstream ? selectedWorkstream.title : "Направления проекта"}</h3><p>{selectedWorkstream ? "Задачи, мероприятия и решения внутри направления" : `${projectWorkstreams.length} направлений · ${overview.planned} активных работ · ${overview.completed} завершено`}</p></div>{selectedWorkstream ? <Button onClick={() => { setSelectedWorkstreamId(""); setSelectedItemId(""); }}>← К проекту</Button> : selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <Button icon={<Add24Regular />} onClick={() => startWorkstream()}>Добавить направление</Button> : null}</div>
-            {!selectedWorkstream ? <div className="project-hub-workstream-grid">{projectWorkstreams.map((workstream) => {
+            {!selectedWorkstream ? <ProgressiveRecordList items={projectWorkstreams} resetKey={JSON.stringify([selectedProject.id, filter])} focusSelector=".project-hub-workstream-card" className="project-hub-workstream-grid" aria-label="Направления проекта" empty={<div className="project-hub-empty">Сначала добавьте направление, например «Проведение форума».</div>}>{(workstream) => {
               const items = itemsByWorkstream.get(workstream.id) ?? [];
               const live = items.filter((item) => item.status === "planned" || item.status === "active");
               const late = live.filter((item) => item.dueAt && new Date(item.dueAt).getTime() < asOf).length;
@@ -368,7 +380,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
                 <span className="project-hub-workstream-numbers"><b>{items.filter((item) => item.kind === "task").length}</b> задач · <b>{items.filter((item) => item.kind === "event").length}</b> мероприятий · <b>{items.filter((item) => item.status === "completed").length}</b> завершено{late ? ` · ${late} просрочено` : ""}</span>
                 <span className="project-hub-workstream-open">Открыть направление →</span>
               </button>;
-            })}{!projectWorkstreams.length ? <div className="project-hub-empty">Сначала добавьте направление, например «Проведение форума».</div> : null}</div> : <>
+            }}</ProgressiveRecordList> : <>
               <div className="project-hub-subproject-summary"><p>{selectedWorkstream.description || "Описание направления ещё не добавлено."}</p><span>Начало: <strong>{selectedWorkstream.startDate || "Не указано"}</strong></span><span>Срок: <strong>{selectedWorkstream.endDate || "Не указан"}</strong></span><span>Задач: <strong>{workstreamItems.filter((item) => item.kind === "task").length}</strong></span><span>Мероприятий: <strong>{workstreamItems.filter((item) => item.kind === "event").length}</strong></span><span>В работе: <strong>{workstreamItems.filter((item) => item.status === "active").length}</strong></span><span>Завершено: <strong>{workstreamItems.filter((item) => item.status === "completed").length}</strong></span><span>Отклонено: <strong>{workstreamItems.filter((item) => item.status === "rejected").length}</strong></span><span>Просрочено: <strong>{workstreamItems.filter((item) => item.dueAt && new Date(item.dueAt).getTime() < asOf && ["planned", "active"].includes(item.status)).length}</strong></span><span>Заявок на оплату: <strong>{workstreamPaymentRequests.length}</strong></span><span>Плановый бюджет: <strong>{formatMoney(workstreamItems.reduce((total, item) => total + item.budget, 0), selectedProject.currency)}</strong></span></div>
               <div className="project-hub-subproject-actions">{selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <><Button onClick={() => startWorkstream(selectedWorkstream)}>Настроить направление</Button><Button icon={<Add24Regular />} onClick={() => startItem(undefined, selectedWorkstream.id)}>Задача или мероприятие</Button></> : null}</div>
               <section className="project-hub-payment-links" aria-label="Заявки на оплату направления">
@@ -378,7 +390,17 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
                   {!workstreamPaymentRequests.length ? <span>Связанных заявок пока нет.</span> : null}</div>
               </section>
               {workstreamItems.length ? <div className="project-hub-workspace"><SpatialBoard canDrop={(id, lane) => { const item = workstreamItems.find((candidate) => candidate.id === id); return !!item && item.kind === "task" && selectedProject.canEdit && selectedProject.lifecycleStatus === "active" && !["cancelled", "rejected"].includes(lane) && item.status !== "cancelled" && lane !== item.status; }} onMove={moveItem} onPick={setSelectedItemId}>
-                <div className="project-hub-task-board" role="region" aria-label={`Работы направления ${selectedWorkstream.title}`}>{(["planned", "active", "completed", "rejected", "cancelled"] as const).map((status) => <SpatialLane id={status} key={status} className={`project-hub-task-lane ${status}`} aria-label={itemStatus[status]}><div className="project-hub-lane-head"><h4>{itemStatus[status]}</h4><span>{workstreamItems.filter((item) => item.status === status).length}</span></div>{workstreamItems.filter((item) => item.status === status).map((item) => <SpatialCard id={item.id} lane={status} label={item.title} key={item.id} disabled={!selectedProject.canEdit || item.kind !== "task" || item.status === "cancelled" || selectedProject.lifecycleStatus !== "active"} className={`project-hub-task-card ${selectedItemId === item.id ? "selected" : ""}`}><button type="button" onClick={() => setSelectedItemId(item.id)}><small>{item.kind === "task" ? "Задача" : "Мероприятие"} · {formatDate(item.dueAt)}</small><strong>{item.title}</strong><span>{item.assigneeUserIds.map(personName).join(", ") || "Исполнитель не назначен"}</span>{workstreamPaymentRequests.some((request) => request.details.projectItemId === item.id) ? <small>{workstreamPaymentRequests.filter((request) => request.details.projectItemId === item.id).length} заявок на оплату</small> : null}</button></SpatialCard>)}</SpatialLane>)}</div>
+                <div className="project-hub-task-board" role="region" aria-label={`Работы направления ${selectedWorkstream.title}`}>
+                  {(["planned", "active", "completed", "rejected", "cancelled"] as const).map((status) => {
+                    const stageItems = workstreamItemsByStatus.get(status) ?? [];
+                    return <SpatialLane id={status} key={status} className={`project-hub-task-lane ${status}`} aria-label={itemStatus[status]}>
+                      <div className="project-hub-lane-head"><h4>{itemStatus[status]}</h4><span>{stageItems.length}</span></div>
+                      <ProgressiveRecordList items={stageItems} resetKey={JSON.stringify([selectedProject.id, selectedWorkstream.id, status])} focusSelector=".project-hub-task-open" boardLane={status} className="project-hub-task-stack" aria-label={`${itemStatus[status]}: работы направления`}>
+                        {(item) => <SpatialCard id={item.id} lane={status} label={item.title} key={item.id} disabled={!selectedProject.canEdit || item.kind !== "task" || item.status === "cancelled" || selectedProject.lifecycleStatus !== "active"} className={`project-hub-task-card ${selectedItemId === item.id ? "selected" : ""}`}><button className="project-hub-task-open" type="button" onClick={() => setSelectedItemId(item.id)}><small>{item.kind === "task" ? "Задача" : "Мероприятие"} · {formatDate(item.dueAt)}</small><strong>{item.title}</strong><span>{item.assigneeUserIds.map(personName).join(", ") || "Исполнитель не назначен"}</span>{(workstreamPaymentCounts.get(item.id) ?? 0) > 0 ? <small>{workstreamPaymentCounts.get(item.id)} заявок на оплату</small> : null}</button></SpatialCard>}
+                      </ProgressiveRecordList>
+                    </SpatialLane>;
+                  })}
+                </div>
               </SpatialBoard><aside className="project-hub-item-detail" aria-label="Карточка проектной работы">{selectedItem ? <><span className="view-kicker">{selectedItem.kind === "task" ? "ПРОЕКТНАЯ ЗАДАЧА" : "МЕРОПРИЯТИЕ"}</span><h4>{selectedItem.title}</h4><p>{selectedItem.description || "Без описания"}</p><div className="project-hub-item-facts"><span>Состояние: <strong>{itemStatus[selectedItem.status]}</strong></span><span>Срок: <strong>{formatDate(selectedItem.dueAt)}</strong></span><span>Плановый бюджет: <strong>{formatMoney(selectedItem.budget, selectedProject.currency)}</strong></span><span>Исполнители: <strong>{selectedItem.assigneeUserIds.map(personName).join(", ") || "Не назначены"}</strong></span></div>
                 {selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <div className="project-hub-item-actions"><Button onClick={() => startItem(selectedItem)}>Изменить</Button>{selectedItem.status !== "cancelled" ? <><label>Состояние<WorkspaceSelect aria-label={`Состояние: ${selectedItem.title}`} value={selectedItem.status} onChange={(event) => { const next = event.target.value as ProjectHubItem["status"]; if (next === "cancelled" || next === "rejected") startStatus(selectedItem, next); else void mutate(() => setProjectHubItemStatus(token, selectedProject.id, selectedItem.id, next, selectedItem.status)); }}><option value="planned">Запланировано</option><option value="active">В работе</option><option value="completed">Завершено</option>{selectedItem.kind === "task" ? <option value="rejected">Отклонить с причиной…</option> : null}<option value="cancelled">Отменить с причиной…</option></WorkspaceSelect></label>{selectedItem.kind === "task" ? <Button onClick={() => startStatus(selectedItem, "rejected")}>Отклонить с причиной</Button> : null}<Button onClick={() => startStatus(selectedItem, "cancelled")}>Отменить с причиной</Button></> : null}{selectedItem.kind === "event" && !selectedItem.calendarEventId ? <Button onClick={() => void mutate(() => publishProjectHubEvent(token, selectedProject.id, selectedItem.id))}>Опубликовать в календаре</Button> : null}</div> : null}
                 {selectedItem.calendarEventId && onOpenCalendar ? <Button appearance="subtle" onClick={() => onOpenCalendar(selectedItem.calendarEventId!)}>Открыть в календаре ↗</Button> : null}

@@ -6,6 +6,7 @@ import { WorkspaceDialog, focusWorkspaceDialog } from "./WorkspaceDialog";
 import { Add24Regular, ArrowClockwise20Regular, DocumentPdf20Regular } from "@fluentui/react-icons";
 import { ExternalFileViewer, type FileViewerSource } from "./FileViewer";
 import { WorkspaceNotice } from "./WorkspaceNotice";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import {
   createWorkspaceLeave, loadWorkspaceLeaveContext, loadWorkspaceLeaveDocument,
@@ -66,17 +67,17 @@ function formatDate(value: string | null): string {
   return `${day}.${month}.${year}`;
 }
 
-const LeaveRequestList = memo(function LeaveRequestList({ requests, peopleById, busy, selectedId, onChoose }: {
+const LeaveRequestList = memo(function LeaveRequestList({ requests, filter, peopleById, busy, selectedId, onChoose }: {
   requests: readonly LeaveRequest[]; peopleById: ReadonlyMap<string, WorkspacePerson>; busy: boolean;
-  selectedId: string | undefined; onChoose: (item: LeaveRequest) => void;
+  filter: string; selectedId: string | undefined; onChoose: (item: LeaveRequest) => void;
 }) {
-  return requests.length ? <div className="leave-list">{requests.map(item =>
-    <button type="button" key={item.id} disabled={busy} className={`leave-list-item ${selectedId === item.id ? "is-selected" : ""}`} onClick={() => onChoose(item)}>
+  return requests.length ? <ProgressiveRecordList className="leave-list" items={requests} resetKey={filter} focusSelector=".leave-list-item">
+    {item => <button type="button" key={item.id} disabled={busy} className={`leave-list-item ${selectedId === item.id ? "is-selected" : ""}`} onClick={() => onChoose(item)}>
       <span className="leave-list-top"><strong>{peopleById.get(item.requesterUserId)?.name ?? "Сотрудник"}</strong><span className={`leave-status status-${item.status}`}>{item.statusLabel}</span></span>
       <span>{formatDate(item.startsOn ?? item.requestedStartsOn)}{item.endsOn ?? item.requestedEndsOn ? ` — ${formatDate(item.endsOn ?? item.requestedEndsOn)}` : " · Дата окончания уточняется"}</span>
       {item.orderNumber ? <small>Приказ № {item.orderNumber}-сон а/ф</small> : null}
-    </button>
-  )}</div> : <p className="leave-empty">В этом разделе заявлений пока нет.</p>;
+    </button>}
+  </ProgressiveRecordList> : <p className="leave-empty">В этом разделе заявлений пока нет.</p>;
 });
 
 function eligibleTenureDays(employmentDate: string | null, startsOn: string, rules: readonly LeaveTenureRule[]): number {
@@ -312,7 +313,7 @@ export function LeaveView({ token, people, currentUserId, canCreate, focusReques
     </div>}
     {loading ? <p className="leave-empty">Загружаем заявления…</p> : <div className="leave-layout">
       {!dialogOnly && <div className="leave-list-area">
-        <LeaveRequestList requests={visible} peopleById={peopleById} busy={busy} selectedId={selectedId} onChoose={choose} />
+        <LeaveRequestList requests={visible} filter={filter} peopleById={peopleById} busy={busy} selectedId={selectedId} onChoose={choose} />
       </div>}
       <div className="leave-detail">
         {showCreate || editing && selected?.canRevise ? <div className="leave-card">
