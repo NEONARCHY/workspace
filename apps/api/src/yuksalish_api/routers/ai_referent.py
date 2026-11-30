@@ -425,7 +425,10 @@ async def patch_letter(
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> AIReferentLetterResponse:
     try:
-        result = await update_letter(connection, current_user, letter_id, payload)
+        result = await update_letter(
+            connection, current_user, letter_id, payload,
+            mailing_enabled=request.app.state.settings.ai_referent_mailing_enabled,
+        )
     except AIReferentServiceError as error:
         raise _translate(error) from error
     await request.app.state.event_bus.publish(

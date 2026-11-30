@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, and_, cast, false, func, insert, or_, select, update
+from sqlalchemy import String, and_, cast, delete, false, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -49,6 +49,7 @@ from .tables import (
     ai_referent_configuration,
     ai_referent_delivery_commands,
     ai_referent_events,
+    ai_referent_files,
     ai_referent_letters,
     ai_referent_mailing_recipients,
     ai_referent_number_counters,
@@ -804,6 +805,7 @@ async def update_letter(
     payload: UpdateAIReferentLetterRequest,
     *,
     workspace: bool = True,
+    mailing_enabled: bool = False,
 ) -> AIReferentLetterResponse:
     await connection.execute(select(ai_referent_configuration).with_for_update())
     await ensure_module_action(connection, current_user, "ai_referent", "edit")
@@ -814,9 +816,10 @@ async def update_letter(
     row = await _letter_row(connection, letter_id, lock=True)
     if row["revision"] != payload.expected_revision:
         raise AIReferentServiceError(409, "Письмо уже изменилось. Обновите данные.")
-    if bool(row.get("is_mailing")) != (payload.mailing_recipients is not None):
-        raise AIReferentServiceError(422, "Режим адресатов зафиксирован при создании черновика.")
-    if row.get("is_mailing") and not workspace:
+    was_mailing = bool(row["is_mailing"])
+    is_mailing = payload.mailing_recipients is not None
+    mode_changed = was_mailing != is_mailing
+    if not workspace and (was_mailing or is_mailing):
         raise AIReferentServiceError(403, "Редактируйте рассылку в Workspace.")
     if payload.workflow_kind != row["workflow_kind"]:
         raise AIReferentServiceError(422, "Вид заявки нельзя изменить после создания.")
@@ -824,6 +827,30 @@ async def update_letter(
         raise AIReferentServiceError(409, "На текущем этапе письмо нельзя редактировать.")
     if row["created_by_user_id"] != current_user.id:
         raise AIReferentServiceError(403, "Редактировать черновик может только его автор.")
+    if mode_changed:
+        if is_mailing and not mailing_enabled:
+            raise AIReferentServiceError(409, "Рассылки пока отключены на сервере.")
+        mode_locked = "Режим адресатов можно изменить только до начала согласования и доставки."
+        if row["status"] != "draft" or any(
+            row[field] is not None for field in ("outgoing_number", "final_pdf_file_id", "sent_at")
+        ):
+            raise AIReferentServiceError(409, mode_locked)
+        if await connection.scalar(select(or_(
+            select(ai_referent_delivery_commands.c.id).where(
+                ai_referent_delivery_commands.c.letter_id == letter_id,
+            ).exists(),
+            select(ai_referent_files.c.id).where(
+                ai_referent_files.c.kind == "outgoing", ai_referent_files.c.owner_id == letter_id,
+            ).exists(),
+            select(ai_referent_mailing_recipients.c.id).where(
+                ai_referent_mailing_recipients.c.letter_id == letter_id,
+                or_(
+                    ai_referent_mailing_recipients.c.status != "draft",
+                    ai_referent_mailing_recipients.c.attempts != 0,
+                ),
+            ).exists(),
+        ))):
+            raise AIReferentServiceError(409, mode_locked)
     reviewer_key = await _validate_reviewer(connection, payload.reviewer_user_id)
     final_key = await _validate_reviewer(connection, payload.final_reviewer_user_id)
     if row["workflow_kind"] == "sign_only" and (
@@ -837,6 +864,7 @@ async def update_letter(
         update(ai_referent_letters)
         .where(ai_referent_letters.c.id == letter_id)
         .values(
+            is_mailing=is_mailing,
             subject=payload.subject,
             recipient_organization=(
                 "Подписание без отправки" if row["workflow_kind"] == "sign_only"
@@ -859,6 +887,12 @@ async def update_letter(
     )
     if payload.mailing_recipients is not None:
         await _save_mailing_recipients(connection, letter_id, payload.mailing_recipients)
+    elif was_mailing:
+        await connection.execute(delete(ai_referent_mailing_recipients).where(
+            ai_referent_mailing_recipients.c.letter_id == letter_id,
+            ai_referent_mailing_recipients.c.status == "draft",
+            ai_referent_mailing_recipients.c.attempts == 0,
+        ))
     await _event(
         connection,
         letter_id,
@@ -866,6 +900,7 @@ async def update_letter(
         "letter.updated",
         from_status=row["status"],
         to_status=row["status"],
+        metadata={"fromIsMailing": was_mailing, "isMailing": is_mailing} if mode_changed else None,
     )
     await remember_operation(connection, current_user, operation_payload, scope, letter_id)
     return await _response(connection, await _letter_row(connection, letter_id), current_user)

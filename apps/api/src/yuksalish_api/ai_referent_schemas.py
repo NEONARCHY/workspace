@@ -178,7 +178,7 @@ class OfflineAuthorityHeartbeat(ApiModel):
 
 
 class OfflineAuthorityStatus(ApiModel):
-    mailing_enabled: bool = False
+    mailing_enabled: bool = True
     writable: bool
     mode: Literal["legacy", "online", "replay_required"]
     lease_until: datetime | None = None

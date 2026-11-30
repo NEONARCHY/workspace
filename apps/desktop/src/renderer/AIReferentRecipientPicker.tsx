@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { AIReferentRecipient, AIReferentRecipientRegistry } from "@yuksalish/contracts";
-import { Input } from "@fluentui/react-components";
+import { Input, Textarea } from "@fluentui/react-components";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { Briefcase20Regular, Building20Regular, Document20Regular, Globe20Regular, PeopleTeam20Regular } from "@fluentui/react-icons";
 
@@ -106,7 +106,7 @@ export function AIReferentRecipientPicker({
       {mode === "manual" ? (
         <div className="ai-referent-picker-manual">
           <label>Организация-получатель<Input value={organization} onChange={(_event, data) => onManualChange(data.value, address)} /></label>
-          <label>Адрес или получатель<Input value={address} onChange={(_event, data) => onManualChange(organization, data.value)} /></label>
+          <label>Адрес или получатель<Textarea value={address} onChange={(_event, data) => onManualChange(organization, data.value)} /></label>
           <small>Проверьте адрес и канал отправки перед согласованием.</small>
         </div>
       ) : null}
