@@ -9,6 +9,8 @@ const chatPaginationSuite = process.argv.includes('--chat-pagination');
 const sidebarSuite = process.argv.includes('--sidebar');
 const referentSurfacesSuite = process.argv.includes('--referent-surfaces');
 const referentInitialSuite = process.argv.includes('--referent-initial');
+const referentLoadingSuite = process.argv.includes('--referent-loading');
+const messageWindowSuite = process.argv.includes('--message-window');
 const taskSpacingSuite = process.argv.includes('--task-spacing');
 const calendarSurfacesSuite = process.argv.includes('--calendar-surfaces') || taskSpacingSuite;
 const surfaceFollowupSuite = process.argv.includes('--surface-followup');
@@ -23,12 +25,13 @@ const attentionSuite = process.argv.includes("--attention") || shellReviewSuite 
 const peopleSuite = process.argv.includes("--people");
 const operationsSuite = process.argv.includes("--operations");
 const documentsSuite = process.argv.includes("--documents");
-const communicationsSuite = process.argv.includes("--communications") || shellReviewSuite || toolbarSuite || chatPaginationSuite || sidebarSuite || referentSurfacesSuite || pinSuite || referentInitialSuite;
+const communicationsSuite = process.argv.includes("--communications") || shellReviewSuite || toolbarSuite || chatPaginationSuite || sidebarSuite || referentSurfacesSuite || pinSuite || referentInitialSuite || referentLoadingSuite || messageWindowSuite;
 const registrySuite = process.argv.includes("--registry") || toolbarSuite || surfaceFollowupSuite || mobileQueuesSuite || personalSuite;
 const workdaySuite = process.argv.includes("--workday");
 const promptSuite = process.argv.includes("--hisobot-prompt");
 const topbarSuite = process.argv.includes("--topbar") || workdaySuite;
-const reportingSuite = process.argv.includes("--reporting");
+const efficiencyLayoutSuite = process.argv.includes("--efficiency-layout");
+const reportingSuite = process.argv.includes("--reporting") || efficiencyLayoutSuite;
 const planningSuite = process.argv.includes("--planning") || topbarSuite || promptSuite || calendarSurfacesSuite || surfaceFollowupSuite || mobileQueuesSuite || personalSuite;
 const onlyWidth = Number(process.env.UI_QA_WIDTH || 0);
 assert([0, 320, 360, 390, 430, 720, 1024, 1440].includes(onlyWidth));
@@ -55,14 +58,21 @@ if (chatPaginationSuite) sections.splice(0, sections.length, { id: 'messenger', 
 if (sidebarSuite) sections.splice(0, sections.length, { id: 'messenger', label: 'Мессенджер', root: '.messenger-view' });
 if (referentSurfacesSuite) sections.splice(0, sections.length, { id: 'referent', label: 'AI Referent · исходящие письма', root: '.ai-referent-view', navLabel: 'AI Referent' });
 if (referentInitialSuite) sections.splice(0, sections.length, { id: 'referent', label: 'AI Referent', root: '.ai-referent-view' });
+if (referentLoadingSuite) sections.splice(0, sections.length, { id: 'referent', label: 'AI Referent', root: '.ai-referent-view' });
+if (messageWindowSuite) sections.splice(0, sections.length, { id: 'messenger', label: 'Мессенджер', root: '.messenger-view' });
 if (calendarSurfacesSuite) sections.splice(0, sections.length, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' });
 if (taskSpacingSuite) sections.splice(1);
+if (efficiencyLayoutSuite) sections.splice(0, sections.length, { id: 'efficiency', label: 'Эффективность', navLabel: 'Задачи', root: '.tasks-view' });
 if (surfaceFollowupSuite) sections.splice(0, sections.length, { id: 'overview', label: 'Обзор команды', root: '.team-dashboard' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' });
 if (mobileQueuesSuite) sections.splice(0, sections.length, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' });
 if (grantsSpacingSuite) sections.splice(0, 1);
 if (personalSuite) sections.splice(0, sections.length, { id: 'profile', label: 'Профиль сотрудника', root: '.employee-profile-dialog' }, { id: 'settings', label: 'Настройки', root: '.account-panel' }, { id: 'support', label: 'Обращения', root: '.support-dialog' });
 if (pinSuite) sections.splice(0, sections.length, { id: 'messenger', label: 'Мессенджер', root: '.messenger-view' });
 if (gutterSuite) sections.splice(0, sections.length, { id: 'home', label: 'Главная', root: '.personal-home' }, { id: 'tasks', label: 'Задачи', root: '.tasks-view' }, { id: 'grants', label: 'Гранты', root: '.grants-view' }, { id: 'notifications', label: 'Уведомления', root: '.notifications-view' }, { id: 'calendar', label: 'Календарь', root: '.calendar-view' }, { id: 'referent', label: 'AI Referent', root: '.ai-referent-view' }, { id: 'payments', label: 'Заявки на оплату', root: '.approvals-view' });
+const referentLoadingWidths = [[1440, 960, "dark"], [1440, 960, "light"], [390, 844, "dark"], [320, 800, "dark"], [720, 480, "dark"]]
+  .filter(([, , theme]) => !process.env.UI_QA_THEME || theme === process.env.UI_QA_THEME);
+const efficiencyLayoutWidths = phase === 'before' ? [[1440, 960, 'light']]
+  : [[1440, 960, 'dark'], [1440, 960, 'light'], [1024, 768, 'dark'], [390, 844, 'dark'], [320, 800, 'dark'], [720, 480, 'dark']];
 const settle = async page => page.evaluate(async () => {
   await document.fonts.ready;
   await Promise.race([Promise.all(document.getAnimations().filter(a => Number(a.effect?.getComputedTiming().endTime) < 2000).map(a => a.finished.catch(() => undefined))), new Promise(r => setTimeout(r, 900))]);
@@ -155,13 +165,22 @@ async function measure(page, selector) {
 (async () => {
   await fs.mkdir(path.join(output, phase), { recursive: true });
   const beforeModule = path.resolve('apps/desktop/src/renderer/AIReferentView.initial-before.tsx');
+  const loadingBaseline = phase === 'before' && referentLoadingSuite && process.env.UI_QA_REFERENT_LOADING_REF;
+  const loadingModule = path.resolve('apps/desktop/src/renderer/AIReferentView.loading-before.tsx');
+  const beforeMessenger = path.resolve('apps/desktop/src/renderer/MessengerView.window-before.tsx');
+  if (messageWindowSuite && phase === 'before') await fs.writeFile(beforeMessenger, require('node:child_process').execFileSync('git', ['show', '73d5eef17112f90964fe9f982a3ccb40b553a5af:apps/desktop/src/renderer/MessengerView.tsx']));
   if (referentInitialSuite && phase === 'before') await fs.writeFile(beforeModule, require('node:child_process').execFileSync('git', ['show', '039acd2901209fbd3940f79f1d95baf5358370b5:apps/desktop/src/renderer/AIReferentView.tsx']));
+  if (loadingBaseline) await fs.writeFile(loadingModule, require('node:child_process').execFileSync('git', ['show', `${loadingBaseline}:apps/desktop/src/renderer/AIReferentView.tsx`]));
   const browser = await chromium.launch({ channel: "msedge", headless: true });
   const results = [], errors = [];
   try {
-    for (const [width, height, theme] of galleryOnly ? [] : (mobileQueuesSuite ? [[1440, 960, "dark"], [1440, 960, "light"], [320, 800, "dark"], [360, 800, "dark"], [390, 844, "dark"], [430, 900, "dark"], [390, 844, "light"], [720, 480, "dark"]] : [[1440, 960, "dark"], [1440, 960, "light"], [1024, 768, "dark"], [390, 844, "dark"], ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (peopleSuite || operationsSuite || documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[320, 800, "dark"]] : []), ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[720, 480, "dark"]] : [])]).filter(([width]) => !onlyWidth || width === onlyWidth)) {
+    for (const [width, height, theme] of galleryOnly ? [] : (efficiencyLayoutSuite ? efficiencyLayoutWidths : referentLoadingSuite ? referentLoadingWidths : mobileQueuesSuite ? [[1440, 960, "dark"], [1440, 960, "light"], [320, 800, "dark"], [360, 800, "dark"], [390, 844, "dark"], [430, 900, "dark"], [390, 844, "light"], [720, 480, "dark"]] : [[1440, 960, "dark"], [1440, 960, "light"], [1024, 768, "dark"], [390, 844, "dark"], ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (peopleSuite || operationsSuite || documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[320, 800, "dark"]] : []), ...((phase === "after" || topbarSuite || reportingSuite || registrySuite || communicationsSuite || calendarSurfacesSuite) && (documentsSuite || planningSuite || reportingSuite || registrySuite || communicationsSuite) ? [[720, 480, "dark"]] : [])]).filter(([width]) => !onlyWidth || width === onlyWidth)) {
       const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", hasTouch: mobileQueuesSuite && width <= 430, isMobile: mobileQueuesSuite && width <= 430 });
       const page = await context.newPage(); page.setDefaultTimeout(15000);
+      if (messageWindowSuite && phase === 'before') await page.route('**/src/renderer/MessengerView.tsx*', async route => {
+        const response = await route.fetch({ url: origin + '/src/renderer/MessengerView.window-before.tsx' });
+        await route.fulfill({ response });
+      });
       let releaseVisibility, releaseAuthority;
       const visibilityGate = referentInitialSuite ? new Promise(resolve => { releaseVisibility = resolve; }) : undefined;
       const authorityGate = referentInitialSuite ? new Promise(resolve => { releaseAuthority = resolve; }) : undefined;
@@ -169,8 +188,15 @@ async function measure(page, selector) {
         const response = await route.fetch({ url: origin + '/src/renderer/AIReferentView.initial-before.tsx' });
         await route.fulfill({ response });
       });
+      if (loadingBaseline) await page.route('**/src/renderer/AIReferentView.tsx*', async route => {
+        const response = await route.fetch({ url: origin + '/src/renderer/AIReferentView.loading-before.tsx' });
+        await route.fulfill({ response });
+      });
+      const referentLoading = referentLoadingSuite ? require('./ui-referent-loading-checks.cjs') : undefined;
+      const registryGate = referentLoading?.createRegistryGate();
       if (sidebarSuite) await page.addInitScript(require('./ui-sidebar-checks.cjs').installProbe);
-      if (planningSuite || reportingSuite || registrySuite || communicationsSuite) await page.clock.setFixedTime(new Date(promptSuite ? "2026-11-26T12:39:00Z" : "2026-11-26T09:30:00Z"));
+      if (referentLoadingSuite && phase === 'after') await page.clock.install({ time: new Date('2026-11-26T09:30:00Z') });
+      else if (planningSuite || reportingSuite || registrySuite || communicationsSuite) await page.clock.setFixedTime(new Date(promptSuite ? "2026-11-26T12:39:00Z" : "2026-11-26T09:30:00Z"));
       page.on("pageerror", error => errors.push(error.message));
       if (communicationsSuite && phase === "after") page.on("console", message => {
         if (message.type() === "error" && /Encountered two children with the same key/.test(message.text())) errors.push(message.text());
@@ -183,7 +209,8 @@ async function measure(page, selector) {
       }));
       await page.route("**/api/v1/**", async route => {
         const request = route.request(), endpoint = new URL(request.url()).pathname.replace("/api/v1", "");
-        const send = json => route.fulfill({ json: communicationsSuite && endpoint === "/workspace/bootstrap" ? { ...json, moduleAccess: data.communication.moduleAccess, projects: data.communication.projects, chats: data.home.chats, messages: data.home.messages, ...(pinSuite ? { attachments: data.pinAttachments } : {}) } : registrySuite && endpoint === "/workspace/bootstrap" ? { ...json, moduleAccess: data.registry.moduleAccess } : json });
+        if (messageWindowSuite && data?.messageWindow && await data.messageWindow.route(route)) return;
+        const send = json => route.fulfill({ json: communicationsSuite && endpoint === "/workspace/bootstrap" ? { ...json, moduleAccess: data.communication.moduleAccess, projects: data.communication.projects, chats: data.home.chats, messages: messageWindowSuite && phase === 'after' ? [] : data.home.messages, ...(messageWindowSuite ? { messageHistoryPaged: phase === 'after' } : {}), ...(pinSuite ? { attachments: data.pinAttachments } : {}) } : registrySuite && endpoint === "/workspace/bootstrap" ? { ...json, moduleAccess: data.registry.moduleAccess } : json });
         if (/\/auth\/(web\/)?login$/.test(endpoint)) return send({ accessToken: "qa-token", expiresIn: 3600, user: data.user });
         if (personalSuite) {
           if (endpoint.startsWith('/recognition/profiles/')) return send(data.personal.profile);
@@ -213,7 +240,13 @@ async function measure(page, selector) {
           if (toolbarSuite && endpoint.endsWith('/journals')) return send({ files: [] });
           if (toolbarSuite && endpoint.endsWith('/telegram-link')) return send({ telegramId: '120000001' });
           if (endpoint.endsWith('/incoming')) { const letters = fixture.incoming.filter(item => [item.platformIncomingNumber, item.subject, item.senderOrganization, item.responsibleDisplayName].join(' ').toLocaleLowerCase().includes(q)); return send({ letters: letters.slice(offset, offset + 100), totalCount: fixture.incoming.length, filteredCount: letters.length, registeredCount: 96, attentionCount: 24, withAttachmentsCount: 120, lastSyncAt: '2026-11-26T07:00:00Z', journal: { available: false } }); }
-          if (endpoint.endsWith('/letters')) { const letters = fixture.letters.filter(item => item.subject.toLocaleLowerCase().includes(q)); return send({ letters, participation: params.get('participation') || 'all', totalCount: letters.length, pendingReviewCount: 5, readyCount: 4, sentCount: 4, signedCount: 0 }); }
+          if (endpoint.endsWith('/letters')) {
+            const participation = params.get('participation') || 'all';
+            const outcome = await registryGate?.intercept(participation);
+            if (outcome === 'error') return route.fulfill({ status: 400, json: { detail: 'QA: реестр временно недоступен' } });
+            const letters = outcome === 'empty' ? [] : fixture.letters.filter(item => item.subject.toLocaleLowerCase().includes(q));
+            return send({ letters, participation, totalCount: letters.length, pendingReviewCount: outcome === 'empty' ? 0 : 5, readyCount: outcome === 'empty' ? 0 : 4, sentCount: outcome === 'empty' ? 0 : 4, signedCount: 0 });
+          }
           if (endpoint.includes('/letters/')) return send(fixture.letters.find(item => item.id === endpoint.split('/').at(-1)));
           if (endpoint.endsWith('/recipients')) return send({ entries: [], totalCount: 0 });
         }
@@ -262,7 +295,7 @@ async function measure(page, selector) {
         if (endpoint.includes("/approval-inbox/")) return send({ enabled: false, items: [] });
         if (endpoint === "/project-hub" || endpoint.includes("/targets")) return send(planningSuite ? data.hub : { projects: [], workstreams: [], items: [], requests: [] });
         if (mobileQueuesSuite && endpoint === '/task-plans') return send(data.mobilePlans);
-        if (mobileQueuesSuite && endpoint === '/task-proposals/import/context') return send({ canImport: true, chairUserId: data.user.id, chairName: data.user.name, configurationError: null });
+        if ((mobileQueuesSuite || taskSpacingSuite) && endpoint === '/task-proposals/import/context') return send({ canImport: true, chairUserId: data.user.id, chairName: data.user.name, configurationError: null });
         if (endpoint.includes("/task-plans") || endpoint.includes("/task-proposals")) return send([]);
         if (endpoint.includes("/dossier/reminder")) return send({ period: "2026-11", dueDate: "2026-11-25", due: false, status: "no_changes", respondedAt: null });
         if (endpoint === "/leave-requests/context") return send({ hrUserId: data.people[0].id, deputyUserId: data.people[1].id, canConfigureSignature: false, signatureReady: true, tenureRules: [], canEditTenureRules: false });
@@ -278,6 +311,7 @@ async function measure(page, selector) {
       });
       await page.goto(origin);
       data = fixtures(await page.evaluate(async () => { const d = await import("/src/renderer/test-fixtures/demo-data.ts"), h = await import("/src/renderer/test-fixtures/personal-home-fixture.ts"), c = await import("/qa/context-fixtures.ts"); return { people: d.people, initialTasks: d.initialTasks, home: h.homeFixture("malika", Date.parse("2026-11-26T09:30:00Z")), personalEfficiency: h.homeEfficiency("malika"), recognition: h.homeRecognition("malika"), contextRates: c.contextRates, contextWeather: c.contextWeather }; }));
+      if (efficiencyLayoutSuite) require('./ui-efficiency-layout-checks.cjs').extendFixture(data.reporting.efficiency);
       if (promptSuite) data.home.notifications = [...data.home.notifications, { id: "qa-hisobot-reminder", kind: "hisobot", title: "AI Hisobot", body: "Черновик отчёта готов", priority: "attention", section: "ai_hisobot", requiresAction: true, isReminder: true, occurredAt: "2026-11-26T12:40:00Z" }];
       if (calendarSurfacesSuite) {
         data.home.tasks = Array.from({ length: 96 }, (_, i) => ({ ...data.tasks[i % data.tasks.length], id: `qa-calendar-task-${i}`, title: `Рабочая задача ${String(i + 1).padStart(2, '0')}`, status: 'in_progress', assigneeId: data.user.id, dueAt: `2026-11-${i < 35 ? '26' : '27'}T09:00:00Z` }));
@@ -287,6 +321,7 @@ async function measure(page, selector) {
       if (personalSuite) data.personal = require('./ui-personal-fixtures.cjs')(data);
       if (communicationsSuite) { data.communication = require('./ui-communication-fixtures.cjs')(data.people, data.user); data.communication.moduleAccess = await page.evaluate(async () => (await import('/src/renderer/module-catalog.ts')).fallbackModules.map(module => ({ moduleKey: module.key, permissions: { view: true, create: true, edit: true, approve: true, admin: true } }))); }
       if (referentInitialSuite) data.communication.moduleAccess = data.communication.moduleAccess.map(item => item.moduleKey === 'ai_referent' ? { ...item, permissions: { ...item.permissions, approve: false, admin: false } } : item);
+      if (messageWindowSuite) data.messageWindow = require('./ui-message-window-fixtures.cjs')(data);
       if (registrySuite) { data.registry = registryFixtures(data.people, data.user); data.registry.moduleAccess = await page.evaluate(async () => (await import('/src/renderer/module-catalog.ts')).fallbackModules.map(module => ({ moduleKey: module.key, permissions: { view: true, create: true, edit: true, approve: true, admin: true } }))); }
       if (mobileQueuesSuite) {
         const titles = ['Ташаббусли бюджет ғолибларини аниқлаш ва тақдирлашнинг ташкилий масалаларини ҳал этиш (Молия вазирлиги билан ҳамкорликда).', 'Подготовить итоговый отчёт региональной программы и согласовать дальнейший план работы', 'Согласовать материалы рабочей встречи'];
@@ -316,6 +351,7 @@ async function measure(page, selector) {
       await page.getByLabel(/Пароль/).fill("qa-only-password");
       await page.getByRole("button", { name: "Войти", exact: true }).click(); await page.locator(".app-shell").waitFor();
       for (const section of sections) {
+        let taskHeader;
         // Isolate responsive content geometry from the separately tested rail drawer.
         await page.setViewportSize({ width: 1440, height: 960 }); await settle(page);
         if (personalSuite) {
@@ -352,8 +388,9 @@ async function measure(page, selector) {
         if (reportingSuite && section.id === "hisobot") await page.locator("#hisobot-report-text").waitFor();
         if (reportingSuite && section.id === "monthly") await page.locator(".monthly-reports-period").waitFor();
         if (communicationsSuite && section.id === 'referent' && !referentInitialSuite) {
-          await page.getByRole('tab', { name: referentSurfacesSuite ? 'Исходящие' : 'Входящие', exact: true }).click();
-          await page.locator(referentSurfacesSuite ? '.ai-referent-row' : '.ai-incoming-table tbody tr').first().waitFor();
+          const outgoing = referentSurfacesSuite || referentLoadingSuite;
+          await page.getByRole('tab', { name: outgoing ? 'Исходящие' : 'Входящие', exact: true }).click();
+          await page.locator(outgoing ? 'button.ai-referent-row' : '.ai-incoming-table tbody tr').first().waitFor();
         }
         if (communicationsSuite && section.id === 'legacy-projects') await page.locator('.project-card').first().waitFor();
         if (communicationsSuite && section.id === 'messenger') await page.locator('.chat-row').first().waitFor();
@@ -363,13 +400,24 @@ async function measure(page, selector) {
         if (registrySuite && section.id === "mail") await page.locator('.mail-row').first().waitFor();
         if (calendarSurfacesSuite && section.id === 'tasks') {
           await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Список', exact: true }).click();
+          await page.setViewportSize({ width, height });
           await settle(page);
           if (phase === 'after') {
             const borders = await page.locator('.tasks-view .workspace-select, .tasks-view .record-page-nav, .task-domain-tabs').evaluateAll(nodes => nodes.map(node => { const s = getComputedStyle(node); return [s.borderTopWidth, s.borderBottomWidth, s.borderLeftWidth, s.borderRightWidth]; }));
             assert(borders.length >= 4 && borders.every(sides => sides.every(width => width === '0px')), 'filters, pagination and upper tabs are borderless');
           }
           await capture(page, path.join(output, phase, `task-controls-${theme}-${width}.png`));
-          await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Календарь', exact: true }).click();
+          if (taskSpacingSuite && phase === 'after') {
+            taskHeader = await require('./ui-calendar-surface-checks.cjs').checkTaskHeaderLayout(page, {
+              width,
+              captureLetters: () => capture(page, path.join(output, phase, `task-letters-${theme}-${width}.png`)),
+            });
+          }
+          const taskMode = page.getByRole('combobox', { name: 'Вид задач', exact: true });
+          if (await taskMode.isVisible()) {
+            await taskMode.click();
+            await page.getByRole('option', { name: 'Календарь', exact: true }).click();
+          } else await page.locator('.tasks-view .view-switch').getByRole('button', { name: 'Календарь', exact: true }).click();
           await page.locator('.task-calendar-embedded').waitFor();
         }
         try { await page.locator(section.root).waitFor(); } catch (error) {
@@ -379,10 +427,25 @@ async function measure(page, selector) {
         }
         await page.setViewportSize({ width, height });
         await settle(page);
+        if (efficiencyLayoutSuite) {
+          const evidence = await require('./ui-efficiency-layout-checks.cjs').check(page, { phase, width, theme, output });
+          results.push({ section: section.id, width, height, theme, ...evidence });
+          console.log('PASS efficiency layout ' + theme + '-' + width); continue;
+        }
+        if (referentLoading) {
+          const evidence = await referentLoading.check(page, { phase, width, theme, output, registryGate });
+          results.push({ section: section.id, width, height, theme, ...evidence });
+          console.log('PASS referent loading ' + theme + '-' + width); continue;
+        }
         if (referentInitialSuite) {
           const evidence = await require('./ui-referent-initial-checks.cjs')(page, { phase, width, theme, output, releaseVisibility, releaseAuthority });
           results.push({ section: section.id, width, height, theme, ...evidence });
           console.log('PASS initial ' + theme + '-' + width); continue;
+        }
+        if (messageWindowSuite) {
+          const evidence = await require('./ui-message-window-checks.cjs')(page, { phase, width, theme, output, fixture: data.messageWindow });
+          results.push({ section: section.id, width, height, theme, ...evidence });
+          console.log('PASS message window ' + theme + '-' + width); continue;
         }
         await page.locator("#workspace-content").focus();
         await page.mouse.move(width - 1, 0);
@@ -390,7 +453,7 @@ async function measure(page, selector) {
         await capture(page, path.join(output, phase, file));
         if (topbarSuite && section.id === "home" || phase === "after" && reportingSuite && section.id === "hisobot") await capture(page.locator(".global-bar"), path.join(output, phase, `topbar-${theme}-${width}.png`));
         const geometry = await measure(page, section.root);
-        results.push({ section: section.id, width, height, theme, ...geometry });
+        results.push({ section: section.id, width, height, theme, ...geometry, ...(taskHeader && { taskHeader }) });
         if (personalSuite) { results.at(-1).personal = await require('./ui-personal-checks.cjs')(page, section, { phase, width, theme, output, setSupportMode: mode => { data.personal.support.mode = mode; } }); console.log('PASS ' + file); continue; }
         if (pinSuite) { await require('./ui-message-pin-checks.cjs')(page, { width, height, theme, output, phase }); console.log('PASS pins ' + file); continue; }
         if (gutterSuite) {
@@ -1042,7 +1105,7 @@ async function measure(page, selector) {
     if (gutterSuite) return;
     if (chatPaginationSuite) return;
     if (pinSuite) return;
-    if (referentInitialSuite) return;
+    if (referentInitialSuite || referentLoadingSuite || messageWindowSuite || efficiencyLayoutSuite) return;
     if (promptSuite) return;
     await fs.writeFile(path.join(output, "index.html"), `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yuksalish — сравнение интерфейса</title>
       <style>*{box-sizing:border-box}body{margin:0;padding:24px;background:#111318;color:#eceef4;font:15px/1.5 system-ui}main{max-width:1600px;margin:auto}h1{font-size:28px}p,figcaption{color:#bfc6d3}select{margin:0 0 24px;padding:12px;border-radius:8px;background:#252a33;color:inherit}section{margin:0 0 32px}h2{font-size:20px}article{display:grid;grid-template-columns:1fr 1fr;gap:16px}figure{margin:0;min-width:0}img{display:block;width:100%;height:auto;border-radius:12px}figcaption{margin-bottom:8px}@media(max-width:700px){article{grid-template-columns:1fr}body{padding:12px}}</style>
@@ -1053,5 +1116,5 @@ async function measure(page, selector) {
       ${documentsSuite ? '<section data-section="admin-menu"><h2>Режим администратора в меню аватара</h2><figure><figcaption>После · переключение прав и возврат к правам своей должности</figcaption><a data-state="after" href="after/admin-menu-dark-1440.png"><img loading="lazy" src="after/admin-menu-dark-1440.png" alt="Переключатель прав в меню профиля"></a></figure></section>' : ''}
       ${calendarSurfacesSuite ? `<section><h2>Фильтры и страницы · desktop</h2><article>${['before', 'after'].map(state => `<figure><figcaption>${state === 'after' ? 'После' : 'До'}</figcaption><a href="${state}/task-controls-dark-1440.png"><img src="${state}/task-controls-dark-1440.png" alt="Фильтры и страницы — ${state}"></a></figure>`).join('')}</article></section>` : ''}
       <p>Подход: <a href="https://github.com/heydamir/unslop" style="color:#90d5df">unslop · Damir Sokolovsky · CC BY 4.0</a>. Цвета статусов, права и рабочие процессы сохранены.</p></main><script>const update=()=>document.querySelectorAll('section[data-section]').forEach(section=>section.querySelectorAll('[data-state]').forEach(link=>{const interaction=link.dataset.state==='after'&&section.dataset.section!=='topbar'?(document.querySelector('#interaction')?.value||''):'';const src=link.dataset.state+'/'+section.dataset.section+(interaction?'-'+interaction:'')+'-'+document.querySelector('#size').value+'.png';link.href=src;link.querySelector('img').src=src}));document.querySelector('#size').addEventListener('change',update);document.querySelector('#interaction')?.addEventListener('change',update)</script></html>`);
-  } finally { await browser.close(); if (referentInitialSuite && phase === 'before') await fs.unlink(beforeModule); }
+  } finally { await browser.close(); if (referentInitialSuite && phase === 'before') await fs.unlink(beforeModule); if (loadingBaseline) await fs.unlink(loadingModule); if (messageWindowSuite && phase === 'before') await fs.unlink(beforeMessenger); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -53,6 +53,41 @@ exports.check = async (page, { output, phase, width, height, theme }) => {
   const labelRects = () => rail.locator('.rail-action > .rail-label').evaluateAll(nodes => nodes.filter(node => node.getClientRects().length).map(node => ({ text: node.textContent, x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y })));
   const before = await labelRects();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Sample painted selection frames, including the first frame after React switches
+  // the active class. A settled screenshot cannot catch a pale-on-pale flash.
+  if (after && width === 1440) {
+    await page.setViewportSize({ width, height: 1400 }); await settle();
+    for (const palette of ['blue-teal', 'navy', 'light']) {
+      await rail.evaluate((node, value) => { node.dataset.sidebarTheme = value; }, palette);
+      for (const label of ['Задачи', 'Мессенджер']) {
+        const target = rail.getByRole('button', { name: label, exact: true });
+        await target.evaluate(node => {
+          window.selectionFrames = new Promise(resolve => {
+            const frames = []; let start;
+            const tick = now => {
+              if (node.classList.contains('active')) {
+                start ??= now;
+                const expected = document.createElement('span');
+                expected.style.color = 'var(--ws-rail-selected-ink)'; node.append(expected);
+                const ink = getComputedStyle(expected).color;
+                expected.style.color = 'var(--ws-rail-selected-icon)';
+                const icon = getComputedStyle(expected).color; expected.remove();
+                frames.push({ label: getComputedStyle(node.querySelector('.rail-label')).color, icon: getComputedStyle(node.querySelector('.rail-icon')).color, ink, selectedIcon: icon });
+                if (now - start >= 180) return resolve(frames);
+              }
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          });
+        });
+        await target.click();
+        const frames = await page.evaluate(() => window.selectionFrames);
+        assert(frames.length > 1 && frames.every(frame => frame.label === frame.ink && frame.icon === frame.selectedIcon), `${theme}/${palette}/${label}: selected foreground must be correct on every frame: ${JSON.stringify(frames.slice(0, 3))}`);
+      }
+    }
+    await rail.evaluate(node => { node.dataset.sidebarTheme = 'blue-teal'; });
+    await page.setViewportSize({ width, height }); await settle();
+  }
   await rail.getByRole('button', { name: 'Задачи', exact: true }).click();
   await open(); await settle();
   if (after) {

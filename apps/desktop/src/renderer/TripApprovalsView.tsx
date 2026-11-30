@@ -9,6 +9,7 @@ import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { useMiddleMousePan } from "./useMiddleMousePan";
 import { ProcessWorkflowDesigner } from "./ProcessWorkflowDesigner";
 import { DecisionReason } from "./DecisionReason";
@@ -65,6 +66,8 @@ const dateLabel = (value: string) => {
   return Number.isNaN(date.getTime()) ? date.toString() : tripDateFormat.format(date);
 };
 const tripParticipantAvatarLimit = 4;
+const tripNonDecisionActions = new Set<TripAction>(["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"]);
+const tripNeedsDecision = (request: TripRequest) => request.allowedActions.some((action) => !tripNonDecisionActions.has(action));
 const isFinished = (request: TripRequest) => ["approved", "rejected", "annulled"].includes(request.status) && !request.orderRevisionStage;
 const needsBriefForSubmission = (request: TripRequest) => {
   if ((request.workflowVersion ?? 1) < 2) return false;
@@ -124,6 +127,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
   const boardPan = useMiddleMousePan<HTMLDivElement>();
   const participantSummaryPrefix = useId();
   const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
+  const requestsById = useMemo(() => new Map(requests.map((request) => [request.id, request])), [requests]);
   const restoreFocusTarget = useRestoreFocusTarget();
   const detailSurfaceRef = useRef<HTMLDivElement>(null);
   const detailCloseRef = useRef<HTMLButtonElement>(null);
@@ -203,15 +207,18 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
   }>();
   const [briefEditorRequest, setBriefEditorRequest] = useState<TripRequest>();
   const [error, setError] = useState("");
-  const selected = selectedSnapshot?.id === selectedId ? selectedSnapshot : requests.find((request) => request.id === selectedId);
+  const selected = selectedSnapshot?.id === selectedId ? selectedSnapshot : requestsById.get(selectedId);
   useEffect(() => {
     if (!selectedId || !detailOpen || selected || !token) return;
     const controller = new AbortController();
     void loadTripRequestDetail(token, selectedId, controller.signal).then(request => { if (!controller.signal.aborted) setSelectedSnapshot(request); }).catch(() => {
-      if (!controller.signal.aborted) { setDetailFailureKey(detailKey); setError("Не удалось загрузить карточку поездки."); }
+      if (!controller.signal.aborted) {
+        setDetailFailureKey(detailKey);
+        setError("Не удалось загрузить карточку поездки.");
+      }
     });
     return () => controller.abort();
-  }, [selectedId, detailOpen, selected, token, detailRetry, detailKey]);
+  }, [selectedId, detailOpen, selected, token, detailKey]);
   const { counts: archiveCount, loading: archiveCountsLoading } = useApprovalArchiveCounts(token, "trips", query, "all", archiveCounts, archiveRevision);
   const canChooseOthers = ["manager", "admin", "superadmin"].includes(currentUser.role);
   const isAdministrator = ["admin", "superadmin"].includes(currentUser.role);
@@ -230,7 +237,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     : tripColumns;
   const displayTripColumns = tripBoardColumns(allTripColumns);
   const personName = (id: string) => peopleById.get(id)?.name ?? "Сотрудник";
-  const personLink = (id: string, children: ReactNode, className?: string) => <EmployeeProfileLink userId={people.some((person) => person.id === id) ? id : undefined} personName={personName(id)} className={className}>{children}</EmployeeProfileLink>;
+  const personLink = (id: string, children: ReactNode, className?: string) => <EmployeeProfileLink userId={peopleById.has(id) ? id : undefined} personName={personName(id)} className={className}>{children}</EmployeeProfileLink>;
   const participantSummaryId = (request: TripRequest) => request.employeeIds.length
     ? `${participantSummaryPrefix}-participants-${request.id}`
     : undefined;
@@ -251,32 +258,52 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
       </span>
     </span>;
   };
-  const activeRequests = requests.filter((request) => !isFinished(request));
-  const runningCount = activeRequests.length;
-  const finishedCount = requests.length - runningCount;
-  const actionableCount = activeRequests.filter((request) => request.allowedActions.some(
-    (action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action),
-  )).length;
-  const revisionCount = activeRequests.filter((request) => request.status === "needs_revision").length;
-  const completedCount = token ? archiveCountsLoading ? "…" : archiveCount?.completed ?? "—" : requests.filter(item => isFinished(item) && item.status === "approved").length;
-  const cancelledCount = token ? archiveCountsLoading ? "…" : archiveCount?.cancelled ?? "—" : requests.filter(item => isFinished(item) && item.status !== "approved").length;
+  const { activeRequests, activeCounts, fallbackCounts } = useMemo(() => {
+    const activeRequests: TripRequest[] = [];
+    const activeCounts = { all: 0, actionable: 0, running: 0, revision: 0, approved: 0 };
+    const fallbackCounts = { completed: 0, cancelled: 0 };
+    for (const request of requests) {
+      if (isFinished(request)) {
+        fallbackCounts[request.status === "approved" ? "completed" : "cancelled"]++;
+        continue;
+      }
+      activeRequests.push(request);
+      if (request.status === "needs_revision") activeCounts.revision++;
+      if (request.status === "approved") activeCounts.approved++;
+      if (tripNeedsDecision(request)) activeCounts.actionable++;
+    }
+    activeCounts.all = activeRequests.length;
+    activeCounts.running = activeRequests.length;
+    return { activeRequests, activeCounts, fallbackCounts };
+  }, [requests]);
+  const completedCount = token ? archiveCountsLoading ? "…" : archiveCount?.completed ?? "—" : fallbackCounts.completed;
+  const cancelledCount = token ? archiveCountsLoading ? "…" : archiveCount?.cancelled ?? "—" : fallbackCounts.cancelled;
   const filterCounts = {
-    actionable: actionableCount,
-    running: runningCount,
-    revision: revisionCount,
-    approved: activeRequests.filter((request) => request.status === "approved").length,
-    all: activeRequests.length,
-    finished: token ? archiveCountsLoading ? "…" : archiveCount ? archiveCount.completed + archiveCount.cancelled : "—" : finishedCount,
+    ...activeCounts,
+    finished: token ? archiveCountsLoading ? "…" : archiveCount ? archiveCount.completed + archiveCount.cancelled : "—"
+      : fallbackCounts.completed + fallbackCounts.cancelled,
   };
-  const visibleRequests = activeRequests.filter((request) => {
-    if (filter === "actionable" && !request.allowedActions.some((action) => !["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"].includes(action))) return false;
+  const normalizedQuery = query.trim().toLocaleLowerCase("ru-RU");
+  const recordsResetKey = JSON.stringify([filter, normalizedQuery]);
+  const visibleRequests = useMemo(() => activeRequests.filter((request) => {
+    if (filter === "actionable" && !tripNeedsDecision(request)) return false;
     if (filter === "running" && isFinished(request)) return false;
     if (filter === "revision" && request.status !== "needs_revision") return false;
     if (filter === "approved" && request.status !== "approved") return false;
     if (filter === "finished" && !isFinished(request)) return false;
-    return [request.number, request.purpose, request.destination, request.stageLabel, ...request.employeeIds.map(personName)]
-      .join(" ").toLocaleLowerCase("ru-RU").includes(query.trim().toLocaleLowerCase("ru-RU"));
-  });
+    return !normalizedQuery || [request.number, request.purpose, request.destination, request.stageLabel,
+      ...request.employeeIds.map(id => peopleById.get(id)?.name ?? "Сотрудник")]
+      .join(" ").toLocaleLowerCase("ru-RU").includes(normalizedQuery);
+  }), [activeRequests, filter, normalizedQuery, peopleById]);
+  const boardGroups = useMemo(() => {
+    const lanes = new Map<TripStage, TripRequest[]>();
+    for (const request of visibleRequests) {
+      const items = lanes.get(request.stage);
+      if (items) items.push(request);
+      else lanes.set(request.stage, [request]);
+    }
+    return lanes;
+  }, [visibleRequests]);
 
   const loadArchivePage = useCallback(async (offset: number, signal: AbortSignal) => {
     if (!archiveMode) return { items: [], offset, total: 0 };
@@ -403,7 +430,9 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
 
   return (
     <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue bp7-view trips-view trip-view workflow-process-view${mapOpen ? " trip-map-mode" : ""}`} aria-label="Согласование поездок">
-{dialogOnly && selectedId && !selected ? <DecisionStatus loading={Boolean(token) && detailFailureKey !== detailKey} onClose={() => { setDetailOpen(false); setSelectedId(""); onDialogClose?.(); }} onRetry={async () => { setError(""); setDetailRetry(value => value + 1); }} /> : null}
+{dialogOnly && selectedId && !selected ? <DecisionStatus loading={Boolean(token) && detailFailureKey !== detailKey}
+  onClose={() => { setDetailOpen(false); setSelectedId(""); onDialogClose?.(); }}
+  onRetry={async () => { setError(""); setDetailRetry(value => value + 1); }} /> : null}
 {!dialogOnly && <>
       {!mapOpen && <WorkspaceSectionHeader motif="trips" className="bp7-header workflow-hero-header">
         <div><span className="view-kicker">Согласования · Командировки</span><h1>Согласование поездок</h1><p>Перетащите карточку на доступную стадию или откройте её для решения.</p>{canManageWorkflow && workflow ? <SlidingSegmented className="process-view-tabs" role="group" aria-label="Разделы поездок"><button type="button" className={section === "requests" ? "active" : ""} aria-pressed={section === "requests"} onClick={() => setSection("requests")}>Текущие поездки</button><button type="button" className={section === "designer" ? "active" : ""} aria-pressed={section === "designer"} onClick={() => setSection("designer")}>Конструктор маршрутов</button></SlidingSegmented> : null}</div>
@@ -439,18 +468,20 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
         loadPage={loadArchivePage} getKey={item => item.id}
         renderItem={request => <button className="trip-list-item" onClick={() => openRequest(request.id, request)} type="button"><span><strong>{request.number}</strong><Badge appearance="tint">{request.stageLabel}</Badge></span><b className="trip-list-title" title={request.destination}>{request.destination}</b><small>{request.startDate} — {request.endDate} · {request.statusLabel}</small>{participantSummary(request)}</button>}
       /> : view === "kanban" ? (
-        <SpatialBoard canDrop={(id, target) => { const request = requests.find(item => item.id === id); const action = request && tripDropAction(request, target as TripStage, isAdministrator); return !busy && !!action && !(request && (action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); }} onMove={async (id, target) => { const request = requests.find(item => item.id === id); const targetStage = target as TripStage; const action = request && tripDropAction(request, targetStage, isAdministrator); if (request && action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request))) { if (action === "move") await commitAction(request, action, `Перенос на этап «${displayTripColumns.find((column) => column.key === targetStage)?.label ?? targetStage}»`, targetStage); else await act(request, action); } }}>
+        <SpatialBoard canDrop={(id, target) => { const request = requestsById.get(id); const action = request && tripDropAction(request, target as TripStage, isAdministrator); return !busy && !!action && !(request && (action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); }} onMove={async (id, target) => { const request = requestsById.get(id); const targetStage = target as TripStage; const action = request && tripDropAction(request, targetStage, isAdministrator); if (request && action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request))) { if (action === "move") await commitAction(request, action, `Перенос на этап «${displayTripColumns.find((column) => column.key === targetStage)?.label ?? targetStage}»`, targetStage); else await act(request, action); } }}>
         <div className="approval-kanban trip-kanban middle-pan-surface" role="region" tabIndex={0} aria-label="Стадии поездок" aria-busy={busy} {...boardPan}>
           {displayTripColumns.filter(column => column.key !== "rejected" && (column.key !== "approved" || activeRequests.some(request => request.stage === "approved"))).map((column) => {
             const columnLabel = column.key === "approved" ? "Переоформление приказа" : column.label;
-            const items = visibleRequests.filter((request) => request.stage === column.key);
-            return <SpatialLane id={column.key} key={column.key} data-stage-key={column.key} className={`approval-column trip-column `}
+            const items = boardGroups.get(column.key) ?? [];
+            return <SpatialLane id={column.key} key={column.key} data-stage-key={column.key} className="approval-column trip-column"
               style={{ "--approval-stage-color": column.color, "--approval-stage-ink": "#111111" } as CSSProperties}
               aria-label={`${columnLabel}: ${items.length} поездок`}>
               <header><strong title={columnLabel}>{columnLabel}</strong><span className="approval-column-count" aria-label={`${items.length} поездок`}>{items.length}</span></header>
               <div className="approval-column-total" aria-label={`${items.length} поездок на этапе «${columnLabel}»`}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
-              <div className="approval-column-stack" tabIndex={0} aria-label={`Поездки на этапе «${columnLabel}»`}>
-                {items.map((request) => {
+              <ProgressiveRecordList items={items} boardLane={column.key} resetKey={recordsResetKey}
+                className="approval-column-stack" focusSelector=".approval-card-open" tabIndex={0} aria-label={`Поездки на этапе «${columnLabel}»`}
+                empty={<div className="approval-column-empty">Нет поездок</div>}>
+                {(request) => {
                   const forward = request.allowedActions.find((action) => action === "submit" || action === "resubmit" || action === "approve" || action === "complete");
                   const movable = !busy && displayTripColumns.some((target) => { const action = tripDropAction(request, target.key, isAdministrator); return action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); });
                   return <SpatialCard id={request.id} lane={column.key} label={request.destination} disabled={!movable} key={request.id} data-trip-id={request.id} className={`approval-board-card trip-board-card ${movable ? "movable" : ""}`}>
@@ -458,24 +489,25 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
                       <span className="approval-card-topline"><span>{request.number}</span>{request.status === "needs_revision" ? <em>Доработка</em> : null}</span>
                       <strong className="trip-list-title" title={request.destination}>{request.destination}</strong>
                       <span className="approval-card-project">{dateLabel(request.startDate)} — {dateLabel(request.endDate)}</span>
-                      {personLink(request.requesterUserId, <><PersonAvatar size={24} person={people.find((person) => person.id === request.requesterUserId)} token={token} /><span>{personName(request.requesterUserId)}</span></>, "approval-card-owner")}
+                      {personLink(request.requesterUserId, <><PersonAvatar size={24} person={peopleById.get(request.requesterUserId)} token={token} /><span>{personName(request.requesterUserId)}</span></>, "approval-card-owner")}
                       {participantSummary(request)}
                       <span className="approval-card-meta"><span>{request.stageLabel}</span></span>
                     </button>
                     <footer><span>{movable ? "Можно перенести" : request.statusLabel}</span>{request.chatId && onOpenChat ? <Button size="small" className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={`Открыть чат поездки ${request.number}`} onClick={() => onOpenChat(request.chatId!)} /> : null}{forward ? <Button size="small" appearance="subtle" disabled={busy || ((forward === "submit" || forward === "resubmit") && needsBriefForSubmission(request))} aria-label={`${forward === "submit" && request.workflowVersion === 3 ? "Отправить первому заместителю" : actionLabels[forward]}: ${request.number}`} onClick={() => void act(request, forward)}>{moveLabels[forward]}</Button> : null}</footer>
                   </SpatialCard>;
-                })}
-                {!items.length ? <div className="approval-column-empty">Нет поездок</div> : null}
-              </div>
+                }}
+              </ProgressiveRecordList>
             </SpatialLane>;
           })}
         </div>
         </SpatialBoard>
       ) : (
-        <div className="trip-list" aria-label="Список поездок">{visibleRequests.map((request) => <button className="trip-list-item" key={request.id} onClick={() => openRequest(request.id)} type="button">
+        <ProgressiveRecordList items={visibleRequests} resetKey={recordsResetKey} focusSelector=".trip-list-item" className="trip-list" aria-label="Список поездок">
+          {request => <button className="trip-list-item" key={request.id} onClick={() => openRequest(request.id)} type="button">
           <span><strong>{request.number}</strong><Badge appearance="tint">{request.stageLabel}</Badge></span><b className="trip-list-title" title={request.destination}>{request.destination}</b><small>{request.startDate} — {request.endDate} · {request.statusLabel}</small>
           {participantSummary(request)}
-        </button>)}</div>
+          </button>}
+        </ProgressiveRecordList>
       )}
       </>}
 

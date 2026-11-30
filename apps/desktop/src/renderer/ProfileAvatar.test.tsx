@@ -35,6 +35,49 @@ describe("shared profile avatars", () => {
     expect(api.loadProfileAvatar).toHaveBeenLastCalledWith("test-token", person.id, "v2");
   });
 
+  it("shares a pending request and URL per person, version and session", async () => {
+    let finish!: (blob: Blob) => void;
+    vi.mocked(api.loadProfileAvatar).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const person = { id: "avatar-shared", name: "Азиза Каримова", avatarVersion: "v1" };
+    const other = { ...person, id: "avatar-distinct" };
+    const view = render(wrap(<>
+      <ProfileAvatar person={person} token="test-token" size={28} />
+      <ProfileAvatar person={person} token="test-token" size={48} />
+      <ProfileAvatar person={other} token="test-token" size={28} />
+      <ProfileAvatar person={person} token="other-session" size={28} />
+    </>));
+    expect(api.loadProfileAvatar).toHaveBeenCalledTimes(3);
+    expect(api.loadProfileAvatar).toHaveBeenCalledWith("test-token", other.id, "v1");
+    expect(api.loadProfileAvatar).toHaveBeenCalledWith("other-session", person.id, "v1");
+    await act(async () => { finish(photo); });
+    await waitFor(() => expect(view.container.querySelectorAll(".fui-Avatar__image")).toHaveLength(4));
+    const urls = Array.from(view.container.querySelectorAll<HTMLImageElement>(".fui-Avatar__image"), avatar => avatar.src);
+    expect(urls[0]).toBe(urls[1]);
+    expect(new Set(urls)).toHaveProperty("size", 3);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(3);
+  });
+
+  it("revokes an idle URL after its last consumer leaves", async () => {
+    vi.useFakeTimers();
+    const revoke = vi.spyOn(URL, "revokeObjectURL");
+    const person = { id: "avatar-idle", name: "Азиза Каримова", avatarVersion: "v1" };
+    const avatar = <ProfileAvatar person={person} token="test-token" size={28} />;
+    try {
+      const view = render(wrap(<>{avatar}{avatar}</>));
+      await act(async () => {});
+      view.rerender(wrap(<>{avatar}</>));
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(revoke).not.toHaveBeenCalled();
+      expect(view.container.querySelector(".fui-Avatar__image")).toHaveAttribute("src", "blob:profile-test-1");
+      view.unmount();
+      act(() => vi.advanceTimersByTime(30_000));
+      expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:profile-test-1");
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps initials when the protected photo request fails", async () => {
     vi.mocked(api.loadProfileAvatar).mockRejectedValue(new Error("unavailable"));
     const person = { id: "avatar-failure", name: "Азиза Каримова", avatarVersion: "v1" };

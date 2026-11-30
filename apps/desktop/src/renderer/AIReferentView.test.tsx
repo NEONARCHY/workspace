@@ -345,6 +345,38 @@ describe("AIReferentView", () => {
     expect(within(pages).getByText("Страница 1")).toBeInTheDocument();
   });
 
+  it("shows immediate placeholders on scope changes until a real empty result or error arrives", async () => {
+    let finishAll: ((value: AIReferentRegistry) => void) | undefined;
+    let rejectMine: ((reason: Error) => void) | undefined;
+    let mineReads = 0;
+    vi.mocked(loadAIReferentRegistry).mockImplementation(async (_token, filters) => {
+      if (filters?.participation === "all") return new Promise(resolve => { finishAll = resolve; });
+      if (mineReads++ === 0) return { ...registry, participation: "mine" };
+      return new Promise<AIReferentRegistry>((_, reject) => { rejectMine = reject; });
+    });
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await screen.findByRole("button", { name: /Ответ партнёру/ });
+    fireEvent.click(screen.getByRole("button", { name: "Все" }));
+    expect(screen.getByRole("status", { name: "Загружаем письма" })).not.toHaveAttribute("data-skeleton-deferred");
+    expect(screen.getByText("Загружаем письма…")).toBeInTheDocument();
+    expect(screen.queryByText("Найдено 0")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ответ партнёру/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Исходящих писем пока нет" })).not.toBeInTheDocument();
+    await waitFor(() => expect(finishAll).toBeTypeOf("function"));
+    await act(async () => finishAll?.({ ...registry, participation: "all", letters: [], totalCount: 0 }));
+    expect(await screen.findByRole("heading", { name: "Исходящих писем пока нет" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Загружаем письма" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Мои" }));
+    expect(screen.getByRole("status", { name: "Загружаем письма" })).not.toHaveAttribute("data-skeleton-deferred");
+    expect(screen.queryByRole("heading", { name: "Исходящих писем пока нет" })).not.toBeInTheDocument();
+    await waitFor(() => expect(rejectMine).toBeTypeOf("function"));
+    await act(async () => rejectMine?.(new Error("Сеть недоступна")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сеть недоступна");
+    expect(screen.queryByRole("status", { name: "Загружаем письма" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Найдено 0")).not.toBeInTheDocument();
+  });
+
   it("ignores a late All response after returning to Mine", async () => {
     let finishAll: ((value: AIReferentRegistry) => void) | undefined;
     vi.mocked(loadAIReferentRegistry).mockImplementation(async (_token, filters) => {

@@ -13,6 +13,9 @@ import type { RefObject, SetStateAction } from "react";
 import { ArrowDown, CheckSquare, Copy, Forward, ListTodo, Pencil, Pin, PinOff, Reply, Smile, Trash2, UserRound, UsersRound, WandSparkles } from "lucide-react";
 import { useMessageArrivalMotion } from "./useMessageArrivalMotion";
 import { useMessageScrollNavigation } from "./useMessageScrollNavigation";
+import { captureMessageAnchor, restoreMessageAnchor, type MessageScrollAnchor } from "./message-scroll";
+import { MESSAGE_HISTORY_WINDOW_SIZE, useMessageHistoryWindow } from "./useMessageHistoryWindow";
+import "./message-history-window.css";
 import { ComposerSendTransition, MessageTextAnimate } from "./MessageTextAnimate";
 import type {
   AssistantActionDraft,
@@ -80,13 +83,14 @@ import { ReactionPicker } from "./ReactionPicker";
 import { MessageContextMenu, menuPortalContainerFor } from "./MessageContextMenu";
 import { ReactionPeople, ReactionDetailsMenu, type ReactionDetailsTarget } from "./ReactionPeople";
 import { MessageLinkPreviews } from "./MessageLinkPreviews";
-import { rewriteMessengerDraft, validateWorkspaceAttachmentFile, type AssistantRewriteStyle } from "./workspace-api";
+import { loadChatMessagePage, rewriteMessengerDraft, validateWorkspaceAttachmentFile, type AssistantRewriteStyle } from "./workspace-api";
 import { MessengerFileDropSurface, useMessengerFileNavigationGuard } from "./MessengerFileDrop";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
 import { ForwardDialog, type ForwardContentAction } from "./ForwardDialog";
 import { ForwardedMessage } from "./ForwardedMessage";
 import { ZoomInvitationCard } from "./ZoomInvitationCard";
 import { fileViewerKind } from "./file-viewer-kind";
+import { workspaceImageGallery, type GalleryImage } from "./image-gallery";
 import { MessageMetadata } from "./MessageMetadata";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
@@ -95,11 +99,11 @@ import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { chatBackgrounds, readChatBackground, saveChatBackground } from "./chat-backgrounds";
 import { ChatAvatar, ChatIconPicker, defaultChatIcon } from "./ChatAvatar";
 
-function replyPreview(message: ChatMessage, attachments: readonly WorkspaceAttachment[], quote?: MessageQuote | null) {
+function replyPreview(message: Pick<ChatMessage, "id" | "body"> & { attachmentName?: string | null }, attachments: readonly WorkspaceAttachment[], quote?: MessageQuote | null) {
   if (quote) return quote.text;
   if (message.body.trim() && message.body.trim() !== "Файл") return message.body;
   return attachments.filter(item => item.ownerType === "message" && item.ownerId === message.id)
-    .map(item => item.fileName).join(", ") || message.body;
+    .map(item => item.fileName).join(", ") || message.attachmentName || message.body;
 }
 
 function messagesShareBubbleGroup(first?: ChatMessage, second?: ChatMessage): boolean {
@@ -121,7 +125,12 @@ function useComposerState<T>(initial: T | (() => T), revisionRef: RefObject<numb
   return [value, update] as const;
 }
 
-type ReplyTarget = ChatMessage & { readonly selectedQuote?: MessageQuote };
+type ReplyTarget = Pick<ChatMessage, "id" | "authorId" | "body"> & { readonly selectedQuote?: MessageQuote };
+type SendViewport = { showLatest?: () => void };
+
+function messageActionTarget({ id, chatId, authorId, time, revision }: ChatMessage): ChatMessage {
+  return { id, chatId, authorId, time, revision, body: "" };
+}
 
 interface OutgoingDraft {
   readonly entities: readonly MessageEntity[];
@@ -157,6 +166,9 @@ export interface MessengerViewProps {
   readonly currentUserRole: string;
   readonly chats: readonly ChatSummary[];
   readonly messages: readonly ChatMessage[];
+  readonly messageHistoryPaged?: boolean;
+  readonly messageHistoryRevision?: number;
+  readonly onHistoryMediaChange?: (chatId: string, images: readonly GalleryImage<WorkspaceAttachment>[]) => void;
   readonly tasks: readonly WorkspaceTask[];
   readonly attachments: readonly WorkspaceAttachment[];
   readonly people: readonly WorkspacePerson[];
@@ -243,7 +255,10 @@ function Conversation({
   chat,
   availableChats,
   messages,
-  attachments,
+  messageHistoryPaged = false,
+  messageHistoryRevision,
+  onHistoryMediaChange,
+  attachments: workspaceAttachments,
   people,
   departments,
   tasks,
@@ -300,8 +315,9 @@ function Conversation({
   const [mentionScope, setMentionScope] = useState<EmployeeScope>("central");
   const [pendingFiles, setPendingFiles] = useComposerState<readonly File[]>([], composerRevision);
   const [attachmentReviewOpen, setAttachmentReviewOpen] = useState(false);
-  const [taskSource, setTaskSource] = useState<ChatMessage>();
-  const [forwarding, setForwarding] = useState<readonly ChatMessage[]>();
+  const [taskSource, setTaskSource] = useState<{ target: ChatMessage; draft: string }>();
+  const [forwarding, setForwarding] = useState<{ ids: readonly string[]; preview: string }>();
+  const selectedOrder = useRef(new Map<string, { time: number; index: number }>());
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
   const cancelSelection = useCallback(() => setSelectedIds(new Set()), []);
   const toggleSelection = useCallback((id: string) => setSelectedIds(current => {
@@ -317,11 +333,12 @@ function Conversation({
   const deleteDescriptionId = useId();
   const [removingMessage, setRemovingMessage] = useState<{ message: ChatMessage; index: number; height: number; phase: "ready" | "exiting" | "done" }>();
   const removalTimer = useRef<number | undefined>(undefined);
+  const previousRowScope = useRef<string | undefined>(undefined);
   const previousRows = useRef(new Map<string, { message: ChatMessage; index: number; height: number }>());
   const locallyRemovedIds = useRef(new Set<string>());
-  const [contextMenu, setContextMenu] = useState<{ message: ChatMessage; x: number; y: number; portalContainer: HTMLElement; trigger?: HTMLButtonElement; selectedQuote?: MessageQuote }>();
-  const [reactionQuick, setReactionQuick] = useState<ReactionDetailsTarget & { message: ChatMessage }>();
-  const [reactionDialog, setReactionDialog] = useState<ChatMessage>();
+  const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number; portalContainer: HTMLElement; trigger?: HTMLButtonElement; selectedQuote?: MessageQuote }>();
+  const [reactionQuick, setReactionQuick] = useState<ReactionDetailsTarget & { messageId: string }>();
+  const [reactionDialogId, setReactionDialog] = useState<string>();
   const [reactionPreview, setReactionPreview] = useState(false);
   const [reactionTargetId, setReactionTargetId] = useState<string>();
   const reactionHoverTimer = useRef<number | undefined>(undefined);
@@ -353,6 +370,7 @@ function Conversation({
   const [sendingText, setSendingText] = useState<{ id: number; text: string; entities: readonly MessageEntity[]; scrollLeft: number; scrollTop: number; height: number }>();
   const sendingSequence = useRef(0);
   const sendQueue = useRef<Promise<void>>(Promise.resolve());
+  const sendViewport = useRef<SendViewport | undefined>(undefined);
   const submittedRevision = useRef(-1);
   const [pendingSendCount, setPendingSendCount] = useState(0);
   const [failedSends, setFailedSends] = useState<readonly OutgoingDraft[]>([]);
@@ -369,6 +387,16 @@ function Conversation({
   const pinnedBackRef = useRef<HTMLButtonElement>(null);
   const [pinCursor, setPinCursor] = useState<{ latestKey: string; id: string }>();
   const ordinaryScrollTop = useRef<number | undefined>(undefined);
+  const ordinaryAnchor = useRef<MessageScrollAnchor | undefined>(undefined);
+  const returningAnchor = useRef<MessageScrollAnchor | undefined>(undefined);
+  const lastViewportAnchor = useRef<MessageScrollAnchor | undefined>(undefined);
+  const pagingAnchor = useRef<MessageScrollAnchor | undefined>(undefined);
+  const lastScrollTop = useRef(0);
+  const lastExternalReveal = useRef<string | undefined>(undefined);
+  const lastRevealAttempt = useRef<{ id: string } | undefined>(undefined);
+  const handledReveal = useRef<{ id: string } | undefined>(undefined);
+  const revealHighlightTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(revealHighlightTimer.current), []);
   const [ordinaryQuery, setOrdinaryQuery] = useState("");
   const focusComposerOnReturn = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -394,6 +422,8 @@ function Conversation({
     return () => cancelAnimationFrame(frame);
   }, [deleting, busy]);
   const followLatest = useRef(true);
+  const editShortcut = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => editShortcut.current?.abort(), [token, chat.id, visible, opened]);
   useEffect(() => {
     const bridge = workspacePlatform;
     let active = true;
@@ -432,7 +462,7 @@ function Conversation({
     : busy ? "Дождитесь завершения текущего действия"
     : editing ? "Сначала завершите редактирование сообщения"
     : voiceOpen ? "Сначала завершите голосовое сообщение"
-    : taskSource || forwarding || deleting || avatarPickerOpen || reactionDialog
+    : taskSource || forwarding || deleting || avatarPickerOpen || reactionDialogId
       ? "Сначала закройте открытое окно чата" : undefined);
   const acceptFiles = useCallback((files: readonly File[]) => {
     if (fileDropBlocked || !files.length) return false;
@@ -448,31 +478,112 @@ function Conversation({
   const peopleById = useMemo(() => new Map(people.map(person => [person.id, person])), [people]);
   const personById = useCallback((id: string) => peopleById.get(id), [peopleById]);
   const personName = useCallback((id: string) => personById(id)?.name ?? "Сотрудник", [personById]);
-  const activeMessages = useMemo(() => messages.filter(
-    (message) => message.chatId === chat.id && !message.deletedAt,
-  ), [messages, chat.id]);
+  const historyActive = visible && opened;
+  const externalRevealKey = focusMessageId ? `${focusMessageId}:${focusRevision ?? ""}` : undefined;
+  const firstUnread = messageHistoryPaged && chat.unread > 15 ? chat.firstUnreadMessageId ?? undefined : undefined;
+  const history = useMessageHistoryWindow({
+    token, chatId: chat.id, active: historyActive, paged: messageHistoryPaged, query: query.trim(), pinned: pinnedOpen,
+    revision: messageHistoryRevision, sourceMessages: messages, sourceAttachments: workspaceAttachments, editingId: editing?.id,
+    getInitialTarget: () => {
+      if (pinnedOpen || query.trim()) return;
+      const explicitId = (messageToReveal !== handledReveal.current ? messageToReveal?.id : undefined)
+        ?? (externalRevealKey !== lastExternalReveal.current ? focusMessageId : undefined);
+      const id = explicitId ?? returningAnchor.current?.id ?? lastViewportAnchor.current?.id ?? firstUnread;
+      if (id) return { id, fallback: !explicitId };
+    },
+    onBeforeChange: (change, ids) => {
+      if (contextMenu && !ids.has(contextMenu.messageId)) setContextMenu(undefined);
+      if (reactionQuick && !ids.has(reactionQuick.messageId)) setReactionQuick(undefined);
+      if (reactionDialogId && !ids.has(reactionDialogId)) setReactionDialog(undefined);
+      if (reactionTargetId && !ids.has(reactionTargetId)) setReactionTargetId(undefined);
+      if (removingMessage && (change === "reset" || ((change === "older" || change === "newer" || change === "latest" || change === "around")
+        && !ids.has(removingMessage.message.id)))) setRemovingMessage(undefined);
+      const pane = scrollRef.current;
+      pagingAnchor.current = pane && (change === "older" || change === "newer" || change === "remove"
+        || (change === "refresh" && !followLatest.current)) ? captureMessageAnchor(pane, ids) : undefined;
+      if (change === "latest") { followLatest.current = true; lastViewportAnchor.current = undefined; returningAnchor.current = undefined; }
+    },
+  });
+  const ordinaryHistory = historyActive && messageHistoryPaged && !pinnedOpen && !query.trim();
+  const { loading: historyLoading, requestKind: historyRequestKind, navigate: navigateHistory } = history;
+  const hasNewerMessages = history.page.hasNewer;
+  useLayoutEffect(() => {
+    if (!ordinaryHistory) return;
+    const viewport: SendViewport = {};
+    sendViewport.current = viewport;
+    return () => {
+      viewport.showLatest = undefined;
+      sendViewport.current = undefined;
+    };
+  }, [chat.id, token, ordinaryHistory]);
+  useLayoutEffect(() => {
+    const viewport = sendViewport.current;
+    if (!viewport) return;
+    const alreadyLoadingLatest = historyLoading && historyRequestKind === "latest";
+    viewport.showLatest = hasNewerMessages && !alreadyLoadingLatest ? () => navigateHistory({ kind: "latest" }) : undefined;
+  }, [chat.id, token, ordinaryHistory, hasNewerMessages, historyLoading, historyRequestKind, navigateHistory]);
+  const followConfirmedSend = (submittedViewport?: SendViewport) => {
+    if (!submittedViewport || submittedViewport !== sendViewport.current) return;
+    const showLatest = submittedViewport.showLatest;
+    submittedViewport.showLatest = undefined;
+    showLatest?.();
+  };
+  const activeMessages = history.page.messages;
+  const attachments = history.page.attachments;
   const activeMessagesById = useMemo(() => new Map(activeMessages.map(message => [message.id, message])), [activeMessages]);
+  const replyPreviews = useMemo(() => new Map(history.page.replyPreviews.map(message => [message.id, message])), [history.page.replyPreviews]);
   const attachmentsByMessage = useMemo(() => {
     const grouped = new Map<string, WorkspaceAttachment[]>();
     for (const attachment of attachments) {
-      if (attachment.ownerType !== "message") continue;
-      const group = grouped.get(attachment.ownerId) ?? []; group.push(attachment); grouped.set(attachment.ownerId, group);
+      const group = grouped.get(attachment.ownerId) ?? []; group.push(attachment);
+      grouped.set(attachment.ownerId, group);
     }
     return grouped;
   }, [attachments]);
-  const visibleMessages = useMemo(() => activeMessages.filter((message) =>
-    (!pinnedOpen || (message.isPinned && !message.pinHiddenForMe && !message.deletedAt))
-      && (message.id === editing?.id || !query || message.body.toLowerCase().includes(query.toLowerCase())),
-  ), [activeMessages, editing?.id, query, pinnedOpen]);
-  const selectedMessages = activeMessages.filter(message => selectedIds.has(message.id) && !message.systemKind);
-  const selectionMode = selectedMessages.length > 0;
+  useEffect(() => {
+    if (!messageHistoryPaged || !historyActive || !onHistoryMediaChange) return;
+    return () => onHistoryMediaChange(chat.id, []);
+  }, [chat.id, historyActive, messageHistoryPaged, onHistoryMediaChange]);
+  useEffect(() => {
+    if (!messageHistoryPaged || !historyActive || !onHistoryMediaChange) return;
+    const image = attachments.find(item => fileViewerKind(item) === "image");
+    onHistoryMediaChange(chat.id, image ? workspaceImageGallery(image, attachments, activeMessages, people) : []);
+  }, [activeMessages, attachments, chat.id, historyActive, messageHistoryPaged, onHistoryMediaChange, people]);
+  const visibleMessages = activeMessages;
+  const selectedMessages = useMemo(() => activeMessages.filter(message => selectedIds.has(message.id) && !message.systemKind), [activeMessages, selectedIds]);
+  const selectionCount = messageHistoryPaged ? selectedIds.size : selectedMessages.length;
+  const selectionMode = selectionCount > 0;
+  const reactionDialog = reactionDialogId ? activeMessagesById.get(reactionDialogId) : undefined;
+  const reactionQuickMessage = reactionQuick ? activeMessagesById.get(reactionQuick.messageId) : undefined;
+  useLayoutEffect(() => {
+    for (const id of selectedOrder.current.keys()) if (!selectedIds.has(id)) selectedOrder.current.delete(id);
+    activeMessages.forEach((message, index) => {
+      if (selectedIds.has(message.id) && !selectedOrder.current.has(message.id)) {
+        selectedOrder.current.set(message.id, { time: Date.parse(message.createdAt ?? "") || 0, index });
+      }
+    });
+  }, [activeMessages, selectedIds]);
+  const forwardSelected = () => {
+    const ids = messageHistoryPaged ? [...selectedIds].sort((left, right) => {
+      const a = selectedOrder.current.get(left);
+      const b = selectedOrder.current.get(right);
+      return (a?.time ?? 0) - (b?.time ?? 0)
+        || (a?.time && b?.time ? left.localeCompare(right) : (a?.index ?? 0) - (b?.index ?? 0));
+    }) : selectedMessages.map(message => message.id);
+    const preview = ids.length === 1 ? activeMessagesById.get(ids[0]!)?.body.slice(0, 240) ?? "Сообщение" : `Сообщений: ${ids.length}`;
+    if (ids.length) setForwarding({ ids, preview });
+  };
+  const navigatedHistory = history.change === "older" || history.change === "newer"
+    || history.change === "around" || history.change === "latest";
   const renderedMessages = useMemo(() => {
-    const rows = visibleMessages.filter((message) => message.id !== removingMessage?.message.id);
-    if (removingMessage && removingMessage.phase !== "done" && !pinnedOpen) {
+    if (!removingMessage || pinnedOpen || !historyActive || (navigatedHistory && !activeMessagesById.has(removingMessage.message.id))) return visibleMessages;
+    const rows = visibleMessages.filter(message => message.id !== removingMessage.message.id);
+    if (removingMessage.phase !== "done") {
+      if (rows.length === MESSAGE_HISTORY_WINDOW_SIZE) rows.pop();
       rows.splice(Math.min(removingMessage.index, rows.length), 0, removingMessage.message);
     }
     return rows;
-  }, [visibleMessages, removingMessage, pinnedOpen]);
+  }, [visibleMessages, removingMessage, pinnedOpen, historyActive, navigatedHistory, activeMessagesById]);
   const visibleSelectionIds = useMessageSelectionVisibility(scrollRef, renderedMessages);
   const paint = useMessagePaintSelection({ paneRef: scrollRef, messages: renderedMessages, enabled: !!onForwardContent, onPaint: paintSelection });
   const stopPaint = paint.stop;
@@ -481,12 +592,18 @@ function Conversation({
     [selectionMode, selectedIds, visibleSelectionIds, toggleSelection, cancelSelection]);
   const { arrivingIds, unreadMessageId, motionDisabled, cancelArrivalMotion, revealMessage: scrollToMessage } = useMessageArrivalMotion({
     paneRef: scrollRef, messages: renderedMessages, scope: `${chat.id}:${pinnedOpen ? ordinaryQuery : query}`,
-    followLatest, currentUserId, active: visible && !pinnedOpen, opened, ready: layoutReady, unread: chat.unread,
+    followLatest, currentUserId, active: visible && !pinnedOpen, opened: opened && (!messageHistoryPaged || historyActive), ready: layoutReady, unread: chat.unread,
+    movingWindow: navigatedHistory, hasNewer: history.page.hasNewer, unreadAnchorId: !query.trim() ? firstUnread : undefined,
   });
   const scrollNavigation = useMessageScrollNavigation({ paneRef: scrollRef, messages: activeMessages,
-    currentUserId, initialUnreadMessageId: unreadMessageId, opened, active: visible && layoutReady && !query && !pinnedOpen });
+    currentUserId, initialUnreadMessageId: unreadMessageId, opened: opened && historyActive,
+    active: historyActive && layoutReady && !query.trim() && !pinnedOpen, hasNewer: history.page.hasNewer, movingWindow: navigatedHistory });
   useLayoutEffect(() => {
     const pane = scrollRef.current;
+    if (!historyActive) { previousRows.current.clear(); return; }
+    const rowScope = JSON.stringify([query.trim(), pinnedOpen]);
+    if (previousRowScope.current !== rowScope) previousRows.current.clear();
+    previousRowScope.current = rowScope;
     const currentRows = new Map<string, { message: ChatMessage; index: number; height: number }>();
     const measuredRows = new Map([...pane?.querySelectorAll<HTMLElement>(".message-row") ?? []]
       .map((element) => [element.querySelector<HTMLElement>("[data-message-id]")?.dataset.messageId, element.getBoundingClientRect().height] as const));
@@ -501,14 +618,16 @@ function Conversation({
       if (!currentRows.has(id)) locallyRemovedIds.current.delete(id);
     }
     previousRows.current = currentRows;
-    if (!vanished || (removingMessage && removingMessage.phase !== "done")
+    if (!vanished || navigatedHistory || (messageHistoryPaged && history.change !== "refresh")
+      || (removingMessage && removingMessage.phase !== "done")
       || !pane?.getClientRects().length || document.visibilityState !== "visible"
       || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     setRemovingMessage({ ...vanished, phase: "ready" });
     requestAnimationFrame(() => requestAnimationFrame(() => setRemovingMessage((current) => current?.message.id === vanished.message.id ? { ...current, phase: "exiting" } : current)));
     if (removalTimer.current) window.clearTimeout(removalTimer.current);
     removalTimer.current = window.setTimeout(() => setRemovingMessage((current) => current?.message.id === vanished.message.id ? { ...current, phase: "done" } : current), 230);
-  }, [activeMessages, visibleMessages, removingMessage]);
+  }, [activeMessages, visibleMessages, removingMessage, historyActive, navigatedHistory, messageHistoryPaged, history.change, query, pinnedOpen]);
+  if (removingMessage?.phase === "done" && !activeMessagesById.has(removingMessage.message.id)) setRemovingMessage(undefined);
   useEffect(() => () => { if (removalTimer.current) window.clearTimeout(removalTimer.current); }, []);
   const activeMemberIds = new Set(chat.members.map((member) => member.userId));
   const activeComposerBody = editing ? editBody : draft;
@@ -549,11 +668,7 @@ function Conversation({
     return (!departments || employeeScope(person?.departmentId, departments) === mentionScope)
       && (!mentionQuery || `${person?.name ?? ""} ${person?.username ?? ""}`.toLocaleLowerCase("ru").includes(mentionQuery));
   });
-  const pinnedMessages = useMemo(() => activeMessages.filter((message) => message.isPinned && !message.pinHiddenForMe && !message.deletedAt), [activeMessages]);
-  const orderedPins = useMemo(() => {
-    const pinTime = (message: ChatMessage) => Date.parse(message.pinnedAt || message.createdAt || "") || 0;
-    return [...pinnedMessages].sort((a, b) => pinTime(b) - pinTime(a) || b.id.localeCompare(a.id));
-  }, [pinnedMessages]);
+  const orderedPins = history.page.pins;
   const latestPinKey = orderedPins[0] ? `${orderedPins[0].id}:${orderedPins[0].pinnedAt ?? orderedPins[0].createdAt ?? ""}` : "";
   const latestPinned = (pinCursor?.latestKey === latestPinKey ? orderedPins.find(message => message.id === pinCursor.id) : undefined) ?? orderedPins[0];
   const latestPinnedAttachment = latestPinned ? attachmentsByMessage.get(latestPinned.id)?.[0] : undefined;
@@ -563,10 +678,13 @@ function Conversation({
     setContextMenu(undefined);
     setReactionPreview(false);
     if (open) {
-      ordinaryScrollTop.current = scrollRef.current?.scrollTop;
+      const pane = scrollRef.current;
+      ordinaryScrollTop.current = pane?.scrollTop;
+      ordinaryAnchor.current = pane && !followLatest.current ? captureMessageAnchor(pane) : undefined;
       setOrdinaryQuery(query);
       setQuery("");
     } else {
+      returningAnchor.current = ordinaryAnchor.current;
       setQuery(ordinaryQuery);
       if (focusComposer) focusComposerOnReturn.current = true;
     }
@@ -575,21 +693,20 @@ function Conversation({
   useLayoutEffect(() => {
     if (pinnedOpen) { pinnedBackRef.current?.focus({ preventScroll: true }); return; }
     const returning = ordinaryScrollTop.current !== undefined;
-    if (ordinaryScrollTop.current !== undefined && scrollRef.current) {
-      scrollRef.current.scrollTop = ordinaryScrollTop.current;
+    if (returning && scrollRef.current) {
+      if (!messageHistoryPaged) scrollRef.current.scrollTop = ordinaryScrollTop.current!;
       ordinaryScrollTop.current = undefined;
     }
     if (focusComposerOnReturn.current) {
       focusComposerOnReturn.current = false;
       composerInputRef.current?.focus();
     } else if (returning) (pinnedTriggerRef.current ?? composerInputRef.current)?.focus({ preventScroll: true });
-  }, [pinnedOpen]);
+  }, [pinnedOpen, messageHistoryPaged]);
   const revealMessage = useCallback((messageId: string) => {
-    const target = activeMessagesById.get(messageId);
-    if (pinnedOpen && (!target?.isPinned || target.pinHiddenForMe)) setPinnedMode(false);
+    if (pinnedOpen) setPinnedMode(false);
     setQuery("");
     setMessageToReveal({ id: messageId });
-  }, [activeMessagesById, pinnedOpen, setPinnedMode]);
+  }, [pinnedOpen, setPinnedMode]);
   const cyclePinned = () => {
     if (!latestPinned) return;
     revealMessage(latestPinned.id);
@@ -598,13 +715,59 @@ function Conversation({
     if (next) setPinCursor({ latestKey: latestPinKey, id: next.id });
   };
   useLayoutEffect(() => {
-    if (messageToReveal) scrollToMessage(messageToReveal.id);
-  }, [messageToReveal, scrollToMessage]);
+    if (!historyActive || !focusMessageId || lastExternalReveal.current === externalRevealKey) return;
+    lastExternalReveal.current = externalRevealKey;
+    revealMessage(focusMessageId);
+  }, [externalRevealKey, focusMessageId, historyActive, revealMessage]);
+  useLayoutEffect(() => {
+    const pane = scrollRef.current;
+    if (!historyActive || !layoutReady || !pane || !history.ready) return;
+    if (history.change === "latest") pane.scrollTop = pane.scrollHeight;
+    if (pagingAnchor.current) {
+      restoreMessageAnchor(pane, pagingAnchor.current);
+      pagingAnchor.current = undefined;
+    }
+    if (!pinnedOpen && !query.trim() && (!messageToReveal || handledReveal.current === messageToReveal) && history.change === "around") {
+      const anchor = returningAnchor.current ?? lastViewportAnchor.current;
+      if (anchor) restoreMessageAnchor(pane, anchor);
+      returningAnchor.current = undefined;
+    }
+    lastScrollTop.current = pane.scrollTop;
+    if (!pinnedOpen && !query.trim()) {
+      const atLatest = !history.page.hasNewer && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+      followLatest.current = atLatest;
+      lastViewportAnchor.current = atLatest ? undefined : captureMessageAnchor(pane);
+    }
+  }, [history.serial, history.change, history.ready, history.page.hasNewer, historyActive, layoutReady, pinnedOpen, query, messageToReveal]);
+  useLayoutEffect(() => {
+    if (!historyActive || !layoutReady || !messageToReveal || handledReveal.current === messageToReveal
+      || pinnedOpen || query.trim() || !activeMessagesById.has(messageToReveal.id)) return;
+    handledReveal.current = messageToReveal;
+    returningAnchor.current = undefined;
+    scrollToMessage(messageToReveal.id);
+    const pane = scrollRef.current;
+    if (pane) {
+      lastScrollTop.current = pane.scrollTop;
+      lastViewportAnchor.current = captureMessageAnchor(pane);
+    }
+    const oldHighlight = pane?.querySelector<HTMLElement>("[data-message-revealed]");
+    oldHighlight?.removeAttribute("data-message-revealed");
+    window.clearTimeout(revealHighlightTimer.current);
+    const target = pane?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageToReveal.id)}"]`);
+    target?.setAttribute("data-message-revealed", "");
+    revealHighlightTimer.current = window.setTimeout(() => scrollRef.current?.querySelector("[data-message-revealed]")?.removeAttribute("data-message-revealed"), 1200);
+  }, [historyActive, layoutReady, activeMessagesById, messageToReveal, pinnedOpen, query, scrollToMessage]);
   useEffect(() => {
-    if (!focusMessageId) return;
-    const frame = requestAnimationFrame(() => scrollRef.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(focusMessageId)}"]`)?.scrollIntoView({ block: "center", behavior: "instant" }));
-    return () => cancelAnimationFrame(frame);
-  }, [focusMessageId, focusRevision]);
+    if (!historyActive || !messageToReveal || pinnedOpen || query.trim() || activeMessagesById.has(messageToReveal.id)
+      || history.requestedId === messageToReveal.id || lastRevealAttempt.current === messageToReveal || handledReveal.current === messageToReveal) return;
+    lastRevealAttempt.current = messageToReveal;
+    history.navigate({ kind: "around", id: messageToReveal.id });
+  }, [activeMessagesById, history, historyActive, messageToReveal, pinnedOpen, query]);
+  const requestEdge = (pane: HTMLElement, direction: "older" | "newer") => {
+    if (history.loading || history.error || !history.ready) return;
+    const atEdge = direction === "older" ? pane.scrollTop <= 100 : pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 100;
+    if (atEdge && (direction === "older" ? history.page.hasOlder : history.page.hasNewer)) history.navigate({ kind: direction });
+  };
   useEffect(() => {
     if (editing) {
       const input = composerInputRef.current;
@@ -639,7 +802,7 @@ function Conversation({
   const startEditing = (message: ChatMessage) => {
     if (busy || !canSend || message.authorId !== currentUserId || !message.canEdit || message.deletedAt) return;
     setSendingText(undefined);
-    setEditing(message);
+    setEditing(messageHistoryPaged ? messageActionTarget(message) : message);
     setEditDocument(message.body, message.entities ?? EMPTY_ENTITIES);
     setEditMentions(message.mentionUserIds ?? []);
     setMentionPicker(false);
@@ -664,7 +827,7 @@ function Conversation({
     if (busy) return;
     deleteReturnFocus.current = trigger ?? composerInputRef.current;
     deleteReturnFocus.current?.focus({ preventScroll: true });
-    setDeleting(message);
+    setDeleting(messageHistoryPaged ? messageActionTarget(message) : message);
     setContextMenu(undefined);
   };
   const send = () => {
@@ -679,6 +842,7 @@ function Conversation({
     const sentMentions = mentions.filter((id) => activeMemberIds.has(id));
     sendingSequence.current += 1;
     const sendId = sendingSequence.current;
+    const submittedViewport = sendViewport.current;
     if (sentText) {
       setSendingText({ id: sendingSequence.current, text: sentText, entities: sentDocument.entities, scrollLeft: sentScrollLeft, scrollTop: sentScrollTop, height: composerInputRef.current?.getBoundingClientRect().height ?? 0 });
     }
@@ -705,6 +869,7 @@ function Conversation({
           throw new Error(
             "Сообщение не отправлено. Текст сохранён — попробуйте снова.",
           );
+        followConfirmedSend(submittedViewport);
       } catch (cause) {
         const failure = cause instanceof Error ? cause.message : "Не удалось отправить сообщение";
         if (composerRevision.current === revision) {
@@ -776,7 +941,8 @@ function Conversation({
   }, [taskForChat, onDecideTaskDeadline, deadlineDecisionId]);
   // Keep typing local: unchanged history must not rebuild rich message subtrees.
   const messageRows = useMemo(() => renderedMessages.map((message, index) => {
-          const parent = message.replyToMessageId ? activeMessagesById.get(message.replyToMessageId) : undefined;
+          const parent = message.replyToMessageId
+            ? activeMessagesById.get(message.replyToMessageId) ?? replyPreviews.get(message.replyToMessageId) : undefined;
           const date = message.createdAt
             ? formatRussianDate(new Date(message.createdAt))
             : "История переписки";
@@ -838,13 +1004,13 @@ function Conversation({
                   event.preventDefault();
                   const textRoot = event.currentTarget.querySelector<HTMLElement>("[data-message-text]");
                   const selectedQuote = textRoot ? editorSelection(textRoot) : undefined;
-                  setContextMenu({ message, selectedQuote, x: event.clientX, y: event.clientY, portalContainer: menuPortalContainerFor(event.currentTarget) });
+                  setContextMenu({ messageId: message.id, selectedQuote, x: event.clientX, y: event.clientY, portalContainer: menuPortalContainerFor(event.currentTarget) });
                 }}
                 onKeyDown={(event) => {
                   if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
                     event.preventDefault();
                     const rect = event.currentTarget.getBoundingClientRect();
-                    setContextMenu({ message, x: rect.left + 28, y: rect.top + 28, portalContainer: menuPortalContainerFor(event.currentTarget) });
+                    setContextMenu({ messageId: message.id, x: rect.left + 28, y: rect.top + 28, portalContainer: menuPortalContainerFor(event.currentTarget) });
                   }
                 }}
                 tabIndex={0}
@@ -928,7 +1094,7 @@ function Conversation({
                         <Button className="browser-message-menu" appearance="subtle" icon={<MoreHorizontal20Regular />}
                           aria-label="Действия сообщения" aria-haspopup="menu" onClick={(event) => {
                             const rect = event.currentTarget.getBoundingClientRect();
-                            setContextMenu({ message, x: rect.left, y: rect.bottom, portalContainer: menuPortalContainerFor(event.currentTarget), trigger: event.currentTarget });
+                            setContextMenu({ messageId: message.id, x: rect.left, y: rect.bottom, portalContainer: menuPortalContainerFor(event.currentTarget), trigger: event.currentTarget });
                           }} />
                       </div>
                     )}
@@ -945,7 +1111,7 @@ function Conversation({
                           onOpenDetails={(event) => {
                             setContextMenu(undefined);
                             const rect = event.currentTarget.getBoundingClientRect();
-                            setReactionQuick({ message, emoji: reaction.emoji, x: "clientX" in event ? event.clientX : rect.left, y: "clientY" in event ? event.clientY : rect.bottom, anchor: event.currentTarget });
+                            setReactionQuick({ messageId: message.id, emoji: reaction.emoji, x: "clientX" in event ? event.clientX : rect.left, y: "clientY" in event ? event.clientY : rect.bottom, anchor: event.currentTarget });
                           }}
                           onToggle={() => void run(() => onReactMessage(message, reaction.emoji))}
                         />
@@ -956,7 +1122,7 @@ function Conversation({
               </SelectableMessage>
             </div>
           );
-        }), [renderedMessages, activeMessagesById, attachmentsByMessage, taskForChat, people, canDecideDeadline, onDecideTaskDeadline, deadlineDecisionId, decideDeadline, arrivingIds, unreadMessageId, motionDisabled, currentUserId, query, pinnedOpen, attachments, onLoadAttachment, removingMessage, personName, personById, token, onOpenFeedPost, onDownloadAttachment, reactionTargetId, canSend, busy, run, onReactMessage, isPaintPending, revealMessage]);
+        }), [renderedMessages, activeMessagesById, replyPreviews, attachmentsByMessage, taskForChat, people, canDecideDeadline, onDecideTaskDeadline, deadlineDecisionId, decideDeadline, arrivingIds, unreadMessageId, motionDisabled, currentUserId, query, pinnedOpen, attachments, onLoadAttachment, removingMessage, personName, personById, token, onOpenFeedPost, onDownloadAttachment, reactionTargetId, canSend, busy, run, onReactMessage, isPaintPending, revealMessage]);
   return (
     <MessengerFileDropSurface className={`conversation-pane${embedded ? " embedded-conversation" : ""}${voiceOpen ? " has-voice-draft" : ""}`}
       title={chat.title} blockedReason={pinnedOpen ? "Вернитесь к переписке, чтобы отправить файлы" : fileDropBlocked} receive={acceptFiles} reject={setError}>
@@ -1034,16 +1200,16 @@ function Conversation({
         </BrowserChatActions>
         <div className="message-selection-toolbar" hidden={!selectionMode} role="region" aria-label="Выделенные сообщения"
           onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); paint.stop(); cancelSelection(); } }}>
-          <span role="status">Выбрано: {selectedMessages.length}</span>
-          <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectedMessages.length} icon={<Forward size={20} />}
-            onClick={() => setForwarding(selectedMessages)}>Переслать</Button>
+          <span role="status">Выбрано: {selectionCount}</span>
+          <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectionCount} icon={<Forward size={20} />}
+            onClick={forwardSelected}>Переслать</Button>
           <Button aria-label="Отменить выделение" title="Отменить выделение" className="message-selection-cancel"
             icon={<Dismiss24Regular />} onClick={() => { paint.stop(); cancelSelection(); }} />
         </div>
       </header>
       {pinnedOpen ? <header className="pinned-history-header">
         <Button ref={pinnedBackRef} shape="circular" className="ws-navigation-arrow" appearance="subtle" icon={<ChevronLeft20Regular />} aria-label="Вернуться к переписке" onClick={() => setPinnedMode(false)} />
-        <div><h2>Закреплённые сообщения · {pinnedMessages.length}</h2><small>{chat.title}</small></div>
+        <div><h2>Закреплённые сообщения · {orderedPins.length}</h2><small>{chat.title}</small></div>
         {compactBrowser ? <Button shape="circular" className="ws-navigation-arrow pinned-history-search" appearance="subtle" icon={<Search24Regular />} aria-label={searchOpen ? "Закрыть поиск в закреплённых сообщениях" : "Поиск в закреплённых сообщениях"} aria-expanded={searchOpen} onClick={() => {
           setSearchOpen(value => !value);
           if (searchOpen) setQuery("");
@@ -1051,20 +1217,20 @@ function Conversation({
         }} /> : null}
         {selectionMode ? <div className="message-selection-toolbar" role="region" aria-label="Выделенные сообщения"
           onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); paint.stop(); cancelSelection(); } }}>
-          <span role="status">Выбрано: {selectedMessages.length}</span>
-          <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectedMessages.length} icon={<Forward size={20} />}
-            onClick={() => setForwarding(selectedMessages)}>Переслать</Button>
+          <span role="status">Выбрано: {selectionCount}</span>
+          <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectionCount} icon={<Forward size={20} />}
+            onClick={forwardSelected}>Переслать</Button>
           <Button aria-label="Отменить выделение" title="Отменить выделение" className="message-selection-cancel"
             icon={<Dismiss24Regular />} onClick={() => { paint.stop(); cancelSelection(); }} />
         </div> : null}
       </header> : null}
       {!pinnedOpen && latestPinned ? <div className="pinned-message-bar">
-            {latestPinnedAttachment && fileViewerKind(latestPinnedAttachment) === "image" ? <AttachmentImage attachment={latestPinnedAttachment} onLoad={onLoadAttachment} onOpen={cyclePinned} /> : latestPinnedAttachment ? <span className="pinned-message-file" aria-hidden="true"><Attach24Regular /></span> : null}
+            {latestPinnedAttachment && fileViewerKind(latestPinnedAttachment) === "image" ? <AttachmentImage attachment={latestPinnedAttachment} onLoad={onLoadAttachment} onOpen={cyclePinned} /> : (latestPinnedAttachment || latestPinned.attachmentName) ? <span className="pinned-message-file" aria-hidden="true"><Attach24Regular /></span> : null}
             <button type="button" className="pinned-message-preview" onClick={cyclePinned}>
               <strong>Закреплённое сообщение</strong><span>{replyPreview(latestPinned, attachments)}</span>
             </button>
             <Tooltip content={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : "Показать закреплённые сообщения"} relationship="description">
-              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={`Закреплено: ${pinnedMessages.length}`} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} title={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : undefined} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
+              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={`Закреплено: ${orderedPins.length}`} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} title={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : undefined} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
             </Tooltip>
       </div> : null}
       {deadlineOpen && canRequestDeadline ? <div className="task-deadline-request-popover" role="region" aria-label="Запрос переноса срока">
@@ -1090,7 +1256,7 @@ function Conversation({
 
       </div>
         <div className="message-history">
-        <div className="message-scroll" data-pinned-only={pinnedOpen ? "" : undefined} data-message-selection={selectionMode ? "" : undefined} data-chat-background={chatBackground} aria-label="Переписка" aria-live="polite" ref={bindScrollPane}
+        <div className="message-scroll" data-pinned-only={pinnedOpen ? "" : undefined} data-message-selection={selectionMode ? "" : undefined} data-chat-background={chatBackground} aria-label="Переписка" aria-live="polite" aria-busy={history.loading} data-message-window-size={activeMessages.length} ref={bindScrollPane}
         tabIndex={-1} onPointerDownCapture={event => {
           window.clearTimeout(reactionHoverTimer.current);
           // Keep secondary click from focusing a row and rebuilding the history
@@ -1100,33 +1266,77 @@ function Conversation({
           paint.onPointerDown(event);
         }} onPointerMove={paint.onPointerMove}
         onPointerUp={paint.onPointerUp} onPointerCancel={paint.stop} onLostPointerCapture={paint.stop} onClickCapture={paint.onClickCapture}
-        onKeyDown={event => { if (selectionMode && event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); paint.stop(); cancelSelection(); } }}
-        onWheel={cancelArrivalMotion} onPointerDown={cancelArrivalMotion}
+        onKeyDown={event => {
+          if (event.defaultPrevented) return;
+          if (selectionMode && event.key === "Escape") { event.preventDefault(); paint.stop(); cancelSelection(); }
+          if (event.key === "PageUp" || event.key === "Home") requestEdge(event.currentTarget, "older");
+          if (event.key === "PageDown" || event.key === "End") requestEdge(event.currentTarget, "newer");
+        }}
+        onWheel={(event) => {
+          cancelArrivalMotion();
+          if (event.deltaY) requestEdge(event.currentTarget, event.deltaY < 0 ? "older" : "newer");
+        }} onPointerDown={cancelArrivalMotion}
         onLoadCapture={scrollNavigation.onScroll}
-        onScroll={(event) => { const pane = event.currentTarget; followLatest.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80; paint.onScroll(); scrollNavigation.onScroll(); }}>
-        {!renderedMessages.length && (pinnedOpen
-          ? <div className="pinned-history-empty">{pinnedMessages.length && query ? "Закреплённые сообщения не найдены" : "Нет закреплённых сообщений"}</div>
-          : <div className="empty-compact">{query ? "Сообщения не найдены" : "Начните разговор — отправьте первое сообщение"}</div>)}
+        onScroll={(event) => {
+          const pane = event.currentTarget;
+          const before = lastScrollTop.current;
+          lastScrollTop.current = pane.scrollTop;
+          followLatest.current = !history.page.hasNewer && pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+          if (!pinnedOpen && !query.trim() && history.ready) {
+            lastViewportAnchor.current = followLatest.current ? undefined : captureMessageAnchor(pane);
+          }
+          if (pane.scrollTop < before - 1) requestEdge(pane, "older");
+          if (pane.scrollTop > before + 1) requestEdge(pane, "newer");
+          paint.onScroll(); scrollNavigation.onScroll();
+        }}>
+        {history.page.hasOlder ? <div className="message-history-edge">
+          <Button size="small" appearance="subtle" aria-disabled={history.loading} onClick={() => {
+            if (!history.loading) history.navigate({ kind: "older" });
+          }}>Загрузить более ранние сообщения</Button>
+        </div> : history.change === "older" && history.ready ? <span className="sr-only" role="status">Начало истории</span> : null}
+        {history.loading && history.requestKind !== "refresh" ? <span className="message-history-loading sr-only" role="status">Загрузка сообщений…</span> : null}
+        {history.ready && !renderedMessages.length && !history.loading && !history.error && (pinnedOpen
+          ? <div className="pinned-history-empty">{query.trim() ? "Закреплённые сообщения не найдены" : "Нет закреплённых сообщений"}</div>
+          : <div className="empty-compact">{query.trim() ? "Сообщения не найдены" : "Начните разговор — отправьте первое сообщение"}</div>)}
         <MessageSelectionContext.Provider value={selection}>{messageRows}</MessageSelectionContext.Provider>
+        {history.page.hasNewer ? <div className="message-history-edge">
+          <Button size="small" appearance="subtle" aria-disabled={history.loading} onClick={() => {
+            if (!history.loading) history.navigate({ kind: "newer" });
+          }}>Загрузить более новые сообщения</Button>
+        </div> : history.change === "newer" && history.ready ? <span className="sr-only" role="status">Конец истории</span> : null}
       </div>
+        {history.error ? <div className="message-history-edge message-history-error">
+          <span role="alert">{history.error}</span>
+          <Button size="small" appearance="subtle" onClick={history.retry}>Повторить загрузку</Button>
+          {!history.ready && history.requestKind === "around" ? <Button size="small" appearance="subtle" onClick={() => {
+            setMessageToReveal(undefined); history.navigate({ kind: "latest" });
+          }}>К последним сообщениям</Button> : null}
+        </div> : null}
       <div className={`message-jump-latest${scrollNavigation.visible ? " is-visible" : ""}`} aria-hidden={!scrollNavigation.visible} inert={!scrollNavigation.visible}>
         <Button shape="circular" className="ws-navigation-arrow" icon={<ArrowDown size={21} />}
           aria-label={`К последним сообщениям${scrollNavigation.unread ? ` · непрочитанных: ${scrollNavigation.unread}` : ""}`}
-          title="К последним сообщениям" onClick={() => { cancelArrivalMotion(); scrollNavigation.jumpToLatest(!motionDisabled); }}>
+          title="К последним сообщениям" onClick={() => {
+            cancelArrivalMotion();
+            setMessageToReveal(undefined);
+            if (messageHistoryPaged || history.page.hasNewer) {
+              history.navigate({ kind: "latest" });
+              scrollRef.current?.focus({ preventScroll: true });
+            } else scrollNavigation.jumpToLatest(!motionDisabled);
+          }}>
           {scrollNavigation.unread > 0 ? <span className="message-jump-unread" aria-hidden="true">{scrollNavigation.unread > 99 ? "99+" : scrollNavigation.unread}</span> : null}
         </Button>
       </div>
       </div>
       {(() => {
-        if (!contextMenu) return <MessageContextMenu open={false} x={0} y={0}
+        const message = contextMenu ? activeMessagesById.get(contextMenu.messageId) : undefined;
+        if (!contextMenu || !message) return <MessageContextMenu open={false} x={0} y={0}
           portalContainer={menuPortalContainer} onPointerDown={(event) => event.stopPropagation()}>{null}</MessageContextMenu>;
-        const message = contextMenu.message;
         const own = message.authorId === currentUserId;
         const hasVoice = attachments.some((attachment) => attachment.ownerType === "message" && attachment.ownerId === message.id && attachment.mediaKind === "voice");
         const mayDelete = message.canDelete ?? (own || ["admin", "superadmin"].includes(currentUserRole));
         return <MessageContextMenu x={contextMenu.x} y={contextMenu.y} portalContainer={contextMenu.portalContainer} autoFocus={Boolean(contextMenu.trigger)} onPointerDown={(event) => event.stopPropagation()}
           accessory={<ReactionPicker key={message.id} variant="context" userId={currentUserId} disabled={!canSend || busy} active={(message.reactions ?? []).filter((reaction) => reaction.reactedByCurrentUser).map((reaction) => reaction.emoji)} onSelect={(emoji) => { void run(() => onReactMessage(message, emoji)); setContextMenu(undefined); }} />}>
-          <Button disabled={!canSend || (contextMenu.selectedQuote?.text.length ?? 0) > 4096} title={(contextMenu.selectedQuote?.text.length ?? 0) > 4096 ? "Цитата — не более 4096 символов" : undefined} appearance="subtle" icon={<Reply size={20} />} onClick={() => { setReply({ ...message, selectedQuote: contextMenu.selectedQuote }); setContextMenu(undefined); if (pinnedOpen) setPinnedMode(false, true); else composerInputRef.current?.focus(); }}>{contextMenu.selectedQuote ? "Ответить с цитатой" : "Ответить"}</Button>
+          <Button disabled={!canSend || (contextMenu.selectedQuote?.text.length ?? 0) > 4096} title={(contextMenu.selectedQuote?.text.length ?? 0) > 4096 ? "Цитата — не более 4096 символов" : undefined} appearance="subtle" icon={<Reply size={20} />} onClick={() => { setReply({ id: message.id, authorId: message.authorId, body: replyPreview(message, attachments).slice(0, 240), selectedQuote: contextMenu.selectedQuote }); setContextMenu(undefined); if (pinnedOpen) setPinnedMode(false, true); else composerInputRef.current?.focus(); }}>{contextMenu.selectedQuote ? "Ответить с цитатой" : "Ответить"}</Button>
           {message.canPin && !message.isPinned ? <Button appearance="subtle" icon={<Pin size={20} />} onClick={() => { void run(() => onPinMessage(message, true)); setContextMenu(undefined); }}>Закрепить</Button> : null}
           {message.isPinned && message.pinProtected ? <span className="message-context-note">Закреп председателя · нельзя снять</span> : null}
           {message.isPinned && !message.pinProtected && message.canUnpinForSelf ? <Button appearance="subtle" icon={<PinOff size={20} />} onClick={() => { void run(() => onPinMessage(message, false, "self")); setContextMenu(undefined); }}>Снять закреп для себя</Button> : null}
@@ -1139,24 +1349,24 @@ function Conversation({
               catch { throw new Error("Не удалось скопировать. Выделите текст и нажмите Ctrl+C."); }
             });
           }}>{contextMenu.selectedQuote ? "Копировать выделенное" : "Копировать"}</Button> : null}
-          {onForwardContent && <Button appearance="subtle" icon={<Forward size={20} />} onClick={() => { setForwarding([message]); setContextMenu(undefined); }}>Переслать</Button>}
+          {onForwardContent && <Button appearance="subtle" icon={<Forward size={20} />} onClick={() => { setForwarding({ ids: [message.id], preview: message.body.slice(0, 240) }); setContextMenu(undefined); }}>Переслать</Button>}
           {onForwardContent && <Button appearance="subtle" icon={<CheckSquare size={20} />} onClick={() => {
             window.clearTimeout(reactionHoverTimer.current);
             setSelectedIds(new Set([message.id])); setContextMenu(undefined);
             window.requestAnimationFrame(() => scrollRef.current?.querySelector<HTMLInputElement>(".message-select:checked")?.focus({ preventScroll: true }));
           }}>Выделить</Button>}
-          <Button appearance="subtle" icon={<ListTodo size={20} />} onClick={() => { setTaskSource(message); setContextMenu(undefined); }}>В задачу</Button>
+          <Button appearance="subtle" icon={<ListTodo size={20} />} onClick={() => { setTaskSource({ target: messageHistoryPaged ? messageActionTarget(message) : message, draft: message.body }); setContextMenu(undefined); }}>В задачу</Button>
           {own && message.canEdit && !hasVoice ? <Button appearance="subtle" icon={<Pencil size={20} />} onClick={() => { if (pinnedOpen) setPinnedMode(false, true); startEditing(message); setContextMenu(undefined); }}>Изменить</Button> : null}
           {mayDelete ? <Button className="message-context-delete" appearance="subtle" icon={<Trash2 size={20} />} onClick={() => requestMessageDelete(message, contextMenu.trigger)}>Удалить</Button> : null}
           {message.reactions?.length ? <div className="message-context-reactions" onPointerEnter={() => setReactionPreview(true)} onPointerLeave={() => setReactionPreview(false)}>
-            <Button appearance="subtle" icon={<Smile size={20} />} aria-haspopup="dialog" aria-expanded={reactionPreview} onFocus={() => setReactionPreview(true)} onClick={() => { setReactionDialog(message); setContextMenu(undefined); setReactionPreview(false); }}>Реакции · {message.reactions.reduce((total, reaction) => total + reaction.count, 0)}</Button>
+            <Button appearance="subtle" icon={<Smile size={20} />} aria-haspopup="dialog" aria-expanded={reactionPreview} onFocus={() => setReactionPreview(true)} onClick={() => { setReactionDialog(message.id); setContextMenu(undefined); setReactionPreview(false); }}>Реакции · {message.reactions.reduce((total, reaction) => total + reaction.count, 0)}</Button>
             {reactionPreview ? <div className={`message-reaction-submenu ${contextMenu.x + 540 < window.innerWidth ? "is-right" : "is-left"}`} role="region" aria-label="Кто поставил реакции">
               <ReactionPeople reactions={message.reactions} people={people} token={token} onOpenPersonProfile={(id) => { setContextMenu(undefined); onOpenPersonProfile?.(id); }} />
             </div> : null}
           </div> : null}
         </MessageContextMenu>;
       })()}
-      {reactionQuick ? <ReactionDetailsMenu target={reactionQuick} reactions={reactionQuick.message.reactions ?? []}
+      {reactionQuick && reactionQuickMessage ? <ReactionDetailsMenu target={reactionQuick} reactions={reactionQuickMessage.reactions ?? []}
         people={people} token={token} onClose={() => setReactionQuick(undefined)} onOpenPersonProfile={onOpenPersonProfile} /> : null}
       {reactionDialog && <Dialog open onOpenChange={(_, data) => { if (!data.open) setReactionDialog(undefined); }}><DialogSurface className="message-reaction-dialog" aria-label="Реакции на сообщение">
         <DialogBody><DialogTitle>Реакции</DialogTitle><DialogContent>
@@ -1190,8 +1400,9 @@ function Conversation({
                 .find((element) => element.querySelector<HTMLElement>("[data-message-id]")?.dataset.messageId === target.id);
               const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
               locallyRemovedIds.current.add(target.id);
-              if (row && target.authorId === currentUserId && !reduceMotion) {
-                setRemovingMessage({ message: target, index: visibleMessages.findIndex((message) => message.id === target.id), height: row.getBoundingClientRect().height, phase: "ready" });
+              const visibleTarget = activeMessagesById.get(target.id);
+              if (row && visibleTarget && target.authorId === currentUserId && !reduceMotion) {
+                setRemovingMessage({ message: visibleTarget, index: visibleMessages.findIndex((message) => message.id === target.id), height: row.getBoundingClientRect().height, phase: "ready" });
                 requestAnimationFrame(() => requestAnimationFrame(() => setRemovingMessage((current) => current?.message.id === target.id ? { ...current, phase: "exiting" } : current)));
                 removalTimer.current = window.setTimeout(() => setRemovingMessage((current) => current?.message.id === target.id ? { ...current, phase: "done" } : current), 230);
               }
@@ -1199,6 +1410,11 @@ function Conversation({
               void run(async () => {
                 try {
                   await onDeleteMessage(target);
+                  history.remove(target.id);
+                  setSelectedIds(current => {
+                    if (!current.has(target.id)) return current;
+                    const next = new Set(current); next.delete(target.id); return next;
+                  });
                   if (reply?.id === target.id) setReply(undefined);
                 } catch (cause) {
                   if (removalTimer.current) window.clearTimeout(removalTimer.current);
@@ -1222,19 +1438,19 @@ function Conversation({
         departments={departments}
         tasks={tasks}
         currentUserId={currentUserId}
-        initialTitle={taskSource.body.slice(0, 160)}
-        initialDescription={taskSource.body}
+        initialTitle={taskSource.draft.slice(0, 160)}
+        initialDescription={taskSource.draft}
         sourceLabel="Карточка сохранит ссылку на исходное сообщение."
         onClose={() => setTaskSource(undefined)}
         onSubmit={async (payload) => {
-          const task = await onCreateTaskFromMessage(taskSource, payload);
+          const task = await onCreateTaskFromMessage(taskSource.target, payload);
           if (task !== undefined) setTaskSource(undefined);
           return task;
         }}
       /> : null}
-      {forwarding?.length && onForwardContent ? <ForwardDialog source={{ kind: "message", id: forwarding[0]!.id }}
-        sources={forwarding.map(message => ({ kind: "message", id: message.id }))}
-        preview={forwarding.length > 1 ? `Сообщений: ${forwarding.length}` : forwarding[0]!.body} chats={availableChats} excludeChatId={chat.id}
+      {forwarding?.ids.length && onForwardContent ? <ForwardDialog source={{ kind: "message", id: forwarding.ids[0]! }}
+        sources={forwarding.ids.map(id => ({ kind: "message", id }))}
+        preview={forwarding.preview} chats={availableChats} excludeChatId={chat.id}
         onForward={onForwardContent} onForwarded={cancelSelection} onClose={() => setForwarding(undefined)} /> : null}
       <div className="conversation-composer-container" style={{ display: pinnedOpen ? "none" : "contents" }}>
       {!canSend ? (
@@ -1337,6 +1553,7 @@ function Conversation({
               onVisibilityChange={setVoiceVisible}
               onClose={() => { setVoiceOpen(false); setVoiceVisible(false); }}
               onSend={async (file, durationMs) => {
+                const submittedViewport = sendViewport.current;
                 const options: MessageOptions = {
                   replyToMessageId: reply?.id,
                   replyQuote: reply?.selectedQuote,
@@ -1348,6 +1565,7 @@ function Conversation({
                   audio => onSendMessage(chat.id, "Голосовая запись", [audio], options),
                   (voice, duration) => onSendVoiceMessage(chat.id, voice, duration, options));
                 if (!message) return false;
+                followConfirmedSend(submittedViewport);
                 setReply(undefined);
                 setMentions([]);
                 setMentionPicker(false);
@@ -1486,17 +1704,30 @@ function Conversation({
                     draft.length === 0 && pendingFiles.length === 0 && !reply &&
                     !editing && !deleting && !taskSource && !busy
                   ) {
-                    // Use the full conversation, not the search results. Do not skip
-                    // a newer non-editable message in favour of an older one.
-                    const lastOwn = activeMessages.filter(
-                      (message) => message.authorId === currentUserId && !message.deletedAt,
-                    ).at(-1);
-                    const hasVoice = attachments.some(
-                      (attachment) => attachment.ownerType === "message" && attachment.ownerId === lastOwn?.id && attachment.mediaKind === "voice",
-                    );
-                    if (lastOwn?.canEdit && canSend && !hasVoice) {
+                    if (messageHistoryPaged) {
                       event.preventDefault();
-                      startEditing(lastOwn);
+                      if (editShortcut.current && !editShortcut.current.signal.aborted) return;
+                      const controller = new AbortController();
+                      const revision = composerRevision.current;
+                      editShortcut.current = controller;
+                      void loadChatMessagePage(token, chat.id, { own: true, limit: 1 }, controller.signal).then((page) => {
+                        if (controller.signal.aborted || composerRevision.current !== revision
+                          || document.activeElement !== composerInputRef.current) return;
+                        const lastOwn = page.messages.at(-1);
+                        if (lastOwn && !page.attachments.some(item => item.ownerId === lastOwn.id && item.mediaKind === "voice")) startEditing(lastOwn);
+                      }).catch(() => {
+                        if (!controller.signal.aborted) setError("Не удалось загрузить последнее своё сообщение");
+                      }).finally(() => {
+                        if (editShortcut.current === controller) editShortcut.current = undefined;
+                      });
+                    } else {
+                      const lastOwn = messages.filter(message => message.chatId === chat.id && message.authorId === currentUserId
+                        && !message.deletedAt && !message.systemKind).at(-1);
+                      const hasVoice = workspaceAttachments.some(item => item.ownerType === "message" && item.ownerId === lastOwn?.id && item.mediaKind === "voice");
+                      if (lastOwn?.canEdit && canSend && !hasVoice) {
+                        event.preventDefault();
+                        startEditing(lastOwn);
+                      }
                     }
                   }
                   if (
@@ -1552,8 +1783,8 @@ export function EmbeddedConversation(props: MessengerViewProps & {
   const { onMarkRead, contextLabel = "задачи" } = props;
   const chat = props.chats.find((item) => item.id === props.chatId);
   useEffect(() => {
-    if (chat?.unread) void onMarkRead(chat.id);
-  }, [chat?.id, chat?.unread, onMarkRead]);
+    if (props.visible !== false && props.layoutReady !== false && chat?.unread) void onMarkRead(chat.id);
+  }, [chat?.id, chat?.unread, onMarkRead, props.layoutReady, props.visible]);
   if (!chat) return <div className="embedded-chat-unavailable">Чат {contextLabel} недоступен для вашей роли.</div>;
   return <section className="messenger-view embedded-chat" aria-label={`Чат ${contextLabel}: ${chat.title}`}>
     <Conversation
@@ -1665,7 +1896,7 @@ export function MessengerView(props: MessengerViewProps) {
   return (
     <section className={`workspace-view workspace-queue messenger-view ${props.compact ? "messenger-mini" : ""} ${(conversationOpen && activeChat) || pendingAssistantChat ? "conversation-open" : ""}`} aria-label="Мессенджер">
       <aside className="list-pane" ref={listPaneRef}>
-          {(props.listActive ?? visible) ? <OrganizedChatList key={listRevision} token={props.token} chats={visibleChats} messages={messages} people={props.people} departments={props.departments} currentUserId={props.currentUserId} activeChatId={activeChat?.id} focusChatId={focusChatId}
+          {(props.listActive ?? visible) ? <OrganizedChatList key={listRevision} token={props.token} chats={visibleChats} messages={messages} messageHistoryPaged={props.messageHistoryPaged} people={props.people} departments={props.departments} currentUserId={props.currentUserId} activeChatId={activeChat?.id} focusChatId={focusChatId}
           preferences={preferences} onChange={props.onPersonalChat} onReorder={props.onPinnedOrder}
           onCreateGroup={() => setPanel("create")}
           onDelete={requestChatDeletion} onLeave={setPendingLeave} onOpenDirect={openDirectChat}
@@ -1691,6 +1922,7 @@ export function MessengerView(props: MessengerViewProps) {
           {...props}
           visible={visible && (!compact || conversationOpen)}
           opened={!compact || conversationOpen}
+          focusMessageId={activeChat.id === focusChatId ? props.focusMessageId : undefined}
           assistantDraft={assistantRecipient && activeChat.kind === "direct"
             && activeChat.members.some((member) => member.userId === assistantRecipient.id)
             ? props.assistantDraft : undefined}

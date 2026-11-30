@@ -6,7 +6,7 @@ import { canChangeTaskDeadline, canManageAnyTask } from "./task-permissions";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { IncomingDocumentsView } from "./IncomingDocumentsView";
 
@@ -68,6 +68,7 @@ import { TaskPlanPicker } from "./TaskPlanPicker";
 import { TaskProposals } from "./TaskProposals";
 import { proposeWorkspaceTask } from "./workspace-api";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { TaskRecords } from "./TaskRecords";
 import { TaskHistory } from "./TaskHistory";
 import { TaskPlansView } from "./TaskPlansView";
@@ -269,14 +270,6 @@ export function TasksView(props: TasksViewProps) {
   const [section, setSection] = useState<"tasks" | "letters">("tasks");
   const [lettersVisited, setLettersVisited] = useState(false);
   const [openedLetterTask, setOpenedLetterTask] = useState<string>();
-  const domainTabsRef = useRef<HTMLDivElement>(null);
-  const restoreDomainFocus = useRef(false);
-  useLayoutEffect(() => {
-    if (restoreDomainFocus.current) {
-      domainTabsRef.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus();
-      restoreDomainFocus.current = false;
-    }
-  }, [section]);
   const personalLetters = useMemo(() => props.tasks.filter(task => isPersonalIncomingTask(task, props.currentUserId)), [props.tasks, props.currentUserId]);
   const refreshKey = useMemo(() => personalLetters.map(task => JSON.stringify([task.id, task.status, task.dueAt, task.assigneeId,
     task.participants, task.resultText, task.description, task.latestReturn])).join("|")
@@ -284,15 +277,15 @@ export function TasksView(props: TasksViewProps) {
   if (props.dialogOnly || !props.token || props.canViewIncomingLetters === false) {
     return <TaskWorkspaceView {...props} />;
   }
-  const domainNavigation = <TabList ref={domainTabsRef} className="task-domain-tabs" aria-label="Разделы задач" selectedValue={section}
-      onTabSelect={(_, data) => { restoreDomainFocus.current = data.value !== section; setSection(data.value === "letters" ? "letters" : "tasks");
+  const domainNavigation = <TabList className="incoming-workspace-tabs task-domain-tabs" aria-label="Разделы задач" selectedValue={section}
+      onTabSelect={(_, data) => { setSection(data.value === "letters" ? "letters" : "tasks");
         if (data.value === "letters") setLettersVisited(true); }}>
       <Tab value="tasks">Задачи</Tab>
       <Tab value="letters">Мои письма <span className="task-domain-count">{personalLetters.length}</span></Tab>
     </TabList>;
   return <div className="task-domain-workspace">
-    {section === "letters" && <div className="task-domain-letter-navigation">{domainNavigation}</div>}
-    <div className="task-domain-panel" hidden={section !== "tasks"}><TaskWorkspaceView {...props} separateLetterTasks domainNavigation={section === "tasks" ? domainNavigation : undefined} /></div>
+    {domainNavigation}
+    <div className="task-domain-panel" hidden={section !== "tasks"}><TaskWorkspaceView {...props} separateLetterTasks /></div>
     {lettersVisited ? <div className="task-domain-panel" hidden={section !== "letters"}>
       <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments} personal refreshKey={refreshKey}
         onOpenTask={async id => { await props.onRefreshTasks?.(); setOpenedLetterTask(id); }} />
@@ -307,7 +300,7 @@ function isPersonalIncomingTask(task: WorkspaceTask, userId: string): boolean {
     || task.participants.some(person => person.userId === userId)));
 }
 
-function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?: ReactNode }) {
+function TaskWorkspaceView(props: TasksViewProps) {
   const {
     tasks, attachments, people, departments, currentUserId, focusTaskId, onCreateTask, onCreateSubtask, onChangeStatus, onUpdateTask, onDeleteTask,
     onSetParticipant, onRemoveParticipant, onAddChecklistItem, onToggleChecklistItem,
@@ -318,6 +311,8 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     onSetEfficiencyExclusion,
   } = props;
   const { assistantDraft, dialogOnly = false, onDialogClose } = props;
+  const tasksById = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
   const decisionSurface = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<TaskMode>("list");
   const phoneLayout = useBrowserCompactLayout(true, "(max-width: 700px)");
@@ -334,24 +329,12 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
   const [planLinkBusy, setPlanLinkBusy] = useState(false);
   const [planLinkError, setPlanLinkError] = useState("");
   const [selectedId, updateSelectedId] = useState(focusTaskId ?? tasks[0]?.id ?? "");
+  const selectedIdRef = useRef(selectedId);
   const [detailOpen, setDetailOpen] = useState(Boolean(focusTaskId));
   const [sourceNoticeTaskId, setSourceNoticeTaskId] = useState<string | null>(() => {
-    const initialTask = tasks.find((task) => task.id === focusTaskId);
+    const initialTask = focusTaskId ? tasksById.get(focusTaskId) : undefined;
     return initialTask?.sourceMessageId ? initialTask.id : null;
   });
-  const setSelectedId = (id: string) => {
-    setSettingsTaskId("");
-    if (id !== selectedId) {
-      setEditing(false); setExtendingDeadline(false); setCycleEditing(false); setDateError("");
-      setDeadlineReason("");
-      setChecklistTitle(""); setCommentBody(""); setParticipantId(""); setDependencyId("");
-      setEfficiencyAction(""); setEfficiencyReasonText(""); setReturnDialogOpen(false);
-      setResultText(""); setResultError(""); setCreatingSubtask(false); setSubtaskTitle(""); setSubtaskDueAt("");
-    }
-    updateSelectedId(id);
-    setSourceNoticeTaskId(tasks.find((task) => task.id === id)?.sourceMessageId ? id : null);
-    setDetailOpen(true);
-  };
   const [dateError, setDateError] = useState("");
   const [creating, setCreating] = useState(assistantDraft?.kind === "task");
   const [assistantTaskFields, setAssistantTaskFields] = useState<Readonly<Record<string, string>>>(
@@ -425,12 +408,28 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
   const inEmployeeScope = (person: WorkspacePerson, scope: EmployeeScope) =>
     !departments || employeeScope(person.departmentId, departments) === scope;
 
+  const setSelectedId = useCallback((id: string) => {
+    setSettingsTaskId("");
+    if (id !== selectedIdRef.current) {
+      selectedIdRef.current = id;
+      setEditing(false); setExtendingDeadline(false); setCycleEditing(false); setDateError("");
+      setDeadlineReason("");
+      setChecklistTitle(""); setCommentBody(""); setParticipantId(""); setDependencyId("");
+      setEfficiencyAction(""); setEfficiencyReasonText(""); setReturnDialogOpen(false);
+      setResultText(""); setResultError(""); setCreatingSubtask(false); setSubtaskTitle(""); setSubtaskDueAt("");
+    }
+    updateSelectedId(id);
+    setSourceNoticeTaskId(tasksById.get(id)?.sourceMessageId ? id : null);
+    setDetailOpen(true);
+  }, [tasksById]);
+
   const projectRequestKey = `${props.token}:${projectsRevision}`;
   const projectsLoading = Boolean(props.token) && projectState.key !== projectRequestKey;
   const projectOptions = projectState.key === projectRequestKey ? projectState.options : [];
   const projectsError = projectState.key === projectRequestKey ? projectState.error : "";
+  const needsProjectOptions = (creating || editing) && projectsLoading;
   useEffect(() => {
-    if (!props.token) return;
+    if (!props.token || !needsProjectOptions) return;
     let active = true;
     void loadTaskProjectOptions(props.token).then((options) => {
       if (active) setProjectState({ key: projectRequestKey, options, error: "" });
@@ -440,7 +439,7 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
       });
     });
     return () => { active = false; };
-  }, [props.token, projectRequestKey]);
+  }, [needsProjectOptions, props.token, projectRequestKey]);
 
   const plansRequestKey = `${props.token}:${plansRevision}`;
   const plansLoading = Boolean(props.token) && plansState.key !== plansRequestKey;
@@ -508,34 +507,59 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     props.separateLetterTasks && !planFilter ? tasks.filter(task => !isPersonalIncomingTask(task, currentUserId)) : tasks,
     plans, planFilter,
   ), [tasks, plans, planFilter, props.separateLetterTasks, currentUserId]);
-  const visibleTasks = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase("ru");
-    const names = new Map(people.map((person) => [person.id, person.name]));
-    return planTasks.filter((task) => {
+  const overdueNow = filter === "overdue" ? deadlineNow : undefined;
+  const filteredTasks = useMemo(() => planTasks.filter((task) => {
       const matchesFilter = filter === "mine" ? isMyActiveTask(task, currentUserId)
         : filter === "review" ? task.status === "awaiting_review" && task.authorId === currentUserId
         : filter === "extensions" ? needsTaskDeadlineDecision(task, currentUserId)
-        : filter === "overdue" ? isTaskOverdue(task, deadlineNow)
+        : overdueNow !== undefined ? isTaskOverdue(task, overdueNow)
         : filter === "completed" ? task.status === "completed"
         : !["completed", "cancelled"].includes(task.status);
-      const matchesRole = roleFilter === "all" || roleFilter === "author" && task.authorId === currentUserId
+      return matchesFilter && (roleFilter === "all" || roleFilter === "author" && task.authorId === currentUserId
         || roleFilter === "assignee" && task.assigneeId === currentUserId
-        || task.participants.some(item => item.userId === currentUserId && item.role === roleFilter);
-      const participantNames = task.participants.map((item) => names.get(item.userId) ?? "").join(" ");
-      return matchesFilter && matchesRole && (!search || `${task.title} ${task.project} ${names.get(task.assigneeId) ?? ""} ${names.get(task.authorId) ?? ""} ${participantNames}`.toLocaleLowerCase("ru").includes(search));
+        || task.participants.some(item => item.userId === currentUserId && item.role === roleFilter));
+  }), [currentUserId, filter, planTasks, roleFilter, overdueNow]);
+  const search = query.trim().toLocaleLowerCase("ru");
+  const searching = search.length > 0;
+  const searchText = useMemo(() => {
+    if (!searching) return undefined;
+    const name = (id: string) => peopleById.get(id)?.name ?? "";
+    return filteredTasks.map((task) => {
+      const participantNames = task.participants.map((item) => name(item.userId)).join(" ");
+      return `${task.title} ${task.project} ${name(task.assigneeId)} ${name(task.authorId)} ${participantNames}`.toLocaleLowerCase("ru");
     });
-  }, [currentUserId, filter, planTasks, query, people, roleFilter, deadlineNow]);
+  }, [searching, filteredTasks, peopleById]);
+  const visibleTasks = useMemo(() => searchText
+    ? filteredTasks.filter((_task, index) => searchText[index]?.includes(search))
+    : filteredTasks, [filteredTasks, search, searchText]);
+  const kanbanTasks = useMemo(() => {
+    if (mode !== "kanban") return undefined;
+    const columns = new Map<TaskStatus, WorkspaceTask[]>();
+    for (const task of visibleTasks) {
+      const status = isTaskOverdue(task, deadlineNow) ? "overdue" : task.status === "overdue" ? "in_progress" : task.status;
+      const column = columns.get(status);
+      if (column) column.push(task);
+      else columns.set(status, [task]);
+    }
+    return columns;
+  }, [mode, visibleTasks, deadlineNow]);
 
-  const taskCounts = useMemo(() => ({
-    active: planTasks.filter((task) => !["completed", "cancelled"].includes(task.status)).length,
-    mine: planTasks.filter((task) => isMyActiveTask(task, currentUserId)).length,
-    extensions: planTasks.filter((task) => needsTaskDeadlineDecision(task, currentUserId)).length,
-    overdue: planTasks.filter((task) => isTaskOverdue(task, deadlineNow)).length,
-    completed: planTasks.filter((task) => task.status === "completed").length,
-    review: planTasks.filter((task) => task.status === "awaiting_review" && task.authorId === currentUserId).length,
-  }), [currentUserId, planTasks, deadlineNow]);
+  const taskCounts = useMemo(() => {
+    const counts = { active: 0, mine: 0, extensions: 0, overdue: 0, completed: 0, review: 0 };
+    for (const task of planTasks) {
+      if (task.status !== "completed" && task.status !== "cancelled") {
+        counts.active++;
+        if (isMyActiveTask(task, currentUserId)) counts.mine++;
+        if (isTaskOverdue(task, deadlineNow)) counts.overdue++;
+      }
+      if (task.status === "completed") counts.completed++;
+      if (task.status === "awaiting_review" && task.authorId === currentUserId) counts.review++;
+      if (needsTaskDeadlineDecision(task, currentUserId)) counts.extensions++;
+    }
+    return counts;
+  }, [currentUserId, planTasks, deadlineNow]);
 
-  const selectedTask = tasks.find((task) => task.id === selectedId)
+  const selectedTask = tasksById.get(selectedId)
     ?? visibleTasks[0];
   const pendingDeadline = selectedTask ? pendingTaskDeadlineRequest(selectedTask) : undefined;
   useEffect(() => {
@@ -553,7 +577,7 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     )), 4000);
     return () => window.clearTimeout(timer);
   }, [sourceNoticeTaskId]);
-  const currentUser = people.find((person) => person.id === currentUserId);
+  const currentUser = peopleById.get(currentUserId);
   const privileged = canManageAnyTask(currentUser);
   const coAssignee = selectedTask?.participants.some((item) => item.userId === currentUserId && item.role === "co_assignee") ?? false;
   const canEdit = selectedTask !== undefined && (privileged || selectedTask.authorId === currentUserId || selectedTask.assigneeId === currentUserId || coAssignee);
@@ -580,9 +604,10 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     const frame = requestAnimationFrame(() => deadlineReasonInput.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [detailOpen, canRequestDeadline, extendingDeadline]);
-  const selectedSubtasks = selectedTask === undefined ? [] : tasks.filter((task) => task.parentTaskId === selectedTask.id);
-  const selectedParent = selectedTask?.parentTaskId ? tasks.find((task) => task.id === selectedTask.parentTaskId) : undefined;
-  const personById = (id: string) => people.find((person) => person.id === id);
+  const openTaskId = detailOpen ? selectedTask?.id : undefined;
+  const selectedSubtasks = useMemo(() => openTaskId ? tasks.filter((task) => task.parentTaskId === openTaskId) : [], [openTaskId, tasks]);
+  const selectedParent = selectedTask?.parentTaskId ? tasksById.get(selectedTask.parentTaskId) : undefined;
+  const personById = (id: string) => peopleById.get(id);
   const canEditTask = (task: WorkspaceTask) => privileged
     || task.authorId === currentUserId
     || task.assigneeId === currentUserId
@@ -851,12 +876,12 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
     <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
 {!dialogOnly && <>
       <div className="tasks-main">
-        <WorkspaceSectionHeader motif="tasks" className={`section-toolbar${props.domainNavigation ? " task-header-with-domains" : ""}`}>
-          {phoneLayout && props.domainNavigation}
-          <div className="task-header-copy"><h1>Задачи</h1><p>Карточки, команда, сроки и зависимости</p></div>
+        <WorkspaceSectionHeader motif="tasks" className="section-toolbar task-section-header">
+          <div className="task-header-copy"><h1>Задачи</h1></div>
+          {phoneLayout && <WorkspaceSelect className="mobile-queue-select task-mobile-view" aria-label="Вид задач" value={mode} onChange={event => { const next = taskModes.find(([key]) => key === event.target.value); if (next) changeMode(next[0]); }}>
+            {taskModes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </WorkspaceSelect>}
           <div className="task-toolbar-actions">
-            {!phoneLayout && props.domainNavigation}
-            {!phoneLayout && <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />}
             {props.token ? <TaskProposals compact iconOnly={phoneLayout} key={focusTaskId ?? "proposals"} token={props.token}
               currentUserId={currentUserId} people={people} tasks={tasks} revision={proposalRevision}
               focusId={focusTaskId} onRefresh={props.onRefreshTasks}
@@ -865,14 +890,11 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
             {props.token ? <TaskProposalImportLauncher compact={phoneLayout} token={props.token} people={people} tasks={tasks}
               onSubmitted={() => setProposalRevision(value => value + 1)} /> : null}
             {newTaskButton}
-            {!phoneLayout && taskViewSwitch}
           </div>
-          {phoneLayout && <>
-            <WorkspaceSelect className="mobile-queue-select task-mobile-view" aria-label="Вид задач" value={mode} onChange={event => { const next = taskModes.find(([key]) => key === event.target.value); if (next) changeMode(next[0]); }}>
-              {taskModes.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </WorkspaceSelect>
+          <div className="task-view-navigation">
+            {!phoneLayout && taskViewSwitch}
             <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />
-          </>}
+          </div>
         </WorkspaceSectionHeader>
 
         {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-workbench-summary" aria-label="Сводка задач">
@@ -903,17 +925,16 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
 
         {mode !== "plans" && plansError ? <WorkspaceNotice tone="error" className="task-plan-error" role="alert" actions={<><Button appearance="secondary" onClick={() => setPlansRevision((revision) => revision + 1)}>Повторить</Button></>}>{plansError} </WorkspaceNotice> : null}
 
-        {mode === "efficiency" ? <EfficiencyView token={props.token} overview={efficiency} loading={efficiencyLoading} error={efficiencyError} onPeriodChange={onLoadEfficiency} /> : mode === "plans" ? <TaskPlansView plans={plans} tasks={tasks} people={people} token={props.token} currentUserId={currentUserId} loading={plansLoading} error={plansError} onRetry={() => setPlansRevision((revision) => revision + 1)} onCreate={createPlan} onUpdate={updatePlan} onStatusChange={changePlanStatus} onImported={async () => { setPlansRevision((revision) => revision + 1); await props.onRefreshTasks?.(); }} onSelect={(planId) => { setPlanFilter(planId); setFilter("active"); setMode("list"); }} /> : mode === "list" ? <TaskRecords tasks={visibleTasks} plans={plans} plansLoading={plansLoading} plansError={plansError} people={people} token={props.token} currentUserId={currentUserId} selectedId={detailOpen ? selectedTask?.id : undefined} filterKey={`${filter}:${query}:${roleFilter}:${planFilter}`} onSelect={setSelectedId} compact={phoneLayout} compactToolsTarget={mobileSortTarget} /> : mode === "calendar" ? <TaskCalendarView tasks={visibleTasks} onSelect={setSelectedId} toolbarTarget={calendarToolbarTarget} /> : (
+        {mode === "efficiency" ? <EfficiencyView token={props.token} overview={efficiency} loading={efficiencyLoading} error={efficiencyError} onPeriodChange={onLoadEfficiency} /> : mode === "plans" ? <TaskPlansView plans={plans} tasks={tasks} people={people} token={props.token} currentUserId={currentUserId} loading={plansLoading} error={plansError} onRetry={() => setPlansRevision((revision) => revision + 1)} onCreate={createPlan} onUpdate={updatePlan} onStatusChange={changePlanStatus} onImported={async () => { setPlansRevision((revision) => revision + 1); await props.onRefreshTasks?.(); }} onSelect={(planId) => { setPlanFilter(planId); setFilter("active"); setMode("list"); }} /> : mode === "list" ? <TaskRecords tasks={visibleTasks} deadlineNow={deadlineNow} plans={plans} plansLoading={plansLoading} plansError={plansError} people={people} token={props.token} currentUserId={currentUserId} selectedId={detailOpen ? selectedTask?.id : undefined} filterKey={`${filter}:${query}:${roleFilter}:${planFilter}`} onSelect={setSelectedId} compact={phoneLayout} compactToolsTarget={mobileSortTarget} /> : mode === "calendar" ? <TaskCalendarView tasks={visibleTasks} onSelect={setSelectedId} toolbarTarget={calendarToolbarTarget} /> : (
           <SpatialBoard canDrop={(id, status) => { const task = visibleTasks.find(item => item.id === id); return !!task && canEditTask(task) && !["awaiting_review", "completed", "cancelled"].includes(task.status) && ["new", "in_progress"].includes(status) && task.status !== status; }} onMove={(id, status) => onChangeStatus(id, status as TaskStatus)}>
           <div className="task-kanban" role="region" tabIndex={0} aria-label="Kanban задач: горизонтальная прокрутка">
             {kanbanStatuses.map((status) => {
-              const columnTasks = visibleTasks.filter((task) =>
-                (isTaskOverdue(task, deadlineNow) ? "overdue" : task.status === "overdue" ? "in_progress" : task.status) === status);
+              const columnTasks = kanbanTasks?.get(status) ?? [];
               return <SpatialLane id={status} className="kanban-column" data-task-status={status} key={status}>
                 <header><strong>{statusLabels[status]}</strong><Badge appearance="filled">{columnTasks.length}</Badge></header>
-                <div className="kanban-stack" role="region" tabIndex={0} aria-label={`${statusLabels[status]}: задачи`}>
-                  {columnTasks.map((task) => <SpatialCard id={task.id} lane={status} label={task.title} disabled={!canEditTask(task) || ["awaiting_review", "completed", "cancelled"].includes(task.status)} className={`kanban-card priority-${task.priority} status-${task.status} ${selectedTask?.id === task.id ? "selected" : ""}`} key={task.id}><button {...newTaskFocusTarget} className="spatial-card-open" type="button" onClick={() => setSelectedId(task.id)}><span className="task-card-topline"><span className="spatial-card-context">{task.project || "Без проекта"}</span><TaskPriorityIndicator className="task-card-priority" priority={task.priority} label={taskPriorityLabels[task.priority]} /></span><strong>{task.title}</strong>{pendingTaskDeadlineRequest(task) ? <Badge className="task-deadline-request-badge" appearance="tint" color="warning">{task.authorId === currentUserId ? "Перенос срока · ждёт вашего решения" : "Запрошен перенос срока"}</Badge> : null}{task.parentTaskId ? <span className="subtask-marker">Подзадача</span> : null}<span className="task-card-footer"><EmployeeProfileLink userId={task.assigneeId} personName={personById(task.assigneeId)?.name ?? "Сотрудник"} className="spatial-person"><TaskPersonAvatar person={personById(task.assigneeId)} token={props.token} size={28} /><small>{personById(task.assigneeId)?.name ?? "Сотрудник"}</small></EmployeeProfileLink><small className="task-card-due">{task.dueLabel}</small></span>{task.checklistTotal ? <span className="task-card-progress"><span><small>План</small><b>{task.checklistDone}/{task.checklistTotal}</b></span><ProgressBar aria-label={`Чек-лист: ${task.title}`} value={task.checklistDone / task.checklistTotal} /></span> : null}</button></SpatialCard>)}
-                </div>
+                <ProgressiveRecordList items={columnTasks} resetKey={JSON.stringify([status, filter, query, roleFilter, planFilter, currentUserId])} focusSelector=".spatial-card-open" boardLane={status} className="kanban-stack" role="region" tabIndex={0} aria-label={`${statusLabels[status]}: задачи`}>
+                  {(task) => <SpatialCard id={task.id} lane={status} label={task.title} disabled={!canEditTask(task) || ["awaiting_review", "completed", "cancelled"].includes(task.status)} className={`kanban-card priority-${task.priority} status-${task.status} ${selectedTask?.id === task.id ? "selected" : ""}`} key={task.id}><button {...newTaskFocusTarget} className="spatial-card-open" type="button" onClick={() => setSelectedId(task.id)}><span className="task-card-topline"><span className="spatial-card-context">{task.project || "Без проекта"}</span><TaskPriorityIndicator className="task-card-priority" priority={task.priority} label={taskPriorityLabels[task.priority]} /></span><strong>{task.title}</strong>{pendingTaskDeadlineRequest(task) ? <Badge className="task-deadline-request-badge" appearance="tint" color="warning">{task.authorId === currentUserId ? "Перенос срока · ждёт вашего решения" : "Запрошен перенос срока"}</Badge> : null}{task.parentTaskId ? <span className="subtask-marker">Подзадача</span> : null}<span className="task-card-footer"><EmployeeProfileLink userId={task.assigneeId} personName={personById(task.assigneeId)?.name ?? "Сотрудник"} className="spatial-person"><TaskPersonAvatar person={personById(task.assigneeId)} token={props.token} size={28} /><small>{personById(task.assigneeId)?.name ?? "Сотрудник"}</small></EmployeeProfileLink><small className="task-card-due">{task.dueLabel}</small></span>{task.checklistTotal ? <span className="task-card-progress"><span><small>План</small><b>{task.checklistDone}/{task.checklistTotal}</b></span><ProgressBar aria-label={`Чек-лист: ${task.title}`} value={task.checklistDone / task.checklistTotal} /></span> : null}</button></SpatialCard>}
+                </ProgressiveRecordList>
               </SpatialLane>;
             })}
           </div>
@@ -1012,7 +1033,7 @@ function TaskWorkspaceView(props: TasksViewProps & { readonly domainNavigation?:
         {editing ? <fieldset className="task-card-editor" disabled={editBusy} aria-busy={editBusy} aria-label="Редактирование карточки задачи">
           <Input aria-label="Название в карточке" value={editTitle} onChange={(_event, data) => setEditTitle(data.value)} />
           <Textarea aria-label="Описание задачи" value={editDescription} onChange={(_event, data) => setEditDescription(data.value)} />
-          <label><span>Проект · необязательно</span><WorkspaceSelect aria-label="Проект задачи" value={editProjectId} onChange={(event) => {
+          <label><span>Проект · необязательно</span><WorkspaceSelect aria-label="Проект задачи" value={editProjectId} disabled={projectsLoading} onChange={(event) => {
             const id = event.target.value;
             setEditProjectId(id);
             setEditProject(projectOptions.find((option) => option.id === id)?.title ?? "Без проекта");

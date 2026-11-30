@@ -3,6 +3,30 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 describe("web API addresses and session restore", () => {
   const defaultBridge = window.yuksalish;
   const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+  it("opts into both workspace windows and caps cursor requests at fifteen messages", async () => {
+    window.yuksalish = undefined;
+    const fetchMock = vi.fn().mockImplementation(async () => Response.json({ messages: [], attachments: [], hasOlder: false, hasNewer: false, pins: [], replyPreviews: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await import("./workspace-api");
+    await api.loadWorkspace("page-token");
+    const bootstrap = new URL(fetchMock.mock.calls[0]![0] as string);
+    expect(bootstrap.pathname).toContain("/workspace/bootstrap");
+    expect(bootstrap.searchParams.get("includeMessageHistory")).toBe("false");
+    expect(bootstrap.searchParams.get("approvalArchive")).toBe("windowed");
+    await api.loadChatMessagePage("page-token", "chat/one", { limit: 150, before: "id/one", query: "тест & текст", pinned: true });
+    const [url, request] = fetchMock.mock.calls[1]! as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toContain("/chats/chat%2Fone/messages");
+    expect(parsed.searchParams.get("limit")).toBe("15");
+    expect(parsed.searchParams.get("before")).toBe("id/one");
+    expect(parsed.searchParams.get("query")).toBe("тест & текст");
+    expect(parsed.searchParams.get("pinned")).toBe("true");
+    expect(new Headers(request.headers).get("Authorization")).toBe("Bearer page-token");
+    await expect(api.loadChatMessagePage("page-token", "chat", { before: "first", after: "second" })).rejects.toThrow("одно направление");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await api.searchChatMessageIds("page-token", "старый результат");
+    expect(fetchMock.mock.calls[2]?.[0]).toContain("/chats/message-search?");
+  });
   it("rejects a successful but malformed monthly response instead of rendering missing fields", async () => {
     window.yuksalish = undefined;
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));

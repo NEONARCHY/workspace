@@ -8,6 +8,7 @@ import { RecordComposer, RecordSection, RecordSummary } from "./RecordComposer";
 import { ChatIconPicker } from "./ChatAvatar";
 import type { ChatAvatarIconKey } from "@yuksalish/contracts";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
 import { useMiddleMousePan } from "./useMiddleMousePan";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { workflowStageColor } from "./workflow-stage-colors";
@@ -326,8 +327,8 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
                 <span>Проектов на этапе</span>
                 <strong>{items.length}</strong>
               </div>
-              <div className="project-stack" tabIndex={0} aria-label={`Проекты на стадии «${projectStageLabels[stage]}»`}>
-                {items.map((project) => (
+              <ProgressiveRecordList items={items} resetKey={JSON.stringify([stage, presentation, query, filter, currentUser.id])} focusSelector=".spatial-card-open" boardLane={stage} className="project-stack" tabIndex={0} aria-label={`Проекты на стадии «${projectStageLabels[stage]}»`} empty={<p className="empty-column">{visibleProjects.length ? "Перетащите проект сюда" : "Нет проектов"}</p>}>
+                {(project) => (
                   <SpatialCard id={project.id} lane={stage} label={project.title} disabled={!project.canMove}
                     className={`project-card ${detailOpen && project.id === selected?.id ? "selected" : ""}`}
                     key={project.id}
@@ -341,16 +342,15 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
                     </button>
                     {project.chatId && onOpenChat ? <Button className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={`Открыть чат проекта ${project.title}`} onClick={() => onOpenChat(project.chatId!)} /> : null}
                   </SpatialCard>
-                ))}
-                {items.length === 0 ? <p className="empty-column">{visibleProjects.length ? "Перетащите проект сюда" : "Нет проектов"}</p> : null}
-              </div>
+                )}
+              </ProgressiveRecordList>
             </SpatialLane>
           );
         })}
       </div>
       </SpatialBoard> : (
-        <div className="process-record-list project-record-list" aria-label="Проекты в виде списка">
-          {visibleProjects.map((project) => (
+        <ProgressiveRecordList items={visibleProjects} resetKey={JSON.stringify([presentation, query, filter, currentUser.id])} focusSelector=".process-record-row" className="process-record-list project-record-list" aria-label="Проекты в виде списка" empty={<div className="process-record-empty"><strong>{projects.length ? "Проекты не найдены" : "Проектов пока нет"}</strong><span>{projects.length ? "Измените поиск или фильтр." : "Создайте первый проект — он появится здесь и на доске."}</span></div>}>
+          {(project) => (
             <button type="button" className="process-record-row" key={project.id} onClick={() => setSelectedId(project.id)}>
               <span className="process-record-primary"><small>{project.code}</small><strong>{project.title}</strong><em>{project.description || "Описание не добавлено"}</em></span>
               <span className="process-record-status" style={{ "--record-status-color": projectStageColors[project.stage] } as CSSProperties}><i />{projectStageLabels[project.stage]}</span>
@@ -359,9 +359,8 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
               <span className="process-record-fact process-record-money"><small>Бюджет</small><strong>{money(project.spentBudget, project.currency)} из {money(project.budget, project.currency)}</strong></span>
               <span className="process-record-arrow" aria-hidden="true">→</span>
             </button>
-          ))}
-          {!visibleProjects.length ? <div className="process-record-empty"><strong>{projects.length ? "Проекты не найдены" : "Проектов пока нет"}</strong><span>{projects.length ? "Измените поиск или фильтр." : "Создайте первый проект — он появится здесь и на доске."}</span></div> : null}
-        </div>
+          )}
+        </ProgressiveRecordList>
       )}
       </>}
 

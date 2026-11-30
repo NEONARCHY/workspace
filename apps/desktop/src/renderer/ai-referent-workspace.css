@@ -303,6 +303,7 @@ html[data-color-theme="dark"] .ai-referent-register-actions .ai-referent-registe
   gap: 4px;
   padding: 2px 4px 8px 1px;
 }
+.ai-referent-view .ai-referent-list.ws-loading-skeleton > .ws-skeleton-layout { gap: inherit; }
 .ai-referent-view .ai-referent-row {
   grid-template-columns: minmax(120px, .95fr) minmax(220px, 2.1fr) minmax(110px, 1fr) minmax(110px, 1fr) minmax(130px, .95fr) 18px;
   align-items: center;

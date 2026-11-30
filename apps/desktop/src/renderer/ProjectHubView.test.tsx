@@ -103,6 +103,41 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("standalone project hub", () => {
+  it("keeps every project accessible without mounting the entire index", async () => {
+    const projects = Array.from({ length: 100 }, (_, index) => ({ ...project, id: `hub-${index}`, code: `PR-${String(index).padStart(3, "0")}`, title: `Проект очереди ${index}` }));
+    vi.mocked(loadProjectHub).mockResolvedValue({ projects, workstreams: [], items: [], requests: [] });
+    setup();
+    await screen.findByRole("heading", { name: projects[0]!.title });
+    const list = screen.getByLabelText("Доступные проекты");
+    expect(list.querySelectorAll(".project-hub-project")).toHaveLength(15);
+    expect(list).toHaveTextContent("Показано 15 из 100");
+    for (let count = 15; count < 100; count += 15) {
+      fireEvent.click(within(list).getByRole("button", { name: /Показать ещё/ }));
+    }
+    fireEvent.click(within(list).getByRole("button", { name: /PR-099/ }));
+    expect(screen.getByRole("heading", { name: projects[99]!.title })).toBeInTheDocument();
+  });
+
+  it("batches directions and workstream tasks, keeping complete lane counts and details", async () => {
+    const workstreams = Array.from({ length: 100 }, (_, index) => ({ id: `stream-${index}`, projectId: project.id,
+      title: `Направление ${index}`, description: "", sortOrder: index, createdAt: project.createdAt, updatedAt: project.updatedAt }));
+    const items = Array.from({ length: 100 }, (_, index) => ({ ...item, id: `work-${index}`, workstreamId: workstreams[0]!.id, status: "completed" as const, title: `Работа очереди ${index}` }));
+    vi.mocked(loadProjectHub).mockResolvedValue({ projects: [project], workstreams, items, requests: [] });
+    setup();
+    await screen.findByRole("heading", { name: project.title });
+    const directions = screen.getByLabelText("Направления проекта");
+    expect(directions.querySelectorAll(".project-hub-workstream-card")).toHaveLength(15);
+    fireEvent.click(within(directions).getByRole("button", { name: "Показать ещё 15" }));
+    expect(directions.querySelectorAll(".project-hub-workstream-card")).toHaveLength(30);
+    fireEvent.click(directions.querySelector<HTMLButtonElement>(".project-hub-workstream-card")!);
+    const lane = document.querySelector<HTMLElement>(".project-hub-task-lane.completed")!;
+    expect(lane.querySelectorAll(".project-hub-task-card")).toHaveLength(15);
+    expect(lane.querySelector(".project-hub-lane-head")).toHaveTextContent("100");
+    fireEvent.click(within(lane).getByRole("button", { name: "Показать ещё 15" }));
+    expect(lane.querySelectorAll(".project-hub-task-card")).toHaveLength(30);
+    fireEvent.click(lane.querySelectorAll<HTMLButtonElement>(".project-hub-task-open")[29]!);
+    expect(screen.getByLabelText("Карточка проектной работы")).toHaveTextContent(items[29]!.title);
+  });
   it("keeps the selected detail within the chosen lifecycle filter", async () => {
     const completed = { ...project, id: "completed-project", title: "Завершённый проект", code: "DONE", lifecycleStatus: "completed" as const };
     vi.mocked(loadProjectHub).mockResolvedValue({ projects: [project, completed], workstreams: [], items: [], requests: [] });

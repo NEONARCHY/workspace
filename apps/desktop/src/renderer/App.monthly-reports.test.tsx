@@ -30,7 +30,9 @@ it("opens monthly CA statistics in place and returns focus without leaving the t
   render(<App />);
   await loginToWorkspace("malika", "home");
   fireEvent.click(screen.getByRole("button", { name: /^Обзор команды/ }));
-  const block = await screen.findByRole("button", { name: /Ойлик ҳисоботлар.*Сдали 0/ });
+  // The route is lazy: a ready home page does not mean the team chunk has loaded.
+  const overview = await screen.findByRole("region", { name: "Обзор команды" }, { timeout: 5000 });
+  const block = await within(overview).findByRole("button", { name: /Ойлик ҳисоботлар.*Сдали 0/ });
   clickWithFocus(block);
   const dialog = await screen.findByRole("dialog", { name: "Ойлик ҳисоботлар" });
   expect(within(dialog).getByText("Тестовая Азиза")).toBeInTheDocument();

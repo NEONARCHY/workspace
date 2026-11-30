@@ -13,6 +13,7 @@ import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { ChatIcon, defaultChatIcon } from "./ChatAvatar";
 import { SwipeRow } from "./SwipeRow";
 import { PROGRESSIVE_BATCH_SIZE, useProgressiveList } from "./useProgressiveList";
+import { useChatMessageSearch } from "./useChatMessageSearch";
 
 type ChatBucket = "chats" | "task-chats" | "project-chats" | "trip-chats" | "archive";
 
@@ -25,11 +26,12 @@ const bucketLabel = (bucket: ChatBucket): string => bucket === "chats" ? "Чат
 
 const bucketEmptyMessage = (bucket: ChatBucket): string => bucket === "archive" ? "Архив пуст" : bucket === "task-chats" ? "Чатов задач не найдено" : bucket === "project-chats" ? "Чатов проектов не найдено" : bucket === "trip-chats" ? "Чатов поездок не найдено" : "Все чаты в архиве";
 
-export function OrganizedChatList({ token, chats, messages, people = [], departments, currentUserId, activeChatId, focusChatId, preferences, onSelect, onOpenDirect, onChange, onReorder, onDelete, onLeave, onCreateGroup }: {
+export function OrganizedChatList({ token, chats, messages, messageHistoryPaged = false, people = [], departments, currentUserId, activeChatId, focusChatId, preferences, onSelect, onOpenDirect, onChange, onReorder, onDelete, onLeave, onCreateGroup }: {
   readonly onCreateGroup?: () => void;
   readonly token?: string;
   readonly chats: readonly ChatSummary[];
   readonly messages: readonly ChatMessage[];
+  readonly messageHistoryPaged?: boolean;
   readonly people?: readonly WorkspacePerson[];
   readonly departments?: readonly WorkspaceDepartment[];
   readonly currentUserId?: string;
@@ -47,6 +49,7 @@ export function OrganizedChatList({ token, chats, messages, people = [], departm
     ? "archive"
     : "chats";
   const [query, setQuery] = useState("");
+  const serverSearch = useChatMessageSearch(token, query.trim().toLowerCase(), messageHistoryPaged);
   const [peopleScope, setPeopleScope] = useState<EmployeeScope>("central");
   const [busy, setBusy] = useState(false);
   const [pendingPinnedOrder, setPendingPinnedOrder] = useState<{ order: string[]; revision: number } | null>(null);
@@ -82,16 +85,20 @@ export function OrganizedChatList({ token, chats, messages, people = [], departm
   const scopedPeople = useMemo(() => availablePeople.filter(person => !departments || employeeScope(person.departmentId, departments) === peopleScope), [availablePeople, departments, peopleScope]);
   const messageIndex = useMemo(() => {
     const activity = new Map<string, number>();
+    for (const chat of chats) if (chat.lastMessageAt) {
+      const at = Date.parse(chat.lastMessageAt);
+      if (Number.isFinite(at)) activity.set(chat.id, at);
+    }
     const search = messages.map((message, index) => {
       const parsed = message.createdAt ? Date.parse(message.createdAt) : Number.NaN;
       activity.set(message.chatId, Math.max(activity.get(message.chatId) ?? -1, Number.isNaN(parsed) ? index : parsed));
       return { chatId: message.chatId, deleted: Boolean(message.deletedAt), text: message.body.toLowerCase() };
     });
     return { activity, search };
-  }, [messages]);
+  }, [messages, chats]);
   const visibleChats = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    const matching = normalized ? new Set(messageIndex.search.filter(message => !message.deleted && message.text.includes(normalized)).map(message => message.chatId)) : new Set<string>();
+    const matching = messageHistoryPaged ? serverSearch.ids ?? new Set<string>() : normalized ? new Set(messageIndex.search.filter(message => !message.deleted && message.text.includes(normalized)).map(message => message.chatId)) : new Set<string>();
     const base = bucket === "archive" ? [...archivedRegularChats, ...archivedTaskChats] : bucket === "task-chats" ? taskChats : bucket === "project-chats" ? projectChats : bucket === "trip-chats" ? tripChats : regularChats;
     const selected = base.filter((chat) => !normalized || chat.title.toLowerCase().includes(normalized) || matching.has(chat.id));
     if (archive) return selected;
@@ -109,7 +116,7 @@ export function OrganizedChatList({ token, chats, messages, people = [], departm
       const activityDifference = (activity.get(b.id) ?? -1) - (activity.get(a.id) ?? -1);
       return activityDifference || (sourcePositions.get(a.id) ?? 0) - (sourcePositions.get(b.id) ?? 0);
     });
-  }, [archive, bucket, archivedRegularChats, archivedTaskChats, regularChats, taskChats, projectChats, tripChats, chatIndex, messageIndex, pinnedOrder, query]);
+  }, [archive, bucket, archivedRegularChats, archivedTaskChats, regularChats, taskChats, projectChats, tripChats, chatIndex, messageIndex, pinnedOrder, query, messageHistoryPaged, serverSearch.ids]);
   const normalizedQuery = query.trim().toLowerCase();
   const visiblePeople = useMemo(() => bucket === "chats" && !archive
     ? scopedPeople.filter((person) => !normalizedQuery || `${person.name} ${person.username ?? ""} ${person.jobTitle ?? ""}`.toLowerCase().includes(normalizedQuery)).sort((a, b) => a.name.localeCompare(b.name, "ru"))
@@ -204,7 +211,8 @@ export function OrganizedChatList({ token, chats, messages, people = [], departm
     </div>
     {archive && <p className="chat-organization-hint">Архив только для вас. Переписка и уведомления сохраняются.</p>}
     {error && <WorkspaceNotice tone="error" className="organization-error" role="alert">{error}</WorkspaceNotice>}
-    <span className="organization-live" role="status">{busy ? "Сохраняем настройки чатов…" : notice}</span>
+    {serverSearch.error && <WorkspaceNotice tone="error" className="organization-error" role="alert" actions={<Button onClick={serverSearch.retry}>Повторить поиск</Button>}>{serverSearch.error}</WorkspaceNotice>}
+    <span className="organization-live" role="status">{busy ? "Сохраняем настройки чатов…" : serverSearch.pending ? "Ищем сообщения…" : notice}</span>
     {bucket === "chats" && departments ? <EmployeeScopeSwitch value={peopleScope} onChange={setPeopleScope} label="Контакты" /> : null}
     <SpatialSort ids={renderedChats.map(chat => chat.id)} onMove={move} verticalIntent>
     <div className="chat-list" ref={stream} role="list" aria-label={bucketLabel(bucket)} aria-busy={busy}>

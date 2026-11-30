@@ -1163,8 +1163,12 @@ export async function loginToWorkspace(username = "aziza", targetSection: "home"
     return;
   }
   fireEvent.click(screen.getByRole("button", { name: targetSection === "messenger" ? /^Мессенджер/ : /^Заявки на оплату/ }));
-  if (targetSection === "messenger") await screen.findByRole("textbox", { name: "Новое сообщение" });
-  else await screen.findByRole("button", { name: "Новая заявка" });
+  if (targetSection === "messenger") {
+    await screen.findByRole("textbox", { name: "Новое сообщение" });
+  } else {
+    await screen.findByRole("region", { name: "Доска заявок по стадиям" });
+    await screen.findByRole("button", { name: "Новая заявка" });
+  }
 }
 
 export async function selectPaymentDirection() {
