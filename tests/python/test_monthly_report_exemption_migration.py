@@ -98,6 +98,41 @@ def test_exemption_migration_preserves_closed_history_and_report_files():
                     {"id": "preserved-file"}
                 ]
                 assert await c.scalar(text("SELECT count(*) FROM monthly_report_members")) == 32
+                restore = importlib.import_module(
+                    "apps.api.migrations.versions.0135_restore_sabina_monthly_report"
+                )
+
+                def restore_reporting(connection):
+                    with Operations.context(MigrationContext.configure(connection)):
+                        restore.upgrade()
+
+                await c.run_sync(restore_reporting)
+                await c.run_sync(restore_reporting)  # Repeating the correction is harmless.
+                for month, expected in [("2026-10-01", 8), ("2026-11-01", 2),
+                                        ("2026-12-01", 4), ("2027-01-01", 8)]:
+                    assert await c.scalar(text(
+                        "SELECT count(*) FROM monthly_report_members "
+                        "WHERE month=CAST(:month AS date) AND exemption_reason IS NULL"
+                    ), {"month": date.fromisoformat(month)}) == expected
+                assert await c.scalar(text(
+                    "SELECT count(*) FROM monthly_report_exemptions"
+                )) == 4
+                assert await c.scalar(text("SELECT files FROM monthly_reports")) == [
+                    {"id": "preserved-file"}
+                ]
+                # A separately closed November must keep the historical obligation snapshot.
+                await c.execute(text(
+                    "UPDATE monthly_report_cycles SET authorized_at=now() WHERE month='2026-11-01'"
+                ))
+                await c.execute(text(
+                    "UPDATE monthly_report_members SET exemption_reason=:reason "
+                    "WHERE month='2026-11-01' AND user_id=:uid"
+                ), {"uid": ids[2], "reason": "Первый отчётный месяц: декабрь 2026"})
+                await c.run_sync(restore_reporting)
+                assert await c.scalar(text(
+                    "SELECT exemption_reason FROM monthly_report_members "
+                    "WHERE month='2026-11-01' AND user_id=:uid"
+                ), {"uid": ids[2]}) == "Первый отчётный месяц: декабрь 2026"
                 await c.rollback()
         finally:
             await engine.dispose()
