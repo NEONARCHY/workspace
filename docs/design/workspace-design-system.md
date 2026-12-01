@@ -16,6 +16,9 @@ triggers also no longer add an inner gradient or decorative animated frame.
 Search capsules, embedded message/assistant editors, explicitly excluded controls
 and semantic priority choices keep their own surface treatment. Keyboard focus,
 validation and system forced colours remain functional.
+Borderless WorkspaceSelect uses an inset functional outline only after Tab;
+focus never changes its dimensions. The removed rising-frame CSS string tests
+are replaced by the full-cascade Edge paint/interaction regression.
 
 QA forms must load the same ordered CSS imports as renderer/main.tsx. Regression
 checks inspect the complete computed paint, including background-image, compare

@@ -1,17 +1,16 @@
 // Development-only QA. Workspace data and all requests are isolated.
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
+const { createRequire } = require("node:module");
 const path = require("node:path");
-const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright");
+const { pathToFileURL } = require("node:url");
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
 
-const local = new URL(process.env.YUKSALISH_SMOKE_URL || "http://127.0.0.1:5197");
-assert(["http:", "https:"].includes(local.protocol));
-assert(["127.0.0.1", "localhost"].includes(local.hostname));
-const origin = local.origin;
-const output = path.resolve("tmp/form-control-surfaces");
+const repo = path.resolve(__dirname, "..");
+const desktop = path.join(repo, "apps", "desktop");
+const output = path.join(repo, "tmp", "form-control-surfaces");
 const widths = [[1440, 1000], [390, 844], [320, 640]];
 const subject = "Если пропустить — будет автоматически поставлен исходящий номер";
-const fixture = origin + "/qa/ai-referent.html";
 const fakeApi = {
   "/api/v1/ai-referent/authority": { writable: true, mode: "legacy", mailingEnabled: true },
   "/api/v1/ai-referent/visibility": { incomingMode: "all", canViewJournals: true, canManageVisibility: false },
@@ -84,7 +83,7 @@ function assertSingleFill(current, panel, label) {
   }
 }
 
-async function captureComposer(page, theme, expectedCss, metadata) {
+async function captureComposer(page, fixture, theme, expectedCss, metadata) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(fixture + (theme === "dark" ? "?dark" : ""));
   await page.getByRole("button", { name: "Новое письмо", exact: true }).click();
@@ -134,7 +133,7 @@ async function captureComposer(page, theme, expectedCss, metadata) {
   }
 }
 
-async function checkSamples(page, theme) {
+async function checkSamples(page, fixture, theme) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(fixture + "?controls" + (theme === "dark" ? "&dark" : ""));
   const control = (name) => name === "date-time"
@@ -213,13 +212,35 @@ async function checkSamples(page, theme) {
 
 async function main() {
   await fs.mkdir(output, { recursive: true });
-  const main = await fs.readFile("apps/desktop/src/renderer/main.tsx", "utf8");
+  const main = await fs.readFile(path.join(desktop, "src", "renderer", "main.tsx"), "utf8");
   const expectedCss = [...main.matchAll(/^import "(\.\/[^"]+\.css)";/gm)].map(([, file]) => file);
-  const browser = await chromium.launch({ channel: "msedge", headless: true });
+  let server;
+  let browser;
   try {
+    let url = process.env.YUKSALISH_SMOKE_URL || "http://127.0.0.1:5197";
+    if (process.argv.includes("--serve")) {
+      const desktopRequire = createRequire(path.join(desktop, "package.json"));
+      const { createServer } = await import(pathToFileURL(desktopRequire.resolve("vite")).href);
+      server = await createServer({
+        root: desktop,
+        configFile: path.join(desktop, "vite.config.mts"),
+        server: { host: "127.0.0.1", port: 0, strictPort: true, hmr: false, watch: null },
+      });
+      await server.listen();
+      const address = server.httpServer?.address();
+      assert(address && typeof address !== "string", "Vite must listen on localhost");
+      url = `http://127.0.0.1:${address.port}`;
+    }
+    const local = new URL(url);
+    assert(["http:", "https:"].includes(local.protocol));
+    assert(["127.0.0.1", "localhost"].includes(local.hostname));
+    const origin = local.origin;
+    const fixture = origin + "/qa/ai-referent.html";
+    browser = await chromium.launch({ channel: "msedge", headless: true });
     const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce" });
     const page = await context.newPage();
-    page.setDefaultTimeout(10_000);
+    // Hosted CI loads the complete renderer graph from a cold Vite cache.
+    page.setDefaultTimeout(30_000);
     const errors = [];
     const metadata = {};
     page.on("pageerror", (error) => errors.push(error.message));
@@ -242,14 +263,18 @@ async function main() {
       return route.abort();
     });
     for (const theme of ["dark", "light"]) {
-      await captureComposer(page, theme, expectedCss, metadata);
-      await checkSamples(page, theme);
+      await captureComposer(page, fixture, theme, expectedCss, metadata);
+      await checkSamples(page, fixture, theme);
     }
     assert.deepEqual(errors, []);
     await fs.writeFile(path.join(output, "after-styles.json"), JSON.stringify({ css: expectedCss, composer: metadata }, null, 2) + "\n");
     console.log(`PASS: ${expectedCss.length} renderer CSS files, composer 1440/390/320 in both themes, Fluent/native fills, transparent slots, exemptions, Tab/Shift+Tab, invalid/disabled/forced colors. Console/page errors: 0.`);
   } finally {
-    await browser.close();
+    try {
+      await browser?.close();
+    } finally {
+      await server?.close();
+    }
   }
 }
 
