@@ -1,5 +1,26 @@
 # Yuksalish Workspace: UI foundation 0.15
 
+## Shared field and button surfaces — 1 December 2026
+
+Ordinary Fluent Input, Textarea, Select, Combobox and Dropdown shells, and
+standalone native text controls, own one flat field fill. The shared field tokens
+use a cool light fill or the existing raised dark surface, with distinct hover
+and disabled states. Their inner slots remain transparent. Neutral Fluent button
+tokens use the existing button surface instead of the surrounding dialog surface;
+primary and subtle appearances retain their semantic tokens.
+
+Controls no longer participate in the legacy satin background-image rule. An
+opaque panel-coloured image hid their otherwise correct background-color and made
+fields merge into dialogs in the complete application. Neutral WorkspaceSelect
+triggers also no longer add an inner gradient or decorative animated frame.
+Search capsules, embedded message/assistant editors, explicitly excluded controls
+and semantic priority choices keep their own surface treatment. Keyboard focus,
+validation and system forced colours remain functional.
+
+QA forms must load the same ordered CSS imports as renderer/main.tsx. Regression
+checks inspect the complete computed paint, including background-image, compare
+fields with their surrounding surface, and cover portals and embedded controls.
+
 ## Shared inline notices — 15 October 2026
 
 Short contextual feedback uses `WorkspaceNotice`: shared spacing, decorative

@@ -41,7 +41,9 @@
 .app-provider .fui-Dropdown:focus-visible { outline: 0; }
 .app-provider .fui-Dropdown__button:focus-visible { outline: 0; }
 
-.app-provider :is(
+/* Low-priority native defaults: the shared field layer owns final paint,
+   keyboard focus and validation, rather than competing with seven exclusions. */
+.app-provider :where(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
   textarea:not(.fui-Textarea__textarea):not(.assistant-editor),
   select:not(.fui-Select__select)
@@ -56,12 +58,12 @@
     box-shadow 210ms var(--ws-ease) 0ms;
 }
 
-.app-provider :is(
+.app-provider :where(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
   textarea:not(.fui-Textarea__textarea):not(.assistant-editor),
   select:not(.fui-Select__select)
 ):focus,
-.app-provider :is(
+.app-provider :where(
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
   textarea:not(.fui-Textarea__textarea):not(.assistant-editor),
   select:not(.fui-Select__select)

@@ -77,9 +77,7 @@
     .notification-kind-filters, .notification-head-actions,
     .context-trigger, .ai-incoming-register .ai-referent-summary > button,
     .survey-panel, .survey-settings, .survey-file-drop, .survey-group-grid article, .task-team-picker, .task-composer .record-section,
-    .fui-Input:not(.composer-input .fui-Input), .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown,
-    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
-    textarea:not(.fui-Textarea__textarea):not(.assistant-editor), select:not(.fui-Select__select), .account-page-heading > svg
+    .account-page-heading > svg
   ):not([data-satin-excluded]):not([aria-invalid="true"]):not(:has([aria-invalid="true"])) {
     border-color: var(--ws-satin-border-color, transparent);
     background-image: var(--ws-satin-fill, linear-gradient(var(--ws-surface), var(--ws-surface))), var(--ws-satin-sheen), var(--ws-satin-edge);
@@ -110,10 +108,8 @@
   }
   html[data-color-theme="dark"] body :is(.color-theme-choice, .sidebar-theme-choice)[aria-pressed="true"] { box-shadow: none; }
   html[data-color-theme="dark"] body .fui-Dropdown > .fui-Dropdown__button { border-color: transparent; }
-  /* Field shells own the border; their child input remains borderless. */
-  html[data-color-theme="dark"] body :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown) {
-    --ws-satin-fill: linear-gradient(var(--ws-surface), var(--ws-surface));
-  }
+  /* Field paint belongs to workspace-field-borders.css. A panel-coloured
+     image here would cover a control's otherwise distinct background-color. */
   html[data-color-theme="dark"] body .edo-incoming-error { --ws-satin-tone: var(--ws-danger); }
   html[data-color-theme="dark"] body .context-trigger {
     --ws-satin-fill: linear-gradient(var(--ws-theme-surface-soft), var(--ws-theme-surface-soft));

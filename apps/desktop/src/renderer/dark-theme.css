@@ -283,20 +283,20 @@ html[data-color-theme="dark"] :is(.employee-reward-card, .reward-catalog-option)
     border-color: transparent;
     box-shadow: none;
   }
-  html[data-color-theme="dark"] .app-provider :is(.workspace-select, .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger) {
+  html[data-color-theme="dark"] .app-provider :is(.workspace-select:not(:where(.workspace-priority-select)), .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger) {
     border-color: transparent;
     background: var(--ws-button-surface);
     box-shadow: none;
   }
-  html[data-color-theme="dark"] .app-provider :is(.workspace-select, .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger):not(:disabled):not([aria-disabled="true"]):hover {
+  html[data-color-theme="dark"] .app-provider :is(.workspace-select:not(:where(.workspace-priority-select)), .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger):not(:disabled):not([aria-disabled="true"]):hover {
     border-color: transparent;
     background: var(--ws-button-hover);
     box-shadow: none;
   }
-  html[data-color-theme="dark"] .app-provider :is(.workspace-select, .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger):not(:disabled):not([aria-disabled="true"]):active {
+  html[data-color-theme="dark"] .app-provider :is(.workspace-select:not(:where(.workspace-priority-select)), .record-page-size-trigger, .section-jump-trigger, .person-picker-trigger, .ws-date-time-trigger, .browser-menu-trigger):not(:disabled):not([aria-disabled="true"]):active {
     background: var(--ws-button-pressed);
   }
-  html[data-color-theme="dark"] .app-provider .workspace-select:has(> button:disabled) { background: #202128; }
+  html[data-color-theme="dark"] .app-provider .workspace-select:not(:where(.workspace-priority-select)):has(> button:disabled) { background: #202128; }
   html[data-color-theme="dark"] .app-provider :is(.sliding-segmented, .view-switch, .process-view-tabs, .approval-mode-switch, .ws2-segmented) {
     --sliding-indicator-background: var(--ws-segment-selected);
     border-color: transparent;
