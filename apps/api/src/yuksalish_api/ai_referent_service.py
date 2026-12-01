@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from .access_control import ensure_module_action, module_permissions_for_user
 from .ai_referent_audio import audio_response, decision_audio
 from .ai_referent_mailing import (
+    enqueue_mailing,
     enqueue_recipient,
     load_recipients_for_letter,
     mailing_status,
@@ -1183,8 +1184,7 @@ async def act_on_letter(
             else:
                 if not row["final_pdf_file_id"]:
                     raise AIReferentServiceError(409, "Подтвердите итоговый PDF рассылки.")
-                for recipient in mailing:
-                    await enqueue_recipient(connection, row, recipient, current_user.id)
+                await enqueue_mailing(connection, row, mailing, current_user.id)
         elif action == "mark_sent":
             command_kind = "record_sent"
         elif action == "replace_document":

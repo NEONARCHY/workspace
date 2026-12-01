@@ -2,9 +2,38 @@
 
 from __future__ import annotations
 
-_ICONS = ("📤", "✍️", "📚", "📬", "🏠", "🔎", "📎", "📄", "📁", "🏢", "🏛️",
-          "🌐", "👤", "✉️", "✅", "↩️", "⬅️", "➡️", "🗑️", "⚙️", "🔄",
-          "⏳", "🚀", "📝", "📅", "🛑", "📋", "🔹", "🗂️", "👁️")
+_ICONS = (
+    "📤",
+    "✍️",
+    "📚",
+    "📬",
+    "🏠",
+    "🔎",
+    "📎",
+    "📄",
+    "📁",
+    "🏢",
+    "🏛️",
+    "🌐",
+    "👤",
+    "✉️",
+    "✅",
+    "↩️",
+    "⬅️",
+    "➡️",
+    "🗑️",
+    "⚙️",
+    "🔄",
+    "⏳",
+    "🚀",
+    "📝",
+    "📅",
+    "🛑",
+    "📋",
+    "🔹",
+    "🗂️",
+    "👁️",
+)
 
 
 def button_label(label: str, action: str = "") -> str:
@@ -46,6 +75,8 @@ def button_label(label: str, action: str = "") -> str:
         icon = "👤"
     elif action.startswith("o:"):
         icon = "✉️"
+    elif action.startswith("doc:"):
+        icon = "📎"
     elif action.startswith("g:"):
         icon = "👁️"
     elif action.startswith("f:"):

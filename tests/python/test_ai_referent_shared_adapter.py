@@ -24,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def modules(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "integrations/exat"))
+    monkeypatch.setitem(
+        sys.modules,
+        "src.app.gui_support",
+        SimpleNamespace(effective_outgoing_referent_recipients=lambda _: ()),
+    )
     return SimpleNamespace(
         **{
             name: importlib.import_module("workspace_integration." + name)
@@ -104,6 +109,7 @@ def test_worker_does_not_repeat_started_job_and_retains_rejected_ack(modules, tm
     api.configuration.return_value = {"revision": 7}
     api.request.return_value = {"job": job}
     service = Mock(archive_root=str(tmp_path))
+    service.database.list_outgoing_letters.return_value = []
     worker = modules.worker.DeliveryWorker(service, api, state)
     state.claim("started:" + job["id"], job)
     worker.tick()
@@ -151,6 +157,7 @@ def test_worker_verifies_pdf_and_lease_before_external_send(modules, tmp_path, m
 
     monkeypatch.setattr(modules.worker, "prepare_compose", prepare)
     service.database.get_outgoing_letter.side_effect = [
+        row,
         row,
         {"status": "webmail_dry_run_prepared"},
         {"status": "webmail_sent"},

@@ -1,0 +1,602 @@
+{
+  "release": "20261201-recipient-groups",
+  "patchSha256": "37ceed04583a0a7862677f7e8ee97d1e0a4f586db10fbc16df77186a24b776a7",
+  "files": {
+    "YuksalishAIReferent.spec": {
+      "before": "038934af7a79d6668da911a733428a5d45fe42f5c374bf6e9856de4eb5888b2a",
+      "after": "a589c553b5e37bf719cd36ec0eb593bab1529702b6ce24fbc5176c0e51a12145"
+    },
+    "src/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/ai/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/ai/classifier.py": {
+      "before": "e0dc28f0af01e816dfc6417cd75ab5475acf0965ffab04ddc67e175178237f9f",
+      "after": "e0dc28f0af01e816dfc6417cd75ab5475acf0965ffab04ddc67e175178237f9f"
+    },
+    "src/ai/gemini_provider.py": {
+      "before": "726da01b7705c2338a53c7a826cd7947305f48a021e15b0cd4c25a7f635ae7bf",
+      "after": "726da01b7705c2338a53c7a826cd7947305f48a021e15b0cd4c25a7f635ae7bf"
+    },
+    "src/ai/prompts.py": {
+      "before": "0931b1a75f286baa78a0439e750a5207859072a76467d16d16382fc2b7f35ac5",
+      "after": "0931b1a75f286baa78a0439e750a5207859072a76467d16d16382fc2b7f35ac5"
+    },
+    "src/ai/schemas.py": {
+      "before": "d3da59edfc6de160a912a9054cc44dee69d2a4543e06c7c7a96b02fbde1e6faf",
+      "after": "d3da59edfc6de160a912a9054cc44dee69d2a4543e06c7c7a96b02fbde1e6faf"
+    },
+    "src/app/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/app/assignment_overrides.py": {
+      "before": "a0c56fac5b71be180f0cdcffcf408785bc355f1f4d7e6dcaa87ba32a39672b3a",
+      "after": "a0c56fac5b71be180f0cdcffcf408785bc355f1f4d7e6dcaa87ba32a39672b3a"
+    },
+    "src/app/automation_coordinator.py": {
+      "before": "f6beddd54995964a7ffc39c8de6d89a9ec5c58c8e60c8064bd571d2f3ce2dacf",
+      "after": "f6beddd54995964a7ffc39c8de6d89a9ec5c58c8e60c8064bd571d2f3ce2dacf"
+    },
+    "src/app/config.py": {
+      "before": "68c9886af8bf82713ab80e4d0f9b41e5e52588d94f343aa9de1fc969b5865f06",
+      "after": "68c9886af8bf82713ab80e4d0f9b41e5e52588d94f343aa9de1fc969b5865f06"
+    },
+    "src/app/data_reset.py": {
+      "before": "4454567589683a7fcfabb8a98efcc76233c3a092c3cdf2adf616433f52642f3f",
+      "after": "4454567589683a7fcfabb8a98efcc76233c3a092c3cdf2adf616433f52642f3f"
+    },
+    "src/app/env.py": {
+      "before": "6563e164754e56b56705e44538718710fc6a5b24b2f848169185d06d783edf77",
+      "after": "6563e164754e56b56705e44538718710fc6a5b24b2f848169185d06d783edf77"
+    },
+    "src/app/gui_support.py": {
+      "before": "1d9d2da2f0d208c0df19e0beb7b661b008f5203c13c6df635d5835f477ff4e0a",
+      "after": "1d9d2da2f0d208c0df19e0beb7b661b008f5203c13c6df635d5835f477ff4e0a"
+    },
+    "src/app/incoming_organization.py": {
+      "before": "ace3cc4771d42b26f89a454077cfa63f53d166c8c67a3e3f656108a51df5a673",
+      "after": "ace3cc4771d42b26f89a454077cfa63f53d166c8c67a3e3f656108a51df5a673"
+    },
+    "src/app/log_paths.py": {
+      "before": "501ac67c3b8df0495cb7ac9a4c939e25c5548ff5470b155f1912006c34c938d6",
+      "after": "501ac67c3b8df0495cb7ac9a4c939e25c5548ff5470b155f1912006c34c938d6"
+    },
+    "src/app/platform_payload.py": {
+      "before": "f24875e87e8ac499d678322c3f188c6cfc92a9bdaf10b0450d81abed2932caeb",
+      "after": "f24875e87e8ac499d678322c3f188c6cfc92a9bdaf10b0450d81abed2932caeb"
+    },
+    "src/app/worker.py": {
+      "before": "21becf540add19e7c7ec5be68b1d2be5e9d160d8ccdf9fbdafd8e354f50e7493",
+      "after": "21becf540add19e7c7ec5be68b1d2be5e9d160d8ccdf9fbdafd8e354f50e7493"
+    },
+    "src/db/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/db/database.py": {
+      "before": "f8f36f1a7ed1824170fc7823e2ed0c9d09b02d2c174164d8696387b8eb78d0dd",
+      "after": "f8f36f1a7ed1824170fc7823e2ed0c9d09b02d2c174164d8696387b8eb78d0dd"
+    },
+    "src/documents/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/documents/main_document_detector.py": {
+      "before": "d3538ae42cd60c77e56df7f64f6bebf06c1c2e42e331ef9d540d256eac69052b",
+      "after": "d3538ae42cd60c77e56df7f64f6bebf06c1c2e42e331ef9d540d256eac69052b"
+    },
+    "src/documents/pdf_text_extractor.py": {
+      "before": "996824c9d950432723247cc3bce6c620162baf422ff2190ae20006d9a030cf75",
+      "after": "996824c9d950432723247cc3bce6c620162baf422ff2190ae20006d9a030cf75"
+    },
+    "src/documents/uzbek_summary.py": {
+      "before": "e31ce746d5d4065516c31f0ede6c110f0bbbba414d89d68ee0d5b3984ab021d6",
+      "after": "e31ce746d5d4065516c31f0ede6c110f0bbbba414d89d68ee0d5b3984ab021d6"
+    },
+    "src/exat/__init__.py": {
+      "before": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "after": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "src/exat/desktop_client.py": {
+      "before": "b880474d3c24f630212b89e1690c838e406b45b77884bf9560fb23d885248f64",
+      "after": "b880474d3c24f630212b89e1690c838e406b45b77884bf9560fb23d885248f64"
+    },
+    "src/exat/inbox_guard.py": {
+      "before": "7acbe8a910cb0f674c937fd3c3fbb06d4c75981ed6f6cd0c3458b7c4b522049c",
+      "after": "7acbe8a910cb0f674c937fd3c3fbb06d4c75981ed6f6cd0c3458b7c4b522049c"
+    },
+    "src/exat/login.py": {
+      "before": "7b9dc393e8c6c376474ffd8126ebdf24d3af36c0fc2f19ad4e1d98ff455dfde8",
+      "after": "7b9dc393e8c6c376474ffd8126ebdf24d3af36c0fc2f19ad4e1d98ff455dfde8"
+    },
+    "src/exat/models.py": {
+      "before": "ecf06e820d4d1d959d046efc785735813427c2900ec23e20cb2639d8a95e165c",
+      "after": "ecf06e820d4d1d959d046efc785735813427c2900ec23e20cb2639d8a95e165c"
+    },
+    "src/exat/timing.py": {
+      "before": "28c8f2191942a704cd0807b4ce174038952a22744fc10990be29fb6b73f3d501",
+      "after": "28c8f2191942a704cd0807b4ce174038952a22744fc10990be29fb6b73f3d501"
+    },
+    "src/exat/ui_utils.py": {
+      "before": "1b6651fb1c81a87f3e645b94b08a1b1f3d2a614aec658e7346270b8d7d8d6f77",
+      "after": "1b6651fb1c81a87f3e645b94b08a1b1f3d2a614aec658e7346270b8d7d8d6f77"
+    },
+    "src/exat/window_scope.py": {
+      "before": "063318dbe7f36e4c01faf6cccfb4257cf68a5309ef161021ef9a8813cae83e6f",
+      "after": "063318dbe7f36e4c01faf6cccfb4257cf68a5309ef161021ef9a8813cae83e6f"
+    },
+    "src/gui.py": {
+      "before": "63ace9b348463862c3d15909ef2b9c87083fb9f3cb20ee4aa94acc6b5862c98e",
+      "after": "63ace9b348463862c3d15909ef2b9c87083fb9f3cb20ee4aa94acc6b5862c98e"
+    },
+    "src/logging_layer/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/logging_layer/audit_logger.py": {
+      "before": "4c1300506ef640cb52bd892b8f81b063d56b8453de3f84d168ee16a581eedbcb",
+      "after": "4c1300506ef640cb52bd892b8f81b063d56b8453de3f84d168ee16a581eedbcb"
+    },
+    "src/logging_layer/ui_diagnostics.py": {
+      "before": "d272c9a12589fa4f1fb739f902ec971ee57bd1026230636066633d6281aab4d2",
+      "after": "d272c9a12589fa4f1fb739f902ec971ee57bd1026230636066633d6281aab4d2"
+    },
+    "src/logging_layer/xlsx_writer.py": {
+      "before": "74d097e57c142ee09e63e6cc4f188f0d8793d415796382c0d18340c1b597a6fa",
+      "after": "74d097e57c142ee09e63e6cc4f188f0d8793d415796382c0d18340c1b597a6fa"
+    },
+    "src/main.py": {
+      "before": "359510c46fd46652c2ed4d4d2f7482ef16298d3e5a0675d128e24a4e151c28b6",
+      "after": "359510c46fd46652c2ed4d4d2f7482ef16298d3e5a0675d128e24a4e151c28b6"
+    },
+    "src/notifications/__init__.py": {
+      "before": "c2589d4a49a44697a586ccc384b49f778c2db3f345bc8172055fd6d61bab9def",
+      "after": "c2589d4a49a44697a586ccc384b49f778c2db3f345bc8172055fd6d61bab9def"
+    },
+    "src/notifications/telegram_notifier.py": {
+      "before": "1f10bd57ed9791cf0d164292f910d99f94628bd6699b4b3cc25e34ed540fd07e",
+      "after": "1f10bd57ed9791cf0d164292f910d99f94628bd6699b4b3cc25e34ed540fd07e"
+    },
+    "src/outgoing/__init__.py": {
+      "before": "60cd0c08333bdab863bdcb152a4309bf3947a094edf66fc5fc2993c040767c18",
+      "after": "60cd0c08333bdab863bdcb152a4309bf3947a094edf66fc5fc2993c040767c18"
+    },
+    "src/outgoing/address_book.py": {
+      "before": "311ecd2db4fd47d591b9c42764c8e27974a7e894eb82cdb9d28e5f7623356d3e",
+      "after": "311ecd2db4fd47d591b9c42764c8e27974a7e894eb82cdb9d28e5f7623356d3e"
+    },
+    "src/outgoing/errors.py": {
+      "before": "639083577cb14ae296712da8868b7c934fa86cd881b830fc37e1cafe86ec5d61",
+      "after": "639083577cb14ae296712da8868b7c934fa86cd881b830fc37e1cafe86ec5d61"
+    },
+    "src/outgoing/exat_compose.py": {
+      "before": "cbfdb6be41835863e95599795d64d31a411edcfec09aa7209be8901a58ee8315",
+      "after": "987cb5e0eb8c7e5f5c418b460172072b69a12c6167594b3b22dd378947cc2529"
+    },
+    "src/outgoing/exat_sender.py": {
+      "before": "74eaf64a8f002b774577d4269e1b6a0ac71ab123120a784102850c0978ffcc4a",
+      "after": "20fe17142040dc7e16fb9ff1a88754c0c3a0fa0f97451d66ebd8b2b05a33b6cd"
+    },
+    "src/outgoing/facsimile.py": {
+      "before": "6bab0855459d67e2547ec82b4de94b86aca9c39a145a74fa325aa4b99b97f0bc",
+      "after": "6bab0855459d67e2547ec82b4de94b86aca9c39a145a74fa325aa4b99b97f0bc"
+    },
+    "src/outgoing/journal.py": {
+      "before": "38a948a1cc396beda2bc9e96c7cbdc3f7dbc2bd64a8cfbf69566290214023911",
+      "after": "38a948a1cc396beda2bc9e96c7cbdc3f7dbc2bd64a8cfbf69566290214023911"
+    },
+    "src/outgoing/main.py": {
+      "before": "9665707e4e030eb11b5e86e35f8d1ee11f5d3ba04b6c40d2a9cd7876fecaeb7d",
+      "after": "9665707e4e030eb11b5e86e35f8d1ee11f5d3ba04b6c40d2a9cd7876fecaeb7d"
+    },
+    "src/outgoing/numbering.py": {
+      "before": "f7f0943f53f608516f4c075ef1665692c595f99fee890e5613a76adf9a9767f0",
+      "after": "f7f0943f53f608516f4c075ef1665692c595f99fee890e5613a76adf9a9767f0"
+    },
+    "src/outgoing/organization_catalog.py": {
+      "before": "c1c48b0a98bff8ca30c6f6d0ed174fd18c798b36cae32193e992dd95bfe7bef3",
+      "after": "c1c48b0a98bff8ca30c6f6d0ed174fd18c798b36cae32193e992dd95bfe7bef3"
+    },
+    "src/outgoing/recipient_group.py": {
+      "before": null,
+      "after": "25a0bc6ac37fb2bfe47991df7b9d2247a00ec919d20c179bf60ab791c590105c"
+    },
+    "src/outgoing/service.py": {
+      "before": "c007a977f0bc394e179da7bdc65f8192d520db079af6518eb26e1c389eb1ae30",
+      "after": "c007a977f0bc394e179da7bdc65f8192d520db079af6518eb26e1c389eb1ae30"
+    },
+    "src/outgoing/telegram_bot.py": {
+      "before": "ed921b5964a648c185c2e2670c91e446daeaea47ccaa36d8e2ad7a4f49dca56d",
+      "after": "ed921b5964a648c185c2e2670c91e446daeaea47ccaa36d8e2ad7a4f49dca56d"
+    },
+    "src/outgoing/telegram_delivery.py": {
+      "before": "91619d2b2bf9757c752b7fce3f5361c34f33a6cf95438c8c65b7783662bbb6fb",
+      "after": "91619d2b2bf9757c752b7fce3f5361c34f33a6cf95438c8c65b7783662bbb6fb"
+    },
+    "src/outgoing/text_normalization.py": {
+      "before": "eadf6464fb226b444aa13b9266f93703ec54363eaf40a7ebc40adb8ed22537f9",
+      "after": "eadf6464fb226b444aa13b9266f93703ec54363eaf40a7ebc40adb8ed22537f9"
+    },
+    "src/outgoing/webmail_sender.py": {
+      "before": "bc6de6b8daf41ba05b5700938072adfca3c7c5b279deb5583247022b21f2f803",
+      "after": "dc4e339f08641bc7887e2a7e772ce9149dd048d1b0780d235df05cd10537dd50"
+    },
+    "src/platform_layer/__init__.py": {
+      "before": "a0f554e54ba631cbb8ae40c62072500871d671b194080f0e8976f75335b81648",
+      "after": "a0f554e54ba631cbb8ae40c62072500871d671b194080f0e8976f75335b81648"
+    },
+    "src/platform_layer/incoming_adapter.py": {
+      "before": "a9ad670a8a2d99a78a14518ae8253cd92d3351a3cf72fd9808e1fbaab02f0ce7",
+      "after": "a9ad670a8a2d99a78a14518ae8253cd92d3351a3cf72fd9808e1fbaab02f0ce7"
+    },
+    "src/robot_entry.py": {
+      "before": null,
+      "after": "f1ed59d7df3fee3b4334dd1a70aea0c3e031de4bf4795f239b4089fce7d6a823"
+    },
+    "src/rules/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/rules/rule_engine.py": {
+      "before": "b40f3755d1a2c05e0ea4da0e7870867610167ec4da5e046680f34d341627b29f",
+      "after": "b40f3755d1a2c05e0ea4da0e7870867610167ec4da5e046680f34d341627b29f"
+    },
+    "src/security/__init__.py": {
+      "before": "568dc12c2cd2c4510b239de9203be89e89b90ade49984386fca6274f18162c2e",
+      "after": "568dc12c2cd2c4510b239de9203be89e89b90ade49984386fca6274f18162c2e"
+    },
+    "src/security/credential_store.py": {
+      "before": "e6639b51806a1bb764bb5d1b4083f3895f324e97d7e7dad1952745018d742daf",
+      "after": "e6639b51806a1bb764bb5d1b4083f3895f324e97d7e7dad1952745018d742daf"
+    },
+    "src/security/defender.py": {
+      "before": "3c73ba2c5e185318ec84b62aca203b1584d7a50d76567ba28eb62e9598cebc4c",
+      "after": "3c73ba2c5e185318ec84b62aca203b1584d7a50d76567ba28eb62e9598cebc4c"
+    },
+    "src/storage/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "src/storage/archive_service.py": {
+      "before": "4c41179089b468a77b038ccf0291890cadd2b2650a43a1a28a91b2ad4d4903cf",
+      "after": "4c41179089b468a77b038ccf0291890cadd2b2650a43a1a28a91b2ad4d4903cf"
+    },
+    "src/storage/hash_service.py": {
+      "before": "5e0fdb18eab3e6ea0fd3c0c7109dbbdf66429e7635bf129cab80d6544438e424",
+      "after": "5e0fdb18eab3e6ea0fd3c0c7109dbbdf66429e7635bf129cab80d6544438e424"
+    },
+    "src/storage/numbering_service.py": {
+      "before": "b165d2a8a6dcaacc2ffbc5c7261faa98963319d94d6610a7e1e9e3efb9af131e",
+      "after": "b165d2a8a6dcaacc2ffbc5c7261faa98963319d94d6610a7e1e9e3efb9af131e"
+    },
+    "src/storage/path_sanitizer.py": {
+      "before": "ec6ed2329d859b3d46f475aa8c5a3894e9629010812b750d475a6499e119f900",
+      "after": "ec6ed2329d859b3d46f475aa8c5a3894e9629010812b750d475a6499e119f900"
+    },
+    "src/webmail/__init__.py": {
+      "before": "a81ecb2998e943b2c1b999bf81dec27ad0f6b33a0addde8cbae69cba7aa2868a",
+      "after": "a81ecb2998e943b2c1b999bf81dec27ad0f6b33a0addde8cbae69cba7aa2868a"
+    },
+    "src/webmail/imap_adapter.py": {
+      "before": "4f0f7610d8672e615e75bf9854598bfd6b1de16179a390f2ec6b3f2ac8eebd3d",
+      "after": "4f0f7610d8672e615e75bf9854598bfd6b1de16179a390f2ec6b3f2ac8eebd3d"
+    },
+    "src/workspace_integration/__init__.py": {
+      "before": "858423b7615d8c4d9dde8f6abfd1f987b789d21437cd192f217897640c0ecd0b",
+      "after": "858423b7615d8c4d9dde8f6abfd1f987b789d21437cd192f217897640c0ecd0b"
+    },
+    "src/workspace_integration/authority.py": {
+      "before": "b70f6a7b8d68a12e9eec4ea4a03e8237621bd1d80d77fbbb6b1faa0199003490",
+      "after": "b70f6a7b8d68a12e9eec4ea4a03e8237621bd1d80d77fbbb6b1faa0199003490"
+    },
+    "src/workspace_integration/button_labels.py": {
+      "before": "b1e7563e018943ee1013379a22c291f7d06e076be94a7c986849fe73f72dfed1",
+      "after": "cf707fb412645f0a4b84028ceec37524b1db45ea297ebba537c4db57c4e4f5e6"
+    },
+    "src/workspace_integration/client.py": {
+      "before": "3d87dcfe9443ff476e941cd336fddb5db2a8ae22adae07475ac246fe8cb0ff19",
+      "after": "3d87dcfe9443ff476e941cd336fddb5db2a8ae22adae07475ac246fe8cb0ff19"
+    },
+    "src/workspace_integration/delivery.py": {
+      "before": "f7f38ef85414ae573eb7af4285d43edfac441aed602f05c0d2b6061a62532f8c",
+      "after": "7b33165e9ad3b86809d3b532779b961014517bee6bfe41c1b3bb5436e0583312"
+    },
+    "src/workspace_integration/gui.py": {
+      "before": "7ce8d0f863b4d90eea940340edd4bc9d0196effb2c9dc16bd82de99d1ca3ed97",
+      "after": "7ce8d0f863b4d90eea940340edd4bc9d0196effb2c9dc16bd82de99d1ca3ed97"
+    },
+    "src/workspace_integration/offline_authority.py": {
+      "before": "6c001295761d5e0620e23e94158d27fb75b2c5b4c576ed41900ff34804a946e1",
+      "after": "6c001295761d5e0620e23e94158d27fb75b2c5b4c576ed41900ff34804a946e1"
+    },
+    "src/workspace_integration/offline_coordinator.py": {
+      "before": "c2b154c3eba8bf5cc354ce2cbb195de969380d84e9f770cf2cba44cb538c0c11",
+      "after": "c2b154c3eba8bf5cc354ce2cbb195de969380d84e9f770cf2cba44cb538c0c11"
+    },
+    "src/workspace_integration/offline_journal.py": {
+      "before": "d2e9c637b2bee32fb156121de652cb9e69480b3eec10b11a2a54110f567e757e",
+      "after": "d2e9c637b2bee32fb156121de652cb9e69480b3eec10b11a2a54110f567e757e"
+    },
+    "src/workspace_integration/offline_prefetch.py": {
+      "before": "62686682a3ef794744ac4f6974b58960f1fba2a0c4ec1b08f5d2ea27662ec2d0",
+      "after": "62686682a3ef794744ac4f6974b58960f1fba2a0c4ec1b08f5d2ea27662ec2d0"
+    },
+    "src/workspace_integration/offline_prepare.py": {
+      "before": "22d76a32fe9292d5ddd364694789d74df44b7da8b98dcdae989019f73a761895",
+      "after": "22d76a32fe9292d5ddd364694789d74df44b7da8b98dcdae989019f73a761895"
+    },
+    "src/workspace_integration/offline_replay.py": {
+      "before": "e1fcd7a3cfa111116d3a88c37b9393802fbad5a29b5bb18c8352313977e64f88",
+      "after": "e1fcd7a3cfa111116d3a88c37b9393802fbad5a29b5bb18c8352313977e64f88"
+    },
+    "src/workspace_integration/offline_workflow.py": {
+      "before": "772475c7f02062c0c937a9ee3ecf91616c32b5efbbd0248fe5ca39e6375b33fc",
+      "after": "20ea2df5205cd7b9584760b265e23278928008fa570b644677fe86308636b2c5"
+    },
+    "src/workspace_integration/preflight.py": {
+      "before": "cbd2a483486e5f7cad2e25665f83beed33209618d30f81ed760a7a222183e590",
+      "after": "a6057db6c0ad68555414b406d7afd36cf6e4ff71039728e196057c0d976d4cff"
+    },
+    "src/workspace_integration/runtime.py": {
+      "before": "35798faee4a222bf6f4aaa33eeb2175ef76eb0b0a3e6e2a4d899c44073c96133",
+      "after": "35798faee4a222bf6f4aaa33eeb2175ef76eb0b0a3e6e2a4d899c44073c96133"
+    },
+    "src/workspace_integration/setup.py": {
+      "before": "d936647d6d76b3dd453293b6e35b992650b8f20426aec2d014bc9ada681b1232",
+      "after": "d936647d6d76b3dd453293b6e35b992650b8f20426aec2d014bc9ada681b1232"
+    },
+    "src/workspace_integration/shared_bot.py": {
+      "before": "d7fcc32e06cecaa8bff73245cf41edd098a7b588829562da5c4c1d005b02518a",
+      "after": "66c9774ea89fc6281a55b7ca85a72b1002e0fcb8f7c5c169c14c0bb805603c5a"
+    },
+    "src/workspace_integration/sign_only.py": {
+      "before": "2e73fa86e0869051f403ee255e5f020d74ae77f3e0a0e76f928bba27237b7f6c",
+      "after": "3d3a3291c4da961d988d68ef41c51d9410e3abf9a078057863aec6de448e5b2c"
+    },
+    "src/workspace_integration/signature_identity.py": {
+      "before": "0de6b1a66791877461c28568981ddda69a6ae56c0ab268d71139e9c08d19c0cf",
+      "after": "0de6b1a66791877461c28568981ddda69a6ae56c0ab268d71139e9c08d19c0cf"
+    },
+    "src/workspace_integration/state.py": {
+      "before": "61a878a21fccf911cbe7d39ec810d0dd1a70536f0062aa2f1e2fc28a5e8bb145",
+      "after": "969a57b4a4801cc08059837df16f1e5aba2a637cdfc53c0de88ca0322bab6c9f"
+    },
+    "src/workspace_integration/sync.py": {
+      "before": "809a40358fabb71f1d7ad918e48d86e7fa3542fa4036eccbb10e457d0ec66870",
+      "after": "08008ee76fbbe92911ecc73a3bb16256086705b8c628f8fd6569842f9ca34159"
+    },
+    "src/workspace_integration/wizard.py": {
+      "before": "8bbae11dc4be078056e14ac0f8f2d0834b76c0d0a9a269730b56a5786f7d46a5",
+      "after": "11c3f307e12bff95ec4306c61ba9d78090bae3b904affda5e427769d4f33743d"
+    },
+    "src/workspace_integration/worker.py": {
+      "before": "61fdc102cabc27e724987c1bdaa4b03285e8b7a1f7763977c293974f0b9f208d",
+      "after": "ce86e1c3dfab678b608bae3ffc2b78101d9af81c651ce0013ccecb263251812c"
+    },
+    "tests/__init__.py": {
+      "before": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+      "after": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    "tests/render_number_mask_check.py": {
+      "before": "4c8c6803636fa23af198025fe740e2980cceffb3eadf99301f74e8d6336aa446",
+      "after": "4c8c6803636fa23af198025fe740e2980cceffb3eadf99301f74e8d6336aa446"
+    },
+    "tests/test_ai_schema_validation.py": {
+      "before": "ee6e9e08bf4be19718c2eebe87314303bb205478814e41b334ef303dd35fe020",
+      "after": "ee6e9e08bf4be19718c2eebe87314303bb205478814e41b334ef303dd35fe020"
+    },
+    "tests/test_antivirus_blocks.py": {
+      "before": "744e602a4b288f79f860e39f3fe8f7e292ec85afdfd62e277efe86d11657c9c1",
+      "after": "744e602a4b288f79f860e39f3fe8f7e292ec85afdfd62e277efe86d11657c9c1"
+    },
+    "tests/test_archive_service.py": {
+      "before": "a4f42def5a104a7af8687cc3a1a34f8cefbdb2ef5771743c81a8df41916f3b21",
+      "after": "a4f42def5a104a7af8687cc3a1a34f8cefbdb2ef5771743c81a8df41916f3b21"
+    },
+    "tests/test_assignment_overrides.py": {
+      "before": "fa1eca89e6433b2e2c900309ca680df9c4adfdfe2c2bc41a48c7a0c7ce31735f",
+      "after": "fa1eca89e6433b2e2c900309ca680df9c4adfdfe2c2bc41a48c7a0c7ce31735f"
+    },
+    "tests/test_automation_coordinator.py": {
+      "before": "102bdbfe9566b16a4fcdf5a25116d5fa89e3c1bb1e29ddbae6a12db5ae2708fe",
+      "after": "102bdbfe9566b16a4fcdf5a25116d5fa89e3c1bb1e29ddbae6a12db5ae2708fe"
+    },
+    "tests/test_config_routing.py": {
+      "before": "00f728c0237369814a20a9812827c6c811efb3d3e27e7dc51def2c383a07488a",
+      "after": "00f728c0237369814a20a9812827c6c811efb3d3e27e7dc51def2c383a07488a"
+    },
+    "tests/test_credential_store.py": {
+      "before": "a76e65f014be5bf28b1258029cb0f303b8018087b267d5bf853b257efdebd433",
+      "after": "a76e65f014be5bf28b1258029cb0f303b8018087b267d5bf853b257efdebd433"
+    },
+    "tests/test_data_reset.py": {
+      "before": "f7529d96c3ff66f00c0a90b672a93ed997eeeecff9e7effb0522515023349977",
+      "after": "f7529d96c3ff66f00c0a90b672a93ed997eeeecff9e7effb0522515023349977"
+    },
+    "tests/test_database_email_keys.py": {
+      "before": "ad9877009d69871d364153415b170d4109fd5eaac13c712d5c2d482960a4f6d0",
+      "after": "ad9877009d69871d364153415b170d4109fd5eaac13c712d5c2d482960a4f6d0"
+    },
+    "tests/test_deferred_delivery_confirmation.py": {
+      "before": "9acae7678f4a49ac639ad6b7fdd2117dd10497db53fd9d95045fa0117cb60272",
+      "after": "9acae7678f4a49ac639ad6b7fdd2117dd10497db53fd9d95045fa0117cb60272"
+    },
+    "tests/test_exat_delivery_proof.py": {
+      "before": "7b8232f55551b79ac52915933adda31017d292296f8910a4e2696daa8b1031f2",
+      "after": "7b8232f55551b79ac52915933adda31017d292296f8910a4e2696daa8b1031f2"
+    },
+    "tests/test_exat_hidden_main.py": {
+      "before": "85d35cd474a1d133cb4ec7b823680813d6ca09888e2b790b2c44c2d8b04d8e7f",
+      "after": "85d35cd474a1d133cb4ec7b823680813d6ca09888e2b790b2c44c2d8b04d8e7f"
+    },
+    "tests/test_exat_inbox_guard.py": {
+      "before": "2963715bf47e34d8787adee422c1fe9af874c69e93a6eeafbae22111f8830e94",
+      "after": "2963715bf47e34d8787adee422c1fe9af874c69e93a6eeafbae22111f8830e94"
+    },
+    "tests/test_exat_inbox_refresh.py": {
+      "before": "ea958ba5b6013ca68cd8bb769dc1e8ce8fd60640a2b5d9ade0d55e4ed946f337",
+      "after": "ea958ba5b6013ca68cd8bb769dc1e8ce8fd60640a2b5d9ade0d55e4ed946f337"
+    },
+    "tests/test_exat_login_credentials.py": {
+      "before": "28687a4800245f80641202889889c1607fac72ac3962b86fab213272ab9fda2d",
+      "after": "28687a4800245f80641202889889c1607fac72ac3962b86fab213272ab9fda2d"
+    },
+    "tests/test_exat_post_send_contacts.py": {
+      "before": "571d71c5e17878d33777d8b2df4e95a53ccf68907d88a0d38551c10b081824cc",
+      "after": "571d71c5e17878d33777d8b2df4e95a53ccf68907d88a0d38551c10b081824cc"
+    },
+    "tests/test_exat_runner_modes.py": {
+      "before": "5b9e4ab194f0179cf18c2fa782c06574fc503921739fc5a7fc8498ab72984e7e",
+      "after": "5b9e4ab194f0179cf18c2fa782c06574fc503921739fc5a7fc8498ab72984e7e"
+    },
+    "tests/test_exat_sent_cleanup.py": {
+      "before": "4222acab60b6967afb57d747212e74c77717ee86b29b96092874df8dd5160b45",
+      "after": "4222acab60b6967afb57d747212e74c77717ee86b29b96092874df8dd5160b45"
+    },
+    "tests/test_exat_speed_safety.py": {
+      "before": "73b369d4ef0408bad6a8fb742101d6e38acd280a4b87a9af6966716e419cbc08",
+      "after": "73b369d4ef0408bad6a8fb742101d6e38acd280a4b87a9af6966716e419cbc08"
+    },
+    "tests/test_exat_startup_recovery.py": {
+      "before": "957fa49db138230e629ccb1fbc2365395814bf8d0bdfb291d568e928c31062f8",
+      "after": "957fa49db138230e629ccb1fbc2365395814bf8d0bdfb291d568e928c31062f8"
+    },
+    "tests/test_exat_transient_dialogs.py": {
+      "before": "79002e0e7b59563d54bd2491c133ad3eb1c90cad4e384dd864fce8d505a84c59",
+      "after": "79002e0e7b59563d54bd2491c133ad3eb1c90cad4e384dd864fce8d505a84c59"
+    },
+    "tests/test_exat_transport_store.py": {
+      "before": "f372085f5af2f935f501b695c31f62e14f617d1f8ce4a6ed09a2d30286584b34",
+      "after": "f372085f5af2f935f501b695c31f62e14f617d1f8ce4a6ed09a2d30286584b34"
+    },
+    "tests/test_facsimile.py": {
+      "before": "085679fda428006f5f414058832ec330eda5057cf7c53f43f1b325499e11d620",
+      "after": "085679fda428006f5f414058832ec330eda5057cf7c53f43f1b325499e11d620"
+    },
+    "tests/test_friendly_logs.py": {
+      "before": "e8ef5c0cd57a8b08f4852214f6073842adde1dc41c42d1dc93d7427483e298cd",
+      "after": "e8ef5c0cd57a8b08f4852214f6073842adde1dc41c42d1dc93d7427483e298cd"
+    },
+    "tests/test_gui_journal.py": {
+      "before": "1663bf4538c96e698bfc0c3860af907604c4a4b989ff33b4c91382c6698d6483",
+      "after": "1663bf4538c96e698bfc0c3860af907604c4a4b989ff33b4c91382c6698d6483"
+    },
+    "tests/test_incoming_organization.py": {
+      "before": "43959cc03d2df4bab84657ad1eb08e429288ef54535405c1f539a294584804b1",
+      "after": "43959cc03d2df4bab84657ad1eb08e429288ef54535405c1f539a294584804b1"
+    },
+    "tests/test_main_document_detector.py": {
+      "before": "94b18b2ee71513e8238a28d45df26a6eee4b26bdc23829b631622ba091c38ba4",
+      "after": "94b18b2ee71513e8238a28d45df26a6eee4b26bdc23829b631622ba091c38ba4"
+    },
+    "tests/test_numbering_service.py": {
+      "before": "f30d969531281d9dc57161a266612fb6cc30f58382ed41d59a0b129ac47a2a6d",
+      "after": "f30d969531281d9dc57161a266612fb6cc30f58382ed41d59a0b129ac47a2a6d"
+    },
+    "tests/test_outgoing_address_book.py": {
+      "before": "bbbde67cbf69c46889b463386bdb3af439c4ff3ffb9fc022fa10909fa4b55c45",
+      "after": "bbbde67cbf69c46889b463386bdb3af439c4ff3ffb9fc022fa10909fa4b55c45"
+    },
+    "tests/test_outgoing_exat_compose.py": {
+      "before": "435be90fd6b5d0d40b878eeb77562c76d991ec674b02cfb7c98623601353f238",
+      "after": "435be90fd6b5d0d40b878eeb77562c76d991ec674b02cfb7c98623601353f238"
+    },
+    "tests/test_outgoing_organization_catalog.py": {
+      "before": "f89e9e2ca77a5326d71ad6b72991146eda0c27de38672fb33512e3d219a66673",
+      "after": "f89e9e2ca77a5326d71ad6b72991146eda0c27de38672fb33512e3d219a66673"
+    },
+    "tests/test_outgoing_recipient_groups.py": {
+      "before": null,
+      "after": "6e72e00e4fb79b8a823942c11be313a62c08e9f3d19b9acac89b7daa4d9e7901"
+    },
+    "tests/test_outgoing_telegram_bot.py": {
+      "before": "48d88052eb0a6a6ec9ebf945b2f0cc57431bd3dc2bd59f10e627781a2746af47",
+      "after": "63e08859b9e69913e9d113966f864e7a3a54725b148934e926cf0b010b1ca76e"
+    },
+    "tests/test_outgoing_workflow.py": {
+      "before": "641e439c20e1fdd668427f5864733b1840d16109e5fb22fa45817ee19e087130",
+      "after": "727b4845b266d4f73439e685010308b3ae1cdd7698b63ed776cddd18c2663953"
+    },
+    "tests/test_path_sanitizer.py": {
+      "before": "4752735655bf65efc40471e29fc116471330c065c41bbd519166158b8d9916ad",
+      "after": "4752735655bf65efc40471e29fc116471330c065c41bbd519166158b8d9916ad"
+    },
+    "tests/test_platform_payload.py": {
+      "before": "acdb585c0261c28932bae6ddd593c05bbcd83ddc0b11da2412cee116b13f5968",
+      "after": "acdb585c0261c28932bae6ddd593c05bbcd83ddc0b11da2412cee116b13f5968"
+    },
+    "tests/test_robot_entry.py": {
+      "before": null,
+      "after": "b2454d331bae773ec6762a94eaa968cdfd7c141a3cd613765a0f20021ee59e6b"
+    },
+    "tests/test_rule_engine.py": {
+      "before": "6a0f688a9dcbde2c08545991d03f648f12d332bfb29b42f119b5e58b8f0e13d5",
+      "after": "6a0f688a9dcbde2c08545991d03f648f12d332bfb29b42f119b5e58b8f0e13d5"
+    },
+    "tests/test_telegram_notifications.py": {
+      "before": "8b14a171fbb099be348e48c92a4b34fb0af1395a80a0e5e75ab05c09fe504a54",
+      "after": "8b14a171fbb099be348e48c92a4b34fb0af1395a80a0e5e75ab05c09fe504a54"
+    },
+    "tests/test_uzbek_summary.py": {
+      "before": "e8aefc3cdd2b4993c8d8dbf32e8de176612d18a45efd052d0c819b6ba15c2686",
+      "after": "e8aefc3cdd2b4993c8d8dbf32e8de176612d18a45efd052d0c819b6ba15c2686"
+    },
+    "tests/test_webmail_adapter.py": {
+      "before": "a6b0dc4688bb8d4ced6db92ed5d454012b867237b7a4e5aaa84320764f00f122",
+      "after": "a6b0dc4688bb8d4ced6db92ed5d454012b867237b7a4e5aaa84320764f00f122"
+    },
+    "tests/test_webmail_runtime.py": {
+      "before": "922d36d7cc2dbbaf6bf1c50a99a8b5647a7c03324bd8dd31e070a3c3ca8968a6",
+      "after": "922d36d7cc2dbbaf6bf1c50a99a8b5647a7c03324bd8dd31e070a3c3ca8968a6"
+    },
+    "tests/test_webmail_sender.py": {
+      "before": "6e347fcb1f5668c8e79827e59ffc42dab049f5c475b34005b18b076b0870e9fa",
+      "after": "6e347fcb1f5668c8e79827e59ffc42dab049f5c475b34005b18b076b0870e9fa"
+    },
+    "tests/test_webmail_summary_refresh.py": {
+      "before": "6a25c094d6934608a8658be92a24c98b12c969af81b159b347a60977af2876a4",
+      "after": "6a25c094d6934608a8658be92a24c98b12c969af81b159b347a60977af2876a4"
+    },
+    "tests/test_workspace_compose_queue.py": {
+      "before": "2db0b50fb3b5118ec3c947a206f937452d55cc50eb5056e16702a73f7bfe8110",
+      "after": "2db0b50fb3b5118ec3c947a206f937452d55cc50eb5056e16702a73f7bfe8110"
+    },
+    "tests/test_workspace_delivery_reconciliation.py": {
+      "before": "7781dab4884d74c35d48bd29f916cc0a1c7cf485f838b787c325a50f359a9ce7",
+      "after": "7781dab4884d74c35d48bd29f916cc0a1c7cf485f838b787c325a50f359a9ce7"
+    },
+    "tests/test_workspace_group_sender_contract.py": {
+      "before": null,
+      "after": "2705513da0645c4c9ed1891ad65bdd6dd82ba859168e6e8c930be105ac8884db"
+    },
+    "tests/test_workspace_review_documents.py": {
+      "before": "f9a5a4302d7f527f7db9d8b7bf4cdfaf2907a576b3d5a7f8696f68ac7bf2cefc",
+      "after": "58c0081e4d75554262db68435c92d6b0e5c064d93114309b8ed6c518158d77d6"
+    },
+    "tests/test_workspace_send_confirmation.py": {
+      "before": "ea40c37f3c8768487756c4f19edc1a4654fc4723cc05a8b0a2bfec3fd8bc70bd",
+      "after": "ea40c37f3c8768487756c4f19edc1a4654fc4723cc05a8b0a2bfec3fd8bc70bd"
+    },
+    "tests/test_workspace_setup.py": {
+      "before": "53bf94114c3f8bc418a0cefcafd26ff5465a6a6e15203da56bda5f28a9c66e84",
+      "after": "53bf94114c3f8bc418a0cefcafd26ff5465a6a6e15203da56bda5f28a9c66e84"
+    },
+    "tests/test_workspace_shared_bot.py": {
+      "before": "00a00aa42949c9f18ef4d7201f9592dc1f6be1f4325e00a3307cacd1f7bbcf44",
+      "after": "00a00aa42949c9f18ef4d7201f9592dc1f6be1f4325e00a3307cacd1f7bbcf44"
+    },
+    "tests/test_workspace_sign_only.py": {
+      "before": "38c966de6f648dd6db75a937b9160b69f535abbcf359d6be92a58d4228d20167",
+      "after": "38c966de6f648dd6db75a937b9160b69f535abbcf359d6be92a58d4228d20167"
+    },
+    "tests/test_workspace_sync.py": {
+      "before": "14e31552a4444873718d4d9122b8065262ccb2cdfeb615f1ba4835081cae54e9",
+      "after": "14e31552a4444873718d4d9122b8065262ccb2cdfeb615f1ba4835081cae54e9"
+    }
+  }
+}

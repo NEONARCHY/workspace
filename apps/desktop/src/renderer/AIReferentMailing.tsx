@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Textarea } from "@fluentui/react-components";
+import { Add20Regular, Building20Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import type {
   AIReferentAction,
   AIReferentMailingRecipient,
@@ -8,10 +9,11 @@ import type {
   AIReferentRoute,
 } from "@yuksalish/contracts";
 import { AIReferentRecipientPicker } from "./AIReferentRecipientPicker";
+import { Input } from "./WorkspaceInput";
 import { WorkspaceNotice } from "./WorkspaceNotice";
-import { WorkspaceSelect } from "./WorkspaceSelect";
 
 const emailPattern = /^[A-Za-z0-9_][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}$/;
+export const maximumMailingRecipients = 50;
 
 export function emailRoute(address: string): AIReferentRoute {
   return address.toLowerCase().endsWith("@exat.uz") ? "exat" : "webmail";
@@ -20,7 +22,7 @@ export function emailRoute(address: string): AIReferentRoute {
 export function parseMailingAddresses(value: string) {
   const parts = value.split(/[\s,;]+/).filter(Boolean);
   const unique = [...new Map(parts.map((part) => [part.toLowerCase(), part])).values()];
-  return { addresses: unique, invalid: parts.find((part) => !emailPattern.test(part)) };
+  return { addresses: unique, invalid: parts.find((part) => part.length > 300 || !emailPattern.test(part)) };
 }
 
 function channelName(route: AIReferentRoute) {
@@ -28,100 +30,171 @@ function channelName(route: AIReferentRoute) {
 }
 
 export type MailingDraftRecipient = AIReferentMailingRecipientInput & { readonly route: AIReferentRoute };
+export interface RecipientEntry {
+  readonly addresses: string;
+  readonly organization: string;
+}
+export const emptyRecipientEntry: RecipientEntry = { addresses: "", organization: "" };
+
+export function readRecipientEntry(entry: RecipientEntry) {
+  const { addresses, invalid } = parseMailingAddresses(entry.addresses);
+  if (invalid) return { error: `Проверьте адрес ${invalid}.` };
+  if (entry.addresses.trim() && !addresses.length) return { error: "Введите email получателя." };
+  return { recipients: addresses.map((address): MailingDraftRecipient => ({
+    address, organization: entry.organization.trim() || address, route: emailRoute(address),
+  })) };
+}
+
+export function appendRecipients(
+  current: readonly MailingDraftRecipient[], additions: readonly MailingDraftRecipient[], limit: number,
+): readonly MailingDraftRecipient[] | undefined {
+  const merged = new Map(current.map((recipient) => [recipient.address.trim().toLowerCase(), recipient]));
+  for (const recipient of additions) {
+    const key = recipient.address.trim().toLowerCase();
+    if (!merged.has(key)) merged.set(key, recipient);
+  }
+  return merged.size <= limit ? [...merged.values()] : undefined;
+}
 
 interface EditorProps {
   readonly token: string;
   readonly recipients: readonly MailingDraftRecipient[];
+  readonly entry: RecipientEntry;
+  readonly onEntryChange: (entry: RecipientEntry) => void;
   readonly onChange: (recipients: readonly MailingDraftRecipient[]) => void;
+  readonly maxRecipients: number;
+  readonly limitError: string;
   readonly disabled: boolean;
+  readonly onSaveToDirectory?: (recipient: MailingDraftRecipient) => Promise<AIReferentRecipient>;
 }
 
-export function AIReferentMailingEditor({ token, recipients, onChange, disabled }: EditorProps) {
-  const [directory, setDirectory] = useState<AIReferentRecipient>();
-  const [organization, setOrganization] = useState("");
-  const [address, setAddress] = useState("");
-  const [pickerVersion, setPickerVersion] = useState(0);
-  const [bulk, setBulk] = useState("");
+export function AIReferentRecipientEditor({
+  token, recipients, entry, onEntryChange, onChange, maxRecipients, limitError, disabled, onSaveToDirectory,
+}: EditorProps) {
+  const [showDirectory, setShowDirectory] = useState(false);
+  const [showOrganization, setShowOrganization] = useState(Boolean(entry.organization));
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const directoryId = useId();
+  const organizationId = useId();
+  const instructionsId = useId();
+  const addedAddresses = new Set(recipients.map(({ address }) => address.trim().toLowerCase()));
+  const entryForDirectory = showOrganization && onSaveToDirectory
+    ? readRecipientEntry(entry).recipients
+    : undefined;
+  const directoryCandidate = entryForDirectory?.length === 1 && entry.organization.trim().length >= 2
+    ? entryForDirectory[0]
+    : undefined;
 
   function add(items: readonly MailingDraftRecipient[]) {
-    const seen = new Set(recipients.map((item) => item.address.toLowerCase()));
-    for (const item of items) {
-      const key = item.address.toLowerCase();
-      if (seen.has(key)) { setError(`Адрес ${item.address} уже есть в списке.`); return false; }
-      seen.add(key);
-    }
-    if (seen.size > 50) { setError("В рассылке может быть до 50 адресатов."); return false; }
-    onChange([...recipients, ...items]);
+    const updated = appendRecipients(recipients, items, maxRecipients);
+    if (!updated) { setError(limitError); return false; }
     setError("");
+    if (updated.length === recipients.length) {
+      setNotice("Эти адреса уже в списке.");
+    } else {
+      setNotice("");
+      onChange(updated);
+    }
     return true;
   }
 
-  function addSelected() {
-    const value = address.trim();
-    if (!value || (!emailPattern.test(value) && (!directory || value.includes("@")))) {
-      setError("Выберите адрес из справочника или введите корректный email.");
-      return;
-    }
-    const route = emailPattern.test(value) ? emailRoute(value) : directory?.route;
-    if (!route) return;
-    if (add([{ address: value, organization: organization.trim() || value, directoryId: directory?.id, route }])) {
-      setDirectory(undefined);
-      setOrganization("");
-      setAddress("");
-      setPickerVersion((version) => version + 1);
+  function changeEntry(value: RecipientEntry) {
+    setError("");
+    setNotice("");
+    onEntryChange(value);
+  }
+
+  function addEntry() {
+    const parsed = readRecipientEntry(entry);
+    if (parsed.error) { setError(parsed.error); return; }
+    if (parsed.recipients && add(parsed.recipients)) onEntryChange(emptyRecipientEntry);
+  }
+
+  async function saveToDirectory(recipient: MailingDraftRecipient) {
+    if (!onSaveToDirectory) return;
+    if (!appendRecipients(recipients, [recipient], maxRecipients)) { setError(limitError); return; }
+    setError("");
+    setNotice("");
+    try {
+      const saved = await onSaveToDirectory(recipient);
+      const updated = appendRecipients(recipients, [{ ...recipient, directoryId: saved.id }], maxRecipients);
+      if (updated) onChange(updated);
+      onEntryChange(emptyRecipientEntry);
+      setNotice("Адрес сохранён в общем справочнике.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Не удалось сохранить адрес в справочнике.");
     }
   }
 
-  function addBulk() {
-    const addresses = bulk.split(/[\s,;]+/).filter(Boolean);
-    const invalid = addresses.find((value) => !emailPattern.test(value));
-    if (invalid) { setError(`Проверьте адрес ${invalid}.`); return; }
-    if (addresses.length && add(addresses.map((value) => ({
-      address: value, organization: value, route: emailRoute(value),
-    })))) setBulk("");
-  }
-
-  return <section className="ai-referent-mailing-editor" aria-label="Адресаты рассылки">
-    <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-    <AIReferentRecipientPicker
-      key={pickerVersion}
-      token={token}
-      organization={organization}
-      address={address}
-      onSelect={(entry) => {
-        setDirectory(entry);
-        setOrganization(entry.addressBookOrganization || entry.name);
-        setAddress(entry.addresses.length === 1 ? entry.addresses[0] ?? "" : "");
-        setError("");
-      }}
-      onManualChange={(name, value) => { setDirectory(undefined); setOrganization(name); setAddress(value); }}
-    />
-    </fieldset>
-    {directory && directory.addresses.length > 1 ? <label>
-      Адрес организации
-      <WorkspaceSelect aria-label="Адрес организации" value={address} disabled={disabled} onChange={(event) => setAddress(event.target.value)}>
-        <option value="">Выберите адрес</option>
-        {directory.addresses.map((value) => <option key={value} value={value}>{value}</option>)}
-      </WorkspaceSelect>
-    </label> : null}
-    <Button disabled={disabled || !address.trim()} onClick={addSelected}>Добавить получателя</Button>
-    <label>Вставить список email
-      <Textarea value={bulk} disabled={disabled} onChange={(_event, data) => setBulk(data.value)} />
-    </label>
-    <Button disabled={disabled || !bulk.trim()} onClick={addBulk}>Добавить список</Button>
-    {error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
-    <strong aria-live="polite">Получатели · {recipients.length}</strong>
-    {recipients.length ? <ul className="ai-referent-mailing-list">
-      {recipients.map((item) => <li key={item.address.toLowerCase()}>
-        <span>{item.organization === item.address ? item.address : `${item.organization} · ${item.address}`}
-          <small>{channelName(item.route)}</small>
+  return <section className="ai-referent-recipient-editor" aria-label="Получатели письма">
+    <div className="ai-referent-recipients-heading">
+      <strong>Получатели</strong>
+      <small aria-live="polite">В списке: {recipients.length} из {maxRecipients}</small>
+    </div>
+    {recipients.length ? <ul className="ai-referent-recipients-list" aria-label="Выбранные получатели">
+      {recipients.map((recipient) => <li key={recipient.address.trim().toLowerCase()}>
+        <span className="ai-referent-recipient-identity">
+          {recipient.organization && recipient.organization !== recipient.address
+            ? <strong>{recipient.organization}</strong>
+            : null}
+          <span>{recipient.address}</span>
         </span>
-        <Button size="small" disabled={disabled} aria-label={`Убрать ${item.address}`}
-          onClick={() => onChange(recipients.filter((recipient) => recipient !== item))}>Убрать</Button>
+        <span className="ai-referent-recipient-route" data-route={recipient.route}>{channelName(recipient.route)}</span>
+        <Button type="button" appearance="subtle" icon={<Dismiss20Regular />} disabled={disabled}
+          aria-label={`Убрать ${recipient.address}`}
+          onClick={() => {
+            onChange(recipients.filter((item) => item !== recipient));
+            setNotice("");
+            setError("");
+          }} />
       </li>)}
     </ul> : null}
-    <small>От 2 до 50 адресатов. Все получат один и тот же документ и приложения.</small>
+    <div className="ai-referent-recipient-entry">
+      <label>Ввести email
+        <Textarea value={entry.addresses} disabled={disabled} rows={2}
+          aria-describedby={instructionsId} placeholder="name@example.org"
+          onChange={(_, data) => changeEntry({ ...entry, addresses: data.value })}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && entry.addresses.trim()) {
+              event.preventDefault();
+              addEntry();
+            }
+          }} />
+      </label>
+      <small id={instructionsId}>Несколько адресов можно вставить через запятую, точку с запятой или с новой строки.</small>
+      {showOrganization ? <div id={organizationId}>
+        <label>Организация
+          <Input value={entry.organization} disabled={disabled} maxLength={300}
+            onChange={(_, data) => changeEntry({ ...entry, organization: data.value })} />
+        </label>
+      </div> : null}
+      <div className="ai-referent-recipient-actions">
+        <Button type="button" appearance="secondary" icon={<Add20Regular />} disabled={disabled || !entry.addresses.trim()}
+          onClick={addEntry}>Добавить</Button>
+        <Button type="button" appearance="subtle" icon={<Building20Regular />} disabled={disabled}
+          aria-expanded={showDirectory} aria-controls={directoryId}
+          onClick={() => setShowDirectory((shown) => !shown)}>{showDirectory ? "Скрыть справочник" : "Из справочника"}</Button>
+        {!showOrganization ? <Button type="button" appearance="subtle" disabled={disabled}
+          aria-expanded={showOrganization} aria-controls={organizationId}
+          onClick={() => setShowOrganization(true)}>Указать организацию</Button> : null}
+        {directoryCandidate && !addedAddresses.has(directoryCandidate.address.toLowerCase())
+          ? <Button type="button" appearance="subtle" disabled={disabled}
+            onClick={() => void saveToDirectory(directoryCandidate)}>Добавить в письмо и справочник</Button>
+          : null}
+      </div>
+    </div>
+    {error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
+    {notice ? <small className="ai-referent-recipient-notice" role="status">{notice}</small> : null}
+    {showDirectory ? <div id={directoryId}>
+      <AIReferentRecipientPicker token={token} addedAddresses={addedAddresses} disabled={disabled}
+        onAdd={(recipient, address) => {
+          add([{
+            address, organization: recipient.addressBookOrganization || recipient.name,
+            directoryId: recipient.id, route: emailPattern.test(address) ? emailRoute(address) : recipient.route,
+          }]);
+        }} />
+    </div> : null}
   </section>;
 }
 
