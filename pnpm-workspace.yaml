@@ -3,6 +3,8 @@ packages:
   - packages/*
 
 overrides:
+  # GHSA-ghv9-86vm-4v8m: escape Windows batch-file arguments safely.
+  "cross-spawn@>=7 <7.1.0": 7.1.0
   # Patched local fork: upstream has no fixed release for CVE-2026-112366.
   picomatch: file:vendor/picomatch
   # 2.2.27 recursively re-enters jsdom's Element.matches for state selectors.

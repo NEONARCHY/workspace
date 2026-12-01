@@ -51,6 +51,11 @@ metadata only; no real E-XAT send was attempted.
 
 ## Installation boundary
 
+The first full CI run also detected the newly published
+[cross-spawn Windows advisory](https://github.com/advisories/GHSA-ghv9-86vm-4v8m).
+The affected 7.x dependency is pinned to the patched 7.1.0 release through the
+workspace override and regenerated lockfile. Audit thresholds were not changed.
+
 No office/TEST deployment or production configuration change was performed. The
 operator must install the new robot and update Workspace using the coordinated
 steps in [the integration contract](../architecture/ai-referent-recipient-groups.md)
