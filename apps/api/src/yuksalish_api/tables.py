@@ -1595,6 +1595,13 @@ ai_referent_delivery_commands = sa.Table(
     sa.Column("completed_at", sa.DateTime(timezone=True)),
 )
 
+ai_referent_delivery_command_recipients = sa.Table(
+    "ai_referent_delivery_command_recipients",
+    metadata,
+    sa.Column("command_id", uuid_type, primary_key=True),
+    sa.Column("recipient_id", uuid_type, primary_key=True),
+)
+
 ai_referent_agents = sa.Table(
     "ai_referent_agents",
     metadata,

@@ -1305,6 +1305,25 @@ export interface AIReferentMailingRecipient extends AIReferentMailingRecipientIn
   readonly attempts: number;
 }
 
+export interface AIReferentGroupedDeliveryJob {
+  readonly kind: "send_group";
+  readonly id: string;
+  readonly leaseToken: string;
+  readonly letterId: string;
+  readonly route: AIReferentRoute;
+  readonly mailing: true;
+  readonly recipientOrganization: string;
+  readonly recipients: readonly Pick<AIReferentMailingRecipient, "id" | "address" | "organization">[];
+  readonly signedFile: { readonly id: string; readonly sha256: string } | null;
+  readonly files: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly role: string;
+    readonly sha256: string;
+    readonly byteSize: number;
+  }[];
+}
+
 export interface AIReferentDocumentCheck {
   readonly id: string;
   readonly status: "pending" | "checking" | "passed" | "failed";

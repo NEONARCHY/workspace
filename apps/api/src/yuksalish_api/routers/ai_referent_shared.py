@@ -46,6 +46,7 @@ from ..ai_referent_files_service import (
     store_packet_file,
 )
 from ..ai_referent_incoming_access import require_full_incoming_access
+from ..ai_referent_mailing import is_recipient_command
 from ..ai_referent_offline_blobs import stage_offline_blob
 from ..ai_referent_offline_numbers import reserve_offline_numbers
 from ..ai_referent_offline_replay import replay_offline_operation
@@ -914,7 +915,7 @@ async def upload_packet_file(
         job_owner = job["letter_id"] if job else None
         if job_owner != owner_id:
             raise HTTPException(403, "Файл не относится к заданию.")
-        if job is not None and job["recipient_id"] is not None:
+        if job is not None and is_recipient_command(job):
             raise HTTPException(403, "Утверждённый пакет рассылки уже зафиксирован.")
         if job is not None and job["kind"] == "sign_only":
             prefix = f"signed/{job_id}/"
@@ -956,12 +957,15 @@ async def post_claim(
     connection: Connection,
     agent_id: Annotated[str, Query(alias="agentId", pattern=r"^[A-Za-z0-9_.-]{1,128}$")],
     mailing_version: Annotated[int, Query(alias="mailingVersion", ge=0)] = 0,
+    grouped_mailing_version: Annotated[int, Query(alias="groupedMailingVersion", ge=0)] = 0,
 ) -> dict[str, object]:
+    mailing_supported = (
+        mailing_version == 1 and request.app.state.settings.ai_referent_mailing_enabled
+    )
     return {"job": await claim_job(
         connection, agent_id,
-        mailing_supported=(
-            mailing_version == 1 and request.app.state.settings.ai_referent_mailing_enabled
-        ),
+        mailing_supported=mailing_supported,
+        grouped_mailing_supported=mailing_supported and grouped_mailing_version == 1,
     )}
 
 

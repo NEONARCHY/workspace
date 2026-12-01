@@ -34,8 +34,10 @@ def anyio_backend():
 
 @pytest.mark.anyio
 @pytest.mark.postgres
-@pytest.mark.parametrize("reconcile", [False, True])
-async def test_mailing_http_shared_approval_and_independent_delivery(retry_engine, reconcile):
+@pytest.mark.parametrize("delivery", ["complete", "reconcile", "stop", "stop_in_flight"])
+async def test_mailing_http_shared_approval_and_independent_delivery(retry_engine, delivery):
+    reconcile = delivery == "reconcile"
+    stop_in_flight = delivery == "stop_in_flight"
     settings = zoom_settings(os.environ["YUKSALISH_TEST_DATABASE_URL"])
     settings.seed_demo_data = True
     settings.ai_referent_mailing_enabled = True
@@ -80,6 +82,8 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
             {"organization": "Second office", "address": "second@example.test"},
             {"organization": "Third office", "address": "third@exat.uz.example.test"},
         ]
+        if stop_in_flight:
+            entries.insert(1, {"organization": "Another E-XAT office", "address": "other@exat.uz"})
         create = {
             "subject": "Synthetic mailing", "route": "exat",
             "reviewerUserId": str(people["aziza"]["id"]),
@@ -106,9 +110,10 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         letter = drafts[0]
         letter_ids = [UUID(letter["id"])]
         assert drafts[1]["id"] == letter["id"]
-        assert [item["route"] for item in letter["mailingRecipients"]] == [
+        expected_routes = ["exat", "exat", "webmail", "webmail"] if stop_in_flight else [
             "exat", "webmail", "webmail",
         ]
+        assert [item["route"] for item in letter["mailingRecipients"]] == expected_routes
         path = f"/letters/{letter['id']}"
         upload = await client.put(
             f"/api/v1/attachments/ai_referent_letter/{letter['id']}", headers=author,
@@ -124,9 +129,12 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
                 "operationId": str(uuid4()), "mailing": True, **fields,
             })
 
-        async def claim(version=1):
+        async def claim(version=1, grouped=0):
             return (await call(
-                "POST", f"/agent/jobs/claim?agentId=mailing-test&mailingVersion={version}",
+                "POST", "/agent/jobs/claim", params={
+                    "agentId": "mailing-test", "mailingVersion": version,
+                    "groupedMailingVersion": grouped,
+                },
             ))["job"]
 
         async def complete(job, outcome, expected=204, **fields):
@@ -166,7 +174,7 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         assert await claim() is None
         await action("send", operator, expected=409)
         await action("release_delivery", author)
-        if not reconcile:
+        if not reconcile and not stop_in_flight:
             single = await call("POST", "/letters", author, expected=201, json={
                 "subject": "Synthetic single letter", "route": "exat",
                 "recipientOrganization": entries[0]["organization"],
@@ -200,39 +208,100 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         replay = await call("POST", path + "/actions", operator, json=request)
         assert first["revision"] == replay["revision"]
         assert await claim(version=0) is None
-        job = await claim()
+        job = await claim(grouped=int(stop_in_flight))
         assert job["route"] == "exat"
         assert job["signedFile"]["id"] == before["finalPdfFileId"]
         assert job["outgoingNumber"] == approved["outgoingNumber"]
+        if stop_in_flight:
+            assert job["kind"] == "send_group"
+            assert [item["id"] for item in job["recipients"]] == [
+                item["id"] for item in before["mailingRecipients"][:2]
+            ]
+            sending = await call("GET", path, operator)
+            assert [item["status"] for item in sending["mailingRecipients"]] == [
+                "sending", "sending", "queued", "queued",
+            ]
+            stopped = await action("stop_mailing", author)
+            assert stopped["status"] == "sending"
+            assert [item["status"] for item in stopped["mailingRecipients"]] == [
+                "sending", "sending", "stopped", "stopped",
+            ]
+            await call("POST", f"/agent/jobs/{job['id']}/heartbeat", expected=204, json={
+                "agentId": "mailing-test", "leaseToken": job["leaseToken"],
+            })
+            await complete(job, "sent")
+            await complete(job, "sent")
+            assert await claim(grouped=1) is None
+            result = await call("GET", path, author)
+            assert result["status"] == "failed" and result["sentAt"] is None
+            assert [item["status"] for item in result["mailingRecipients"]] == [
+                "sent", "sent", "stopped", "stopped",
+            ]
+            assert [item["attempts"] for item in result["mailingRecipients"]] == [1, 1, 0, 0]
+            async with retry_engine.begin() as connection:
+                await connection.execute(delete(ai_referent_letters).where(
+                    ai_referent_letters.c.id == UUID(letter["id"]),
+                ))
+            return
         await complete(job, "sent")
         await complete(job, "sent")
 
-        second = await claim()
-        assert second["route"] == "webmail"
-        assert second["signedFile"] == job["signedFile"]
+        assert await claim() is None  # Existing agents must not see a group as a single send.
+        if delivery == "stop":
+            stopped = await action("stop_mailing", author)
+            assert [item["status"] for item in stopped["mailingRecipients"]] == [
+                "sent", "stopped", "stopped",
+            ]
+        else:
+            second = await claim(grouped=1)
+            assert second["kind"] == "send_group"
+            assert second["route"] == "webmail"
+            assert second["signedFile"] == job["signedFile"]
+            assert not second["recipientAddress"] and "recipientId" not in second
+            assert [
+                (item["id"], item["address"], item["organization"]) for item in second["recipients"]
+            ] == [
+                (item["id"], item["address"], item["organization"])
+                for item in before["mailingRecipients"][1:]
+            ]
+            sending = await call("GET", path, operator)
+            assert [item["status"] for item in sending["mailingRecipients"]] == [
+                "sent", "sending", "sending",
+            ]
+            await call("PUT", f"/agent/files/outgoing/{letter['id']}", expected=403, params={
+                "agentId": "mailing-test", "leaseToken": second["leaseToken"],
+                "jobId": second["id"], "name": f"signed/{second['id']}.pdf",
+            }, content=b"%PDF-1.4 different packet")
         if reconcile:
+            confirmed, retryable = [item["id"] for item in second["recipients"]]
             async with retry_engine.begin() as connection:
                 await connection.execute(update(ai_referent_delivery_commands).where(
                     ai_referent_delivery_commands.c.id == UUID(second["id"]),
                 ).values(lease_until=datetime.now(UTC) - timedelta(minutes=1)))
-            assert await claim() is None
+            assert await claim(grouped=1) is None
             await complete(second, "sent", expected=409)
+            unresolved = await call("GET", path, operator)
+            assert unresolved["status"] == "delivery_unknown"
+            assert [item["status"] for item in unresolved["mailingRecipients"]] == [
+                "sent", "unknown", "unknown",
+            ]
             await action(
-                "retry_recipient", operator, expected=409, recipientId=second["recipientId"],
+                "retry_recipient", operator, expected=409, recipientId=retryable,
             )
             await action(
-                "confirm_recipient_not_sent", operator, recipientId=second["recipientId"],
+                "confirm_recipient_sent", operator, recipientId=confirmed,
+                comment="Checked acceptance in the external sent folder",
+            )
+            await action(
+                "confirm_recipient_not_sent", operator, recipientId=retryable,
                 comment="Checked the external sent folder",
             )
-            stopped = await action("stop_mailing", author)
-            assert [item["status"] for item in stopped["mailingRecipients"]] == [
-                "sent", "failed", "stopped",
-            ]
-            await action("retry_recipient", operator, recipientId=second["recipientId"],
+            await action("retry_recipient", operator, recipientId=confirmed, expected=409)
+            await action("retry_recipient", operator, recipientId=retryable,
                          comment="External sent folder verified")
             retried = await claim()
             assert retried["id"] != second["id"]
-            assert retried["recipientId"] == second["recipientId"]
+            assert retried["recipientId"] == retryable
             async with retry_engine.begin() as connection:
                 await connection.execute(update(users).where(
                     users.c.id == people["malika"]["id"],
@@ -247,16 +316,24 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
                         users.c.id == people["malika"]["id"],
                     ).values(status="active"))
             await complete(retried, "sent")
-        else:
+        elif delivery == "complete":
             await complete(second, "sent")
-            await complete(await claim(), "sent")
-        assert await claim() is None
+            await complete(second, "sent")
+            await complete(second, "failed", expected=409)
+        assert await claim(grouped=1) is None
         result = await call("GET", path, author)
         assert result["displayNumber"] == approved["displayNumber"]
-        assert result["status"] == ("failed" if reconcile else "sent")
+        assert result["status"] == ("failed" if delivery == "stop" else "sent")
+        assert bool(result["sentAt"]) == (delivery != "stop")
         assert [item["attempts"] for item in result["mailingRecipients"]] == (
-            [1, 2, 0] if reconcile else [1, 1, 1]
+            [1, 1, 2] if reconcile else [1, 0, 0] if delivery == "stop" else [1, 1, 1]
         )
+        if delivery != "stop":
+            group_outcome = "unknown" if reconcile else "sent"
+            assert {item["recipientId"] for item in result["events"]
+                    if item["eventType"] == f"mailing.recipient_{group_outcome}"} >= {
+                item["id"] for item in second["recipients"]
+            }
         async with retry_engine.begin() as connection:
             assert len((await connection.execute(
                 select(ai_referent_mailing_recipients.c.id).where(

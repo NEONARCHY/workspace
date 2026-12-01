@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import mimetypes
 import re
 import tempfile
 import threading
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -92,9 +95,7 @@ MENU = {
     "сменить язык": "legacy",
     "tilni almashtirish": "legacy",
 }
-EMAIL = re.compile(
-    r"[A-Za-z0-9_][A-Za-z0-9._%+\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}"
-)
+EMAIL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._%+\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*\.[A-Za-z]{2,}")
 
 
 def menu_action(text: str) -> str | None:
@@ -113,16 +114,52 @@ def button(text: str, data: str) -> dict[str, str]:
     return {"text": button_label(text, data), "callback_data": data}
 
 
+class DocumentDeliveryHold(WorkspaceError):
+    """A prior upload may have succeeded; automatic re-upload is forbidden."""
+
+
+def document_delivery_key(
+    actor: str,
+    letter: dict[str, Any],
+    entry: dict[str, Any],
+    digest: str,
+    *,
+    request_key: str = "",
+) -> str:
+    identity = [
+        str(actor),
+        letter["id"],
+        letter["status"],
+        entry["id"],
+        entry["source"],
+        digest,
+        request_key,
+    ]
+    return "document-delivery:" + hashlib.sha256(json.dumps(identity).encode("utf-8")).hexdigest()
+
+
 class SharedBot:
     def __init__(
-        self, telegram: Any, api: WorkspaceClient, state: State,
+        self,
+        telegram: Any,
+        api: WorkspaceClient,
+        state: State,
         offline: OfflineJournal | None = None,
+        *,
+        status_log: Any = None,
+        operator_ids: list[str] | None = None,
     ):
         self.telegram, self.api, self.state = telegram, api, state
         self.offline = offline
         self.offline_workflow = OfflineWorkflow(offline) if offline is not None else None
         self.offline_read = False
         self.wizard = LetterWizard(self)
+        self.status_log = status_log
+        self.operator_ids = tuple(dict.fromkeys(operator_ids or []))
+
+    def _delivery_log(self, event: str, **fields: Any) -> None:
+        if self.status_log is not None:
+            self.status_log(event, **fields)
 
     def offline_active(self) -> bool:
         state = self.offline.authority_state() if self.offline is not None else None
@@ -329,6 +366,92 @@ class SharedBot:
             self.offline.cache(actor, path, result)
         return result
 
+    def submit_delivery_confirmation(
+        self,
+        actor: str,
+        letter_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Server send attestations are distinct from autonomous external effects."""
+        action = payload["action"]
+        if action not in {"confirm_sent", "confirm_not_sent"}:
+            raise WorkspaceError("Недопустимое подтверждение доставки.", 422)
+        letter_id = str(UUID(letter_id))
+        if not self.offline_active() or (
+            self.offline is not None
+            and self.offline.external_effect_for_letter(letter_id) is not None
+        ):
+            try:
+                return self.request(actor, f"/letters/{letter_id}/actions", payload, "POST")
+            except WorkspaceError as error:
+                if not error.retryable:
+                    raise
+        if self.offline_workflow is None:
+            raise WorkspaceError("Не удалось сохранить подтверждение без локальной копии.", 503)
+        self.offline_workflow._actor(actor, "admin")
+        letter = self.offline_workflow.read(actor, letter_id)
+        if (
+            letter.get("status") != "delivery_unknown"
+            or letter.get("revision") != payload["expectedRevision"]
+            or action not in letter.get("availableActions", [])
+        ):
+            raise WorkspaceError(
+                "Сохранённая карточка изменилась. Обновите письмо после связи.", 409
+            )
+        key = f"delivery-confirmation:{actor}:{letter_id}:{payload['expectedRevision']}"
+        existing = self.state.get(key)
+        receipt = self.state.get("accepted:" + key)
+        if receipt is not None:
+            if receipt["payload"]["action"] != action or receipt["payload"].get(
+                "comment"
+            ) != payload.get("comment"):
+                raise WorkspaceError("Подтверждение этой версии уже записано в Workspace.", 409)
+            return receipt["result"]
+        if existing and (
+            existing["payload"]["action"] != action
+            or existing["payload"].get("comment") != payload.get("comment")
+        ):
+            raise WorkspaceError("Для этой версии уже сохранено другое подтверждение.", 409)
+        self.state.claim(key, {"actor": actor, "letterId": letter_id, "payload": payload})
+        return {"deferred": True}
+
+    def flush_delivery_confirmations(self) -> None:
+        if self.offline_active():
+            return
+        for key, record in self.state.pending("delivery-confirmation:"):
+            if record.get("blocked"):
+                continue
+            accepted = self.state.get("accepted:" + key)
+            if accepted is None:
+                try:
+                    accepted = self.api.request(
+                        f"/ai-referent/agent/letters/{record['letterId']}/actions",
+                        record["payload"],
+                        method="POST",
+                        telegram_id=record["actor"],
+                    )
+                except WorkspaceError as error:
+                    if error.retryable:
+                        return
+                    self.state.put(key, {**record, "blocked": True, "error": str(error)})
+                    self.system(
+                        record["actor"],
+                        "delivery-confirmation-" + record["letterId"],
+                        "Подтверждение не применено: права или версия письма изменились. "
+                        "Откройте актуальную карточку и проверьте результат. " + str(error),
+                    )
+                    continue
+                self.state.put(
+                    "accepted:" + key, {"payload": record["payload"], "result": accepted}
+                )
+            self.system(
+                record["actor"],
+                "delivery-confirmation-" + record["letterId"],
+                "Подтверждение доставки записано в Workspace. "
+                "Робот не выполнял повторную отправку.",
+            )
+            self.state.remove(key)
+
     def say(
         self, actor: str, text: str, rows: list[list[dict[str, str]]] | None = None
     ) -> int | None:
@@ -444,6 +567,63 @@ class SharedBot:
             self.clear_system(str(actor), key)
             self.state.remove(key)
 
+    def accept_send_decision(
+        self,
+        actor: str,
+        letter_id: str,
+        revision: int,
+        operation: str,
+        action: str,
+    ) -> None:
+        letter_id = str(UUID(letter_id))
+        receipt_key = f"send-decision:{actor}:{letter_id}:{action}:{revision}"
+        receipt = self.state.get(receipt_key)
+        repeated = receipt is not None
+        if receipt is None:
+            result = self.request(
+                actor,
+                f"/letters/{letter_id}/actions",
+                {"action": action, "expectedRevision": revision, "operationId": operation},
+                "POST",
+            )
+            # Persist acceptance before Telegram rendering. Its failure must not
+            # replay a business decision or be reported as a failed send.
+            receipt = {
+                "actor": actor,
+                "letter_id": letter_id,
+                "action": action,
+                "expected_revision": revision,
+                "operation_id": operation,
+                "accepted_at": datetime.now(UTC).isoformat(),
+            }
+            if isinstance(result, dict):
+                if isinstance(result.get("status"), str) and result["status"] in STATUSES:
+                    receipt["status"] = result["status"]
+                if type(result.get("revision")) is int:
+                    receipt["server_revision"] = result["revision"]
+            self.state.put(receipt_key, receipt)
+            self._delivery_log("workspace_send_decision_accepted", **receipt)
+        self.clear_system(actor, "confirm-" + letter_id)
+        if action == "mark_sent":
+            text = (
+                "Подтверждение ручной отправки уже принято."
+                if repeated
+                else "Подтверждение ручной отправки принято."
+            ) + "\nРобот обновляет журнал. Повторная отправка выполняться не будет."
+        else:
+            text = (
+                "Решение об отправке уже принято." if repeated else "Отправка в процессе."
+            ) + "\nРезультат и подписанный PDF появятся после подтверждения отправки."
+        self.system(
+            actor,
+            "letter-" + letter_id,
+            text,
+            [[button("Обновить этап", "g:" + UUID(letter_id).hex)]]
+            if action in {"send", "mark_sent"}
+            else [[button("Открыть актуальное письмо", "o:" + UUID(letter_id).hex)]],
+            letter_id=letter_id,
+        )
+
     def show(self, actor: str, letter_id: str) -> None:
         letter = self.request(actor, f"/letters/{UUID(letter_id)}")
         compact = UUID(letter["id"]).hex
@@ -471,39 +651,65 @@ class SharedBot:
             "На подпись" if letter.get("workflowKind") == "sign_only" else "Без номера"
         )
         destination = (
-            "Без отправки адресату\n" if letter.get("workflowKind") == "sign_only"
+            "Без отправки адресату\n"
+            if letter.get("workflowKind") == "sign_only"
             else (
                 f"Кому: {letter['recipientOrganization']}\n"
                 f"Адрес: {letter.get('recipientAddress') or 'Не указан'}\n"
             )
         )
-        route_names = list(dict.fromkeys(
-            [event["actorName"] for event in sorted(
-                letter.get("events", []), key=lambda event: event.get("createdAt", "")
-            ) if event.get("eventType") == "letter.approve" and event.get("actorName")]
-            + [name for name in (letter.get("reviewerName"), letter.get("finalReviewerName"))
-               if name]
-        ))
+        route_names = list(
+            dict.fromkeys(
+                [
+                    event["actorName"]
+                    for event in sorted(
+                        letter.get("events", []), key=lambda event: event.get("createdAt", "")
+                    )
+                    if event.get("eventType") == "letter.approve" and event.get("actorName")
+                ]
+                + [
+                    name
+                    for name in (letter.get("reviewerName"), letter.get("finalReviewerName"))
+                    if name
+                ]
+            )
+        )
         self.system(
             actor,
             "letter-" + letter["id"],
-            ("⚠️ Офлайн-копия: сведения могли измениться. Действия недоступны.\n"
-             if self.offline_read else "")
-            + ("📴 Автономный режим: действия сохраняются на ПК референта.\n"
-               if self.offline_active() else "")
+            (
+                "⚠️ Офлайн-копия: сведения могли измениться. Действия недоступны.\n"
+                if self.offline_read
+                else ""
+            )
+            + (
+                "📴 Автономный режим: действия сохраняются на ПК референта.\n"
+                if self.offline_active()
+                else ""
+            )
             + f"{number} · {STATUSES[letter['status']]}\n"
             f"{letter['subject'] or letter.get('displayNumber') or 'Тема — исходящий номер'}\n"
             f"{destination}"
             f"Отправитель: {letter.get('createdByName') or 'Не указан'}\n"
             f"Канал: {letter.get('route', '—').upper()}\n"
             f"Маршрут: {' → '.join(route_names) or 'Не назначен'}"
-            + (" → отправитель (финальная отправка)"
-               if letter.get("workflowKind") != "sign_only" else "")
+            + (
+                " → отправитель (финальная отправка)"
+                if letter.get("workflowKind") != "sign_only"
+                else ""
+            )
             + (f"\nКомментарий: {latest}" if latest else "")
             + (f"\nСлужебная заметка: {letter['note']}" if letter.get("note") else "")
-            + (f"\n{letter['submissionBlockReason']}"
-               if letter.get("canEdit") and letter.get("submissionBlockReason") else "")
-            + (f"\n{letter['deliveryError']}" if letter.get("deliveryError") else ""),
+            + (
+                f"\n{letter['submissionBlockReason']}"
+                if letter.get("canEdit") and letter.get("submissionBlockReason")
+                else ""
+            )
+            + (
+                f"\n{letter['deliveryError']}"
+                if letter.get("deliveryError") and letter["deliveryError"] != latest
+                else ""
+            ),
             rows,
             letter_id=letter["id"],
             revision=letter["revision"],
@@ -623,6 +829,249 @@ class SharedBot:
                 selected.insert(0, max(signed, key=lambda entry: entry["createdAt"]))
         return selected
 
+    @staticmethod
+    def _check_document_size(entry: dict[str, Any], size: int = 0) -> None:
+        from src.outgoing.telegram_delivery import TELEGRAM_DOCUMENT_UPLOAD_LIMIT_BYTES
+
+        if max(int(entry.get("byteSize", 0)), size) > TELEGRAM_DOCUMENT_UPLOAD_LIMIT_BYTES:
+            raise WorkspaceError(
+                f"Документ {Path(entry['name']).name} больше лимита отправки Telegram "
+                "(50 МБ). Откройте файл в Workspace."
+            )
+
+    def _deliver_document(
+        self,
+        actor: str,
+        letter: dict[str, Any],
+        entry: dict[str, Any],
+        content: bytes,
+        receipt_key: str,
+        *,
+        caption: str,
+        file_name: str | None = None,
+        automatic: bool = True,
+    ) -> None:
+        from src.outgoing.telegram_delivery import (
+            TelegramApiRequestError,
+            TelegramDocumentDeliveryError,
+            document_delivery_receipt,
+        )
+
+        # Historical boolean receipts stay intact: they cannot be upgraded by resending.
+        if self.state.get(receipt_key):
+            return
+        self._check_document_size(entry, len(content))
+        digest = hashlib.sha256(content).hexdigest()
+        if entry.get("sha256") and digest != str(entry["sha256"]).lower():
+            raise WorkspaceError(
+                "Контрольная сумма документа не совпала. Доставка не подтверждена."
+            )
+        guard_key = document_delivery_key(
+            actor,
+            letter,
+            entry,
+            digest,
+            request_key="" if automatic else receipt_key,
+        )
+        previous = self.state.get(guard_key)
+        if previous is not None:
+            if previous.get("status") in {"confirmed", "operator_confirmed"}:
+                self.state.put(receipt_key, previous["receipt"])
+                return
+            if (
+                previous.get("status") == "unknown"
+                and previous.get("error") == "Telegram document filename does not match"
+            ):
+                observed = previous.get("observed_response", {})
+                if (
+                    isinstance(observed, dict)
+                    and type(observed.get("file_size")) is int
+                    and observed["file_size"] == len(content)
+                    and previous.get("metadata", {}).get("sha256") == digest
+                ):
+                    try:
+                        recovered = document_delivery_receipt(
+                            {
+                                "ok": True,
+                                "result": {
+                                    "message_id": observed.get("message_id"),
+                                    "chat": {"id": observed.get("recipient")},
+                                    "document": observed,
+                                },
+                            },
+                            actor,
+                            file_name or Path(entry["name"]).name,
+                            len(content),
+                        )
+                    except TelegramDocumentDeliveryError:
+                        pass
+                    else:
+                        recovered.update(
+                            letter_id=letter["id"],
+                            status=letter["status"],
+                            source_file_id=entry["id"],
+                            source=entry["source"],
+                            sha256=digest,
+                            recovered_from_saved_response=True,
+                        )
+                        self.state.put_many(
+                            [
+                                (
+                                    guard_key,
+                                    {
+                                        "status": "confirmed",
+                                        "receipt": recovered,
+                                        "previous_record": previous,
+                                    },
+                                ),
+                                (receipt_key, recovered),
+                            ]
+                        )
+                        self._delivery_log("workspace_document_receipt_recovered", **recovered)
+                        return
+            self._report_document_hold(guard_key, previous)
+            raise DocumentDeliveryHold(
+                "Передача документа требует сверки; автоматический повтор заблокирован."
+            )
+        metadata = {
+            "letter_id": letter["id"],
+            "status": letter["status"],
+            "recipient": actor,
+            "source_file_id": entry["id"],
+            "source": entry["source"],
+            "sha256": digest,
+            "file_name": file_name or Path(entry["name"]).name,
+            "file_size": len(content),
+        }
+        with tempfile.TemporaryDirectory(prefix="referent-document-") as folder:
+            name = file_name or Path(entry["name"]).name
+            path = Path(folder) / name
+            path.write_bytes(content)
+            if not self.state.claim(
+                guard_key,
+                {
+                    "status": "sending",
+                    "metadata": metadata,
+                    "started_at": datetime.now(UTC).isoformat(),
+                },
+            ):
+                raise DocumentDeliveryHold(
+                    "Передача этого документа уже начата; повтор заблокирован."
+                )
+            try:
+                response = self.telegram.send_document(actor, path, caption=caption)
+                receipt = document_delivery_receipt(response, actor, name, len(content))
+            except TelegramApiRequestError as exc:
+                if 400 <= exc.status < 500:
+                    # An explicit API rejection is not an ambiguous network outcome.
+                    self.state.remove(guard_key)
+                    raise
+                record = {"status": "unknown", "metadata": metadata, "error": safe_error_text(exc)}
+                self.state.put(guard_key, record)
+                self._report_document_hold(guard_key, record)
+                raise DocumentDeliveryHold(
+                    "Результат передачи документа неизвестен; повтор заблокирован."
+                ) from exc
+            except Exception as exc:
+                record = {"status": "unknown", "metadata": metadata, "error": safe_error_text(exc)}
+                if isinstance(exc, TelegramDocumentDeliveryError):
+                    record["observed_response"] = exc.evidence
+                self.state.put(guard_key, record)
+                self._report_document_hold(guard_key, record)
+                raise DocumentDeliveryHold(
+                    "Результат передачи документа неизвестен; повтор заблокирован."
+                ) from exc
+        receipt.update(
+            letter_id=letter["id"],
+            status=letter["status"],
+            source_file_id=entry["id"],
+            source=entry["source"],
+            sha256=digest,
+        )
+        self.state.put_many(
+            [(guard_key, {"status": "confirmed", "receipt": receipt}), (receipt_key, receipt)]
+        )
+        self._delivery_log("workspace_document_delivered", **receipt)
+
+    def _report_document_hold(self, guard_key: str, record: dict[str, Any]) -> None:
+        metadata = record.get("metadata", {})
+        if self.state.claim(
+            guard_key + ":hold-log",
+            {
+                "logged_at": datetime.now(UTC).isoformat(),
+            },
+        ):
+            self._delivery_log("workspace_document_repeat_blocked", **metadata)
+        for actor in getattr(self, "operator_ids", ()):
+            key = guard_key + ":operator-alert:" + actor
+            if not self.state.claim(key, {"attempted_at": datetime.now(UTC).isoformat()}):
+                continue
+            try:
+                self.say(
+                    actor,
+                    "Передача файла в Telegram требует сверки. "
+                    "Автоматические повторы остановлены.\n"
+                    f"Письмо: {metadata.get('letter_id', '')}\n"
+                    f"Получатель: {metadata.get('recipient', '')}\n"
+                    f"Файл: {metadata.get('file_name', '')}",
+                )
+            except Exception as exc:
+                self._delivery_log(
+                    "workspace_document_hold_alert_failed",
+                    recipient=actor,
+                    detail=safe_error_text(exc),
+                )
+
+    def _deliver_current_documents(self, actor: str, letter: dict[str, Any]) -> None:
+        packet = self.request(actor, f"/packets/outgoing/{letter['id']}")
+        candidates = self.current_documents(letter, packet["files"])
+        final = letter["status"] in {"referent_review_pending", "awaiting_final_send", "sent"}
+        roles = {item["id"]: item.get("documentRole") for item in letter.get("attachments", [])}
+        required_roles = (
+            {"additional"}
+            if letter["status"] == "referent_review_pending"
+            else set()
+            if final
+            else {"primary", "additional"}
+        )
+        required = {file_id for file_id, role in roles.items() if role in required_roles}
+        available = {entry["id"] for entry in candidates}
+        if (
+            not required.issubset(available)
+            or (not final and not any(roles.get(entry["id"]) == "primary" for entry in candidates))
+            or (final and not any(entry["source"] == "packet" for entry in candidates))
+        ):
+            raise WorkspaceError(
+                "В пакете отсутствует обязательный документ письма. Доставка не подтверждена."
+            )
+        holds: list[DocumentDeliveryHold] = []
+        for entry in candidates:
+            receipt_key = f"notice-file:{actor}:{letter['id']}:{letter['status']}:{entry['id']}"
+            if self.state.get(receipt_key):
+                continue
+            self._check_document_size(entry)
+            content = self.download_packet_file(
+                actor, "outgoing", letter["id"], entry["id"], entry["source"]
+            )
+            name = None
+            if entry["source"] == "packet":
+                title = letter.get("displayNumber") or letter["subject"] or "letter"
+                name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title)[:100] + ".pdf"
+            try:
+                self._deliver_document(
+                    actor,
+                    letter,
+                    entry,
+                    content,
+                    receipt_key,
+                    caption="Документ письма",
+                    file_name=name,
+                )
+            except DocumentDeliveryHold as exc:
+                holds.append(exc)
+        if holds:
+            raise holds[0]
+
     def deliver_comments(
         self, actor: str, letter: dict[str, Any], *, event_id: str | None = None
     ) -> None:
@@ -652,15 +1101,21 @@ class SharedBot:
                     ogg = audio["contentType"] == "audio/ogg"
                     path = Path(folder) / ("Комментарий.ogg" if ogg else "Комментарий.webm")
                     path.write_bytes(content)
-                    response = (
-                        self.telegram._multipart_api(
+                    if ogg:
+                        response = self.telegram._multipart_api(
                             "sendVoice", {"chat_id": actor, "caption": caption}, "voice", path
                         )
-                        if ogg
-                        else self.telegram.send_document(actor, path, caption=caption)
-                    )
-                    if response.get("ok") is False:
-                        raise WorkspaceError("Telegram не принял голосовой комментарий.")
+                        if response.get("ok") is False:
+                            raise WorkspaceError("Telegram не принял голосовой комментарий.")
+                    else:
+                        self._deliver_document(
+                            actor,
+                            letter,
+                            {"id": audio["id"], "name": path.name, "source": "comment"},
+                            content,
+                            receipt + ":document",
+                            caption=caption,
+                        )
             if event.get("comment"):
                 self.say(actor, caption + "\n" + event["comment"])
             self.state.put(receipt, True)
@@ -690,27 +1145,29 @@ class SharedBot:
                 else:
                     continue
             elif kind in {
-                "letter.prepared", "letter.signed", "letter.dispatched",
+                "letter.prepared",
+                "letter.signed",
+                "letter.dispatched",
                 "letter.external_result",
             }:
                 reader = operation["actor_id"]
                 if kind in {"letter.dispatched", "letter.external_result"}:
                     reader = next(
-                        (item["telegramId"] for item in actors
-                         if item["userId"] == payload["creatorUserId"]), reader,
+                        (
+                            item["telegramId"]
+                            for item in actors
+                            if item["userId"] == payload["creatorUserId"]
+                        ),
+                        reader,
                     )
-                letter = self.offline_workflow.read(
-                    reader, operation["letter_id"]
-                )
+                letter = self.offline_workflow.read(reader, operation["letter_id"])
                 recipient_ids = [letter["createdByUserId"]]
                 if (
-                    (kind in {"letter.prepared", "letter.dispatched"}
-                     and letter["status"] == "referent_review_pending")
-                    or kind == "letter.external_result"
-                ):
+                    kind in {"letter.prepared", "letter.dispatched"}
+                    and letter["status"] == "referent_review_pending"
+                ) or kind == "letter.external_result":
                     recipient_ids.extend(
-                        item["userId"] for item in actors
-                        if "admin" in item["moduleActions"]
+                        item["userId"] for item in actors if "admin" in item["moduleActions"]
                     )
             else:
                 continue
@@ -727,47 +1184,72 @@ class SharedBot:
                     if error.status in {403, 404}:
                         continue
                     raise
+                held = False
+                if kind == "letter.action" and (
+                    (
+                        payload.get("action") in {"submit", "approve"}
+                        and current["status"] == "pending_review"
+                        and current.get("reviewerUserId") == user_id
+                    )
+                    or (
+                        payload.get("action") == "return_for_revision"
+                        and current["status"] == "needs_revision"
+                        and current.get("createdByUserId") == user_id
+                    )
+                ):
+                    try:
+                        self._deliver_current_documents(recipient, current)
+                    except DocumentDeliveryHold:
+                        held = True
                 if kind == "letter.prepared":
-                    if current["status"] not in {
-                        "awaiting_final_send", "referent_review_pending"
-                    }:
+                    if current["status"] not in {"awaiting_final_send", "referent_review_pending"}:
                         self.state.put(key, True)
                         continue
                     packet = self.offline_workflow.packet(recipient, current["id"])
                     signed = next(
-                        (item for item in packet["files"]
-                         if item["id"] == current.get("finalPdfFileId")
-                         and item["source"] == "packet"), None,
+                        (
+                            item
+                            for item in packet["files"]
+                            if item["id"] == current.get("finalPdfFileId")
+                            and item["source"] == "packet"
+                        ),
+                        None,
                     )
-                    if signed is None or signed["byteSize"] > 20 * 1024 * 1024:
+                    if signed is None:
                         raise WorkspaceError("Подписанный PDF недоступен через Telegram.", 503)
                     file_key = key + ":pdf"
                     if not self.state.get(file_key):
+                        self._check_document_size(signed)
                         content = self.offline_workflow.packet_file(
                             recipient, current["id"], signed["id"], "packet"
                         )
-                        with tempfile.TemporaryDirectory(prefix="offline-signed-") as folder:
-                            title = current.get("displayNumber") or current["subject"] or "letter"
-                            name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title)[:100] + ".pdf"
-                            path = Path(folder) / name
-                            path.write_bytes(content)
-                            response = self.telegram.send_document(
-                                recipient, path, caption="Подписанный PDF · автономный режим"
+                        title = current.get("displayNumber") or current["subject"] or "letter"
+                        name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title)[:100] + ".pdf"
+                        try:
+                            self._deliver_document(
+                                recipient,
+                                current,
+                                signed,
+                                content,
+                                file_key,
+                                caption="Подписанный PDF · автономный режим",
+                                file_name=name,
                             )
-                            if response.get("ok") is False:
-                                raise WorkspaceError("Telegram не подтвердил доставку PDF.")
-                        self.state.put(file_key, True)
+                        except DocumentDeliveryHold:
+                            held = True
                 if kind == "letter.signed":
                     if current["status"] != "signed":
                         self.state.put(key, True)
                         continue
                     packet = self.offline_workflow.packet(recipient, current["id"])
                     pages = sorted(
-                        (item for item in packet["files"]
-                         if item["source"] == "packet"
-                         and item["name"].startswith(
-                             "signed/" + payload["commandId"] + "/"
-                         )), key=lambda item: item["name"],
+                        (
+                            item
+                            for item in packet["files"]
+                            if item["source"] == "packet"
+                            and item["name"].startswith("signed/" + payload["commandId"] + "/")
+                        ),
+                        key=lambda item: item["name"],
                     )
                     if len(pages) != len(payload["pages"]):
                         raise WorkspaceError("Не все подписанные страницы сохранены.", 503)
@@ -775,32 +1257,33 @@ class SharedBot:
                         file_key = f"{key}:page:{page['id']}"
                         if self.state.get(file_key):
                             continue
-                        if page["byteSize"] > 20 * 1024 * 1024:
-                            raise WorkspaceError(
-                                "Подписанная страница больше лимита Telegram.", 503
-                            )
+                        self._check_document_size(page)
                         content = self.offline_workflow.packet_file(
                             recipient, current["id"], page["id"], "packet"
                         )
-                        with tempfile.TemporaryDirectory(prefix="offline-signed-page-") as folder:
-                            path = Path(folder) / Path(page["name"]).name
-                            path.write_bytes(content)
-                            response = self.telegram.send_document(
-                                recipient, path,
-                                caption=f"Подписанная страница {index}/{len(pages)}",
+                        try:
+                            self._deliver_document(
+                                recipient,
+                                current,
+                                page,
+                                content,
+                                file_key,
+                                caption=f"Подписанный документ {index}/{len(pages)}",
                             )
-                            if response.get("ok") is False:
-                                raise WorkspaceError("Telegram не подтвердил доставку страницы.")
-                        self.state.put(file_key, True)
+                        except DocumentDeliveryHold:
+                            held = True
+                            continue
                         delivered += 1
                         if delivered >= 30:
                             return
                 if kind == "letter.action" and payload.get("action") == "return_for_revision":
-                    event_id = str(uuid5(
-                        NAMESPACE_URL, "ai-offline-event:" + operation["operation_id"]
-                    ))
+                    event_id = str(
+                        uuid5(NAMESPACE_URL, "ai-offline-event:" + operation["operation_id"])
+                    )
                     self.deliver_comments(recipient, current, event_id=event_id)
                 self.show(recipient, current["id"])
+                if held:
+                    continue
                 self.state.put(key, True)
                 delivered += 1
         for effect in self.offline.unresolved_external_effects():
@@ -819,12 +1302,82 @@ class SharedBot:
                 )
                 self.state.put(key, True)
 
+    def mailing_notification(self, item: dict[str, Any]) -> None:
+        receipt = f"notice-text:{item['id']}"
+        if not self.state.get(receipt):
+            url = item.get("workspaceUrl")
+            rows = [[{"text": "Открыть в Workspace", "url": url}]] if url else None
+            try:
+                response = self.telegram.send_message(
+                    item["telegramId"],
+                    item["text"] + "\nОткройте «Исходящие» в Workspace.",
+                    reply_markup={"inline_keyboard": rows} if rows else None,
+                )
+                if response.get("ok") is False:
+                    raise WorkspaceError("Telegram не принял уведомление о рассылке.")
+            except Exception as exc:
+                self._ack_notification(item, False, type(exc).__name__)
+                return
+            self.state.put(receipt, True)
+        self._ack_notification(item, True, "")
+
+    def _pending_notifications(self) -> list[dict[str, Any]]:
+        pending = dict(self.state.pending("notice-pending:"))
+        try:
+            claimed = self.api.request(
+                "/ai-referent/agent/notifications/claim?mailingVersion=1", method="POST"
+            ).get("notifications", [])
+        except WorkspaceError as exc:
+            if not exc.retryable or not pending:
+                raise
+            failure = {"error": type(exc).__name__, "detail": safe_error_text(exc)}
+            if self.state.get("notice-claim-error") != failure:
+                self.state.put("notice-claim-error", failure)
+                self._delivery_log("workspace_notification_claim_deferred", **failure)
+        else:
+            self.state.remove("notice-claim-error")
+            # Save the whole claimed batch before delivery. A failed acknowledgement
+            # or process restart must not strand its remaining recipients until expiry.
+            values = [("notice-pending:" + item["id"], item) for item in claimed]
+            self.state.put_many(values)
+            pending.update(values)
+        return list(pending.values())
+
+    def _ack_notification(self, item: dict[str, Any], delivered: bool, error: str) -> None:
+        pending_key = "notice-pending:" + item["id"]
+        error_key = "notice-ack-error:" + item["id"]
+        try:
+            self.api.request(
+                f"/ai-referent/agent/notifications/{item['id']}/ack",
+                {"leaseToken": item["leaseToken"], "delivered": delivered, "error": error},
+                method="POST",
+            )
+        except Exception as exc:
+            failure = {
+                "error": type(exc).__name__,
+                "detail": safe_error_text(exc),
+                "recipient": item["telegramId"],
+                "letter_id": item["letterId"],
+            }
+            if self.state.get(error_key) != failure:
+                self.state.put(error_key, failure)
+                self._delivery_log("workspace_notification_ack_deferred", **failure)
+            if isinstance(exc, WorkspaceError):
+                if exc.status in {404, 409}:
+                    # The server has completed or re-leased this notice. Keep the
+                    # delivery receipts, but never retry an obsolete lease token.
+                    self.state.remove(pending_key)
+                    self.state.remove(error_key)
+                elif exc.status in {401, 403}:
+                    raise
+        else:
+            self.state.remove(pending_key)
+            self.state.remove(error_key)
+
     def notifications(self) -> None:
         self.wizard.poll_checks()
         self.clean_obsolete_controls()
-        for item in self.api.request(
-            "/ai-referent/agent/notifications/claim?mailingVersion=1", method="POST"
-        ).get("notifications", []):
+        for item in self._pending_notifications():
             if item.get("mailing"):
                 self.mailing_notification(item)
                 continue
@@ -858,44 +1411,7 @@ class SharedBot:
                         "awaiting_final_send",
                         "sent",
                     }:
-                        packet = self.request(
-                            item["telegramId"], f"/packets/outgoing/{item['letterId']}"
-                        )
-                        candidates = self.current_documents(letter, packet["files"])
-                        for entry in candidates:
-                            file_receipt = (
-                                f"notice-file:{item['telegramId']}:{letter['id']}:"
-                                f"{letter['status']}:{entry['id']}"
-                            )
-                            if self.state.get(file_receipt):
-                                continue
-                            if int(entry.get("byteSize", 0)) > 20 * 1024 * 1024:
-                                continue
-                            content = self.api.transfer(
-                                f"/ai-referent/agent/packets/outgoing/{item['letterId']}/files/"
-                                f"{entry['id']}?source={entry['source']}",
-                                telegram_id=item["telegramId"],
-                            )
-                            if len(content) > 20 * 1024 * 1024:
-                                continue
-                            with tempfile.TemporaryDirectory(prefix="referent-review-") as folder:
-                                name = Path(entry["name"]).name
-                                if entry["source"] == "packet":
-                                    title = (
-                                        letter.get("displayNumber") or letter["subject"] or "letter"
-                                    )
-                                    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", title)[:100]
-                                    name += ".pdf"
-                                path = Path(folder) / name
-                                path.write_bytes(content)
-                                response = self.telegram.send_document(
-                                    item["telegramId"], path, caption="Документ письма"
-                                )
-                                if response.get("ok") is False:
-                                    raise WorkspaceError(
-                                        "Telegram не подтвердил доставку документа."
-                                    )
-                            self.state.put(file_receipt, True)
+                        self._deliver_current_documents(item["telegramId"], letter)
                     self.show(item["telegramId"], item["letterId"])
                     self.state.put(action_receipt, True)
                 if letter.get("workflowKind") == "sign_only" and letter["status"] == "signed":
@@ -904,64 +1420,50 @@ class SharedBot:
                         telegram_id=item["telegramId"],
                     )
                     signed = sorted(
-                        (entry for entry in packet["files"]
-                         if entry["source"] == "packet"
-                         and entry["name"].startswith("signed/")),
+                        (
+                            entry
+                            for entry in packet["files"]
+                            if entry["source"] == "packet" and entry["name"].startswith("signed/")
+                        ),
                         key=lambda entry: entry["name"],
                     )
+                    if not signed:
+                        raise WorkspaceError("Подписанный документ отсутствует в пакете.")
                     for entry in signed:
                         receipt_key = f"signed-notice:{item['id']}:{entry['id']}"
                         if self.state.get(receipt_key):
                             continue
+                        self._check_document_size(entry)
                         content = self.api.transfer(
                             f"/ai-referent/agent/packets/outgoing/{item['letterId']}/files/"
                             f"{entry['id']}?source=packet",
                             telegram_id=item["telegramId"],
                         )
-                        if len(content) > 20 * 1024 * 1024:
-                            raise WorkspaceError(
-                                "PDF больше лимита Telegram; откройте его в Workspace."
-                            )
-                        with tempfile.TemporaryDirectory(prefix="signed-letter-") as directory:
-                            path = Path(directory) / Path(entry["name"]).name
-                            path.write_bytes(content)
-                            response = self.telegram.send_document(
-                                item["telegramId"], path, caption="Подписанное письмо"
-                            )
-                            if response.get("ok") is False:
-                                raise WorkspaceError("Telegram не подтвердил доставку PDF.")
-                        self.state.put(receipt_key, True)
+                        self._deliver_document(
+                            item["telegramId"],
+                            letter,
+                            entry,
+                            content,
+                            receipt_key,
+                            caption="Подписанное письмо",
+                        )
                 delivered = True
+                self.state.remove(f"notice-error:{item['id']}")
             except Exception as exc:
                 error = type(
                     exc
                 ).__name__  # Never put Telegram's token-containing URL in server logs.
-            self.acknowledge_notification(item, delivered, error)
-
-    def acknowledge_notification(self, item: dict[str, Any], delivered: bool, error: str) -> None:
-        self.api.request(
-            f"/ai-referent/agent/notifications/{item['id']}/ack",
-            {"leaseToken": item["leaseToken"], "delivered": delivered, "error": error},
-            method="POST",
-        )
-
-    def mailing_notification(self, item: dict[str, Any]) -> None:
-        receipt = f"notice-text:{item['id']}"
-        if not self.state.get(receipt):
-            url = item.get("workspaceUrl")
-            rows = [[{"text": "Открыть в Workspace", "url": url}]] if url else None
-            try:
-                response = self.telegram.send_message(
-                    item["telegramId"], item["text"] + "\nОткройте «Исходящие» в Workspace.",
-                    reply_markup={"inline_keyboard": rows} if rows else None,
-                )
-                if response.get("ok") is False:
-                    raise WorkspaceError("Telegram не принял уведомление о рассылке.")
-            except Exception as exc:
-                self.acknowledge_notification(item, False, type(exc).__name__)
-                return
-            self.state.put(receipt, True)
-        self.acknowledge_notification(item, True, "")
+                failure = {
+                    "error": error,
+                    "detail": safe_error_text(exc),
+                    "recipient": item["telegramId"],
+                    "letter_id": item["letterId"],
+                }
+                error_key = f"notice-error:{item['id']}"
+                if self.state.get(error_key) != failure:
+                    self.state.put(error_key, failure)
+                    self._delivery_log("workspace_notification_delivery_failed", **failure)
+            self._ack_notification(item, delivered, error)
 
     def files(self, actor: str, kind: str, owner: str, offset: int = 0) -> None:
         packet = self.request(actor, f"/packets/{kind}/{UUID(owner)}")
@@ -972,16 +1474,21 @@ class SharedBot:
                 f"file-button:{actor}:{reference}",
                 {"kind": kind, "owner": str(UUID(owner)), "file": item},
             )
-            rows.append([button(item["name"].split("/")[-1][:45], f"g:{reference}")])
+            rows.append([button(item["name"].split("/")[-1][:45], f"doc:{reference}")])
         if offset + 12 < len(packet["files"]):
             rows.append([button("Далее", f"f:{kind[0]}:{UUID(owner).hex}:{offset + 12}")])
         self.say(
             actor,
-            ("Пакет документов · только локально сохранённые файлы"
-             if self.offline_active() else "Пакет документов")
-            if rows else (
+            (
+                "Пакет документов · только локально сохранённые файлы"
+                if self.offline_active()
+                else "Пакет документов"
+            )
+            if rows
+            else (
                 "Файлы пока не сохранены на ПК референта."
-                if self.offline_active() else "Файлы пока не синхронизированы."
+                if self.offline_active()
+                else "Файлы пока не синхронизированы."
             ),
             rows,
         )
@@ -1047,7 +1554,24 @@ class SharedBot:
         context = self.state.get(key, {})
         try:
             if callback:
-                self.telegram.answer_callback_query(callback["id"])
+                try:
+                    self.telegram.answer_callback_query(callback["id"])
+                except RuntimeError as error:
+                    detail = str(error).lower()
+                    # A callback acknowledgement can expire during durable replay;
+                    # the action still needs the usual API rights/revision checks.
+                    expired = detail.startswith(
+                        "telegram api answercallbackquery failed (400):"
+                    ) and any(
+                        marker in detail
+                        for marker in (
+                            "query is too old",
+                            "response timeout expired",
+                            "query id is invalid",
+                        )
+                    )
+                    if not expired:
+                        raise
                 data = str(callback.get("data") or "").split(":")
                 if data[0] == "f" and len(data) > 1 and data[1] == "a":
                     raise WorkspaceError("Архив доступен только в Workspace.")
@@ -1056,7 +1580,7 @@ class SharedBot:
                 if data[0] == "o":
                     self.state.remove("wizard:" + actor)
                     self.show(actor, data[1])
-                elif data[0] == "g":
+                elif data[0] == "g" and not self.state.get(f"file-button:{actor}:{data[1]}"):
                     self.show_progress(actor, data[1])
                 elif data[0] == "list":
                     self.history(actor, data[1], int(data[2]))
@@ -1082,8 +1606,11 @@ class SharedBot:
                     context["step"] = "recipient_search"
                     self.state.put(key, context)
                     self.say(actor, "Напишите название организации или адрес для поиска.")
-                elif (data[0] == "m" and data[1] == "organization"
-                      and context.get("step") == "recipient"):
+                elif (
+                    data[0] == "m"
+                    and data[1] == "organization"
+                    and context.get("step") == "recipient"
+                ):
                     context["step"] = "custom_organization"
                     self.state.put(key, context)
                     self.say(actor, "Напишите название организации-получателя.")
@@ -1091,7 +1618,8 @@ class SharedBot:
                     entry = context["options"][int(data[1])]
                     context.update(
                         recipientOrganization=entry.get("addressBookOrganization") or entry["name"],
-                        addresses=entry["addresses"], route=entry["route"],
+                        addresses=entry["addresses"],
+                        route=entry["route"],
                         step="address_choice",
                     )
                     self.state.put(key, context)
@@ -1107,27 +1635,37 @@ class SharedBot:
                 elif data[0] == "q":
                     reviewers = self.request(actor, "/reviewers")["reviewers"]
                     selected = next(
-                        (entry for entry in reviewers
-                         if entry["key"] == data[1] and entry["canApprove"]), None
+                        (
+                            entry
+                            for entry in reviewers
+                            if entry["key"] == data[1] and entry["canApprove"]
+                        ),
+                        None,
                     )
                     if context.get("step") != "sign_reviewer" or selected is None:
                         raise WorkspaceError("Начните новую заявку командой /sign.")
-                    letter = self.request(actor, "/letters", {
-                        "workflowKind": "sign_only",
-                        "subject": context["subject"],
-                        "recipientOrganization": "Подписание без отправки",
-                        "recipientAddress": "",
-                        "route": "exat",
-                        "note": "",
-                        "reviewerUserId": selected["userId"],
-                        "finalReviewerUserId": None,
-                        "operationId": context["createOperation"],
-                    }, "POST")
-                    self.state.put(key, {"step": "upload", "role": "primary",
-                                         "letterId": letter["id"]})
+                    letter = self.request(
+                        actor,
+                        "/letters",
+                        {
+                            "workflowKind": "sign_only",
+                            "subject": context["subject"],
+                            "recipientOrganization": "Подписание без отправки",
+                            "recipientAddress": "",
+                            "route": "exat",
+                            "note": "",
+                            "reviewerUserId": selected["userId"],
+                            "finalReviewerUserId": None,
+                            "operationId": context["createOperation"],
+                        },
+                        "POST",
+                    )
+                    self.state.put(
+                        key, {"step": "upload", "role": "primary", "letterId": letter["id"]}
+                    )
                     self.say(
                         actor,
-                        "Заявка создана. Пришлите DOCX: каждая страница — отдельное письмо.",
+                        "Заявка создана. Пришлите DOCX для подписи, в том числе многостраничный.",
                     )
                 elif data[0] == "z":
                     self.system(
@@ -1181,7 +1719,13 @@ class SharedBot:
                         self.system(
                             actor,
                             "comment-" + str(UUID(data[2])),
-                            "Напишите комментарий (не менее 3 символов) "
+                            (
+                                "Укажите результат проверки отправки. Комментарий сохраняется "
+                                "в истории и виден участникам; повторной отправки не будет.\n"
+                                if action in {"confirm_sent", "confirm_not_sent"}
+                                else ""
+                            )
+                            + "Напишите комментарий (не менее 3 символов) "
                             "или отправьте голосовое сообщение. "
                             "/cancel — отменить ввод.",
                             letter_id=str(UUID(data[2])),
@@ -1199,23 +1743,41 @@ class SharedBot:
                                 else ""
                             ),
                             [[button("Подтвердить", f"v:{data[1]}:{data[2]}:{data[3]}")]],
-                            letter_id=str(UUID(data[2])), revision=int(data[3]),
+                            letter_id=str(UUID(data[2])),
+                            revision=int(data[3]),
+                        )
+                    elif action == "release_delivery":
+                        self.accept_send_decision(
+                            actor,
+                            data[2],
+                            int(data[3]),
+                            operation,
+                            action,
                         )
                     else:
                         self.request(actor, f"/letters/{UUID(data[2])}/actions", payload, "POST")
                         self.show(actor, data[2])
                 elif data[0] == "v" and data[1] in {"d", "c", "j", "w"}:
-                    self.request(
-                        actor,
-                        f"/letters/{UUID(data[2])}/actions",
-                        {
-                            "action": ACTIONS[data[1]][0],
-                            "expectedRevision": int(data[3]),
-                            "operationId": operation,
-                        },
-                        "POST",
-                    )
-                    self.show(actor, data[2])
+                    if data[1] in {"d", "j"}:
+                        self.accept_send_decision(
+                            actor,
+                            data[2],
+                            int(data[3]),
+                            operation,
+                            ACTIONS[data[1]][0],
+                        )
+                    else:
+                        self.request(
+                            actor,
+                            f"/letters/{UUID(data[2])}/actions",
+                            {
+                                "action": ACTIONS[data[1]][0],
+                                "expectedRevision": int(data[3]),
+                                "operationId": operation,
+                            },
+                            "POST",
+                        )
+                        self.show(actor, data[2])
                 elif data[0] in {"e", "x"}:
                     self.state.remove("wizard:" + actor)
                     letter = self.request(actor, f"/letters/{UUID(data[1])}")
@@ -1246,19 +1808,31 @@ class SharedBot:
                         data[1]
                     ]
                     self.files(actor, kind, data[2], int(data[3]))
-                elif data[0] == "g":
+                elif data[0] in {"doc", "g"}:
                     reference = self.state.get(f"file-button:{actor}:{data[1]}")
                     if not reference:
                         raise WorkspaceError("Откройте пакет документов заново.")
                     item = reference["file"]
+                    receipt_key = f"file-download:{actor}:{operation}:{item['id']}"
+                    if self.state.get(receipt_key):
+                        return
+                    self._check_document_size(item)
                     content = self.download_packet_file(
-                        actor, reference["kind"], reference["owner"],
-                        item["id"], item["source"],
+                        actor,
+                        reference["kind"],
+                        reference["owner"],
+                        item["id"],
+                        item["source"],
                     )
-                    with tempfile.TemporaryDirectory(prefix="workspace-letter-") as directory:
-                        path = Path(directory) / Path(item["name"]).name
-                        path.write_bytes(content)
-                        self.telegram.send_document(actor, path, caption="Документ из общей базы")
+                    self._deliver_document(
+                        actor,
+                        {"id": reference["owner"], "status": "file_download"},
+                        item,
+                        content,
+                        receipt_key,
+                        caption="Документ из общей базы",
+                        automatic=False,
+                    )
                 elif data[0] in {"r", "z"} and context.get("step") in {"reviewer", "final"}:
                     reviewers = self.request(actor, "/reviewers")["reviewers"]
                     selected = next(
@@ -1323,8 +1897,11 @@ class SharedBot:
                 self.say(actor, "Архив доступен только в Workspace. Здесь откройте «Историю».")
                 return
             if menu == "legacy":
-                self.say(actor, "Эта кнопка осталась от прежнего режима. Откройте «История» "
-                         "или «Согласование»; для нового письма нажмите «Новое письмо».")
+                self.say(
+                    actor,
+                    "Эта кнопка осталась от прежнего режима. Откройте «История» "
+                    "или «Согласование»; для нового письма нажмите «Новое письмо».",
+                )
                 return
             if menu:
                 text = "/" + menu
@@ -1365,7 +1942,7 @@ class SharedBot:
                 self.state.put(key, {"step": "sign_subject", "createOperation": operation})
                 self.say(
                     actor,
-                    "Укажите тему пакета для подписи. Каждая страница DOCX станет отдельным PDF.",
+                    "Укажите тему документа или пакета писем для подписи.",
                 )
             elif context.get("step") == "sign_subject":
                 if not 1 <= len(text) <= 300:
@@ -1373,10 +1950,15 @@ class SharedBot:
                 context.update(subject=text, step="sign_reviewer")
                 self.state.put(key, context)
                 reviewers = self.request(actor, "/reviewers")["reviewers"]
-                self.say(actor, "Кто подпишет письма?", [
-                    [button(entry["fullName"], "q:" + entry["key"])]
-                    for entry in reviewers if entry["canApprove"]
-                ])
+                self.say(
+                    actor,
+                    "Кто подпишет письма?",
+                    [
+                        [button(entry["fullName"], "q:" + entry["key"])]
+                        for entry in reviewers
+                        if entry["canApprove"]
+                    ],
+                )
             elif context.get("step") == "comment":
                 audio_id = None
                 if message.get("voice") and context["payload"]["action"] == "return_for_revision":
@@ -1394,9 +1976,12 @@ class SharedBot:
                         if path.stat().st_size > 10 * 1024 * 1024:
                             raise WorkspaceError("Голосовой комментарий слишком большой.")
                         audio_id = self.upload_comment_audio(
-                            actor, context["letterId"], operation,
+                            actor,
+                            context["letterId"],
+                            operation,
                             expected_revision=context["payload"]["expectedRevision"],
-                            duration_ms=duration, content=path.read_bytes(),
+                            duration_ms=duration,
+                            content=path.read_bytes(),
                         )
                 if len(text) < 3 and audio_id is None:
                     raise WorkspaceError("Комментарий должен содержать не менее 3 символов.")
@@ -1406,17 +1991,27 @@ class SharedBot:
                     "operationId": operation,
                     "commentAudioId": audio_id,
                 }
-                result = self.request(
-                    actor, f"/letters/{context['letterId']}/actions", payload, "POST"
-                )
+                if payload["action"] in {"confirm_sent", "confirm_not_sent"}:
+                    result = self.submit_delivery_confirmation(actor, context["letterId"], payload)
+                else:
+                    result = self.request(
+                        actor, f"/letters/{context['letterId']}/actions", payload, "POST"
+                    )
                 self.state.remove(key)
                 self.clear_system(actor, "comment-" + context["letterId"])
-                if (
-                    self.offline_active() and result["status"] == "needs_revision"
-                    and self.offline is not None
-                    and "admin" in (self.offline.offline_actor(actor) or {}).get(
-                        "moduleActions", []
+                if result.get("deferred"):
+                    self.system(
+                        actor,
+                        "delivery-confirmation-" + context["letterId"],
+                        "Подтверждение сохранено на ПК, ожидает синхронизации с Workspace. "
+                        "Статус пока не изменён. Повторной отправки письма не будет.",
                     )
+                elif (
+                    self.offline_active()
+                    and result["status"] == "needs_revision"
+                    and self.offline is not None
+                    and "admin"
+                    in (self.offline.offline_actor(actor) or {}).get("moduleActions", [])
                     and context["payload"]["action"] == "return_for_revision"
                 ):
                     self.say(actor, "Письмо возвращено автору. Дальнейший цикл доступен ему.")
@@ -1447,8 +2042,12 @@ class SharedBot:
                             "revision"
                         ]
                     self.upload_attachment(
-                        actor, context["letterId"], operation, file_name=name,
-                        content=path.read_bytes(), role=context["role"],
+                        actor,
+                        context["letterId"],
+                        operation,
+                        file_name=name,
+                        content=path.read_bytes(),
+                        role=context["role"],
                         expected_revision=revision,
                     )
                 self.state.remove(key)
@@ -1483,7 +2082,8 @@ class SharedBot:
                 self.state.claim(pending, actor)
                 if self.state.get(f"system:{actor}:{pending}") is None:
                     self.system(
-                        actor, pending,
+                        actor,
+                        pending,
                         "⏳ Обрабатываю действие. Можно оставить чат — результат появится здесь.",
                     )
                 raise
@@ -1546,7 +2146,16 @@ def _run_shared(
     state = State(connection_path().parent / "shared-state.sqlite")
     offline = OfflineJournal(connection_path().parent / "offline")
     offline.initialize_telegram_offset(state.get("telegram-offset"))
-    controller = SharedBot(bot.client, client, state, offline)
+    from src.app.gui_support import effective_outgoing_referent_recipients
+
+    controller = SharedBot(
+        bot.client,
+        client,
+        state,
+        offline,
+        status_log=bot._status_log,
+        operator_ids=effective_outgoing_referent_recipients(bot.service.settings),
+    )
     worker = DeliveryWorker(bot.service, client, state)
     offline_preparer = OfflinePreparationWorker(worker, offline)
     coordinator = OfflineCoordinator(client, offline)
@@ -1586,9 +2195,7 @@ def _run_shared(
             except Exception as error:
                 reason = (type(error).__name__, safe_error_text(error))
                 if reason != last_authority_error or time.monotonic() >= next_authority_log:
-                    bot._status_log(
-                        "workspace_authority_failed", error=reason[0], detail=reason[1]
-                    )
+                    bot._status_log("workspace_authority_failed", error=reason[0], detail=reason[1])
                     next_authority_log = time.monotonic() + 60
                 last_authority_error = reason
                 return "blocked"
@@ -1644,9 +2251,7 @@ def _run_shared(
             except Exception as error:
                 reason = (type(error).__name__, safe_error_text(error))
                 if reason != last_error or time.monotonic() >= next_log:
-                    bot._status_log(
-                        "workspace_preflight_failed", error=reason[0], detail=reason[1]
-                    )
+                    bot._status_log("workspace_preflight_failed", error=reason[0], detail=reason[1])
                     next_log = time.monotonic() + 60
                 last_error = reason
             done.wait(5)
@@ -1669,7 +2274,8 @@ def _run_shared(
                     if reason != last_prepare_error or time.monotonic() >= next_prepare_log:
                         bot._status_log(
                             "workspace_offline_prepare_failed",
-                            error=reason[0], detail=reason[1],
+                            error=reason[0],
+                            detail=reason[1],
                         )
                         next_prepare_log = time.monotonic() + 60
                     last_prepare_error = reason
@@ -1712,7 +2318,11 @@ def _run_shared(
                     next_sync = time.monotonic() + 60
                     worker.sync.run()
             except Exception as error:
-                bot._status_log("workspace_worker_error", error=type(error).__name__)
+                bot._status_log(
+                    "workspace_worker_error",
+                    error=type(error).__name__,
+                    detail=safe_error_text(error),
+                )
             done.wait(5)
 
     check_thread = threading.Thread(
@@ -1734,27 +2344,35 @@ def _run_shared(
     try:
         while max_updates is None or seen < max_updates:
             authority_state = offline.authority_state()
-            if (
-                last_authority_mode != "waiting"
-                and (authority_state is None or authority_state["phase"] == "online")
+            if last_authority_mode != "waiting" and (
+                authority_state is None or authority_state["phase"] == "online"
             ):
                 try:
+                    controller.flush_delivery_confirmations()
                     controller.notifications()
                 except Exception as error:
-                    bot._status_log("workspace_notifications_failed", error=type(error).__name__)
+                    bot._status_log(
+                        "workspace_notifications_failed",
+                        error=type(error).__name__,
+                        detail=safe_error_text(error),
+                    )
             elif authority_state is not None and authority_state["phase"] == "offline":
                 try:
                     controller.offline_notifications()
                 except Exception as error:
                     bot._status_log(
-                        "workspace_offline_notifications_failed", error=type(error).__name__
+                        "workspace_offline_notifications_failed",
+                        error=type(error).__name__,
+                        detail=safe_error_text(error),
                     )
             if last_authority_mode == "waiting":
                 done.wait(1)
                 continue
             try:
                 completed = poll_durable_updates(
-                    bot.client, controller, offline,
+                    bot.client,
+                    controller,
+                    offline,
                     limit=max_updates - seen if max_updates is not None else None,
                 )
                 if completed:
@@ -1764,10 +2382,18 @@ def _run_shared(
             except WorkspaceError as error:
                 if error.retryable:
                     advance_authority()
-                bot._status_log("workspace_poll_error", error=type(error).__name__)
+                bot._status_log(
+                    "workspace_poll_error",
+                    error=type(error).__name__,
+                    detail=safe_error_text(error),
+                )
                 done.wait(1 if error.retryable else 5)
             except Exception as error:
-                bot._status_log("workspace_poll_error", error=type(error).__name__)
+                bot._status_log(
+                    "workspace_poll_error",
+                    error=type(error).__name__,
+                    detail=safe_error_text(error),
+                )
                 done.wait(5)
             if (
                 stop_after_idle_seconds is not None

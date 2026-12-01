@@ -1,5 +1,6 @@
 """Fenced jobs: never silently repeat a possibly completed external send."""
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from uuid import UUID, uuid4
@@ -11,9 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .ai_referent_deletion import purge_letter
 from .ai_referent_mailing import (
+    GROUP_SEND,
+    is_recipient_command,
+    load_command_recipients,
     mailing_status,
     may_send_recipient,
-    set_recipient_status,
+    recipient_command_filter,
+    set_recipient_statuses,
 )
 from .ai_referent_service import _display_number, _event, _letter_row
 from .ai_referent_shared_service import notify_letter, telegram_id_for
@@ -30,24 +35,27 @@ from .tables import (
     ai_referent_delivery_commands as commands,
 )
 from .tables import ai_referent_letters as letters
-from .tables import ai_referent_mailing_recipients as recipients
 
 
 async def _record_recipient_result(
     connection: AsyncConnection, row: RowMapping, job: RowMapping, status: str, detail: str,
+    recipient_rows: Sequence[RowMapping],
 ) -> None:
-    await set_recipient_status(connection, job["recipient_id"], status, detail)
+    await set_recipient_statuses(
+        connection, [item["id"] for item in recipient_rows], status, detail,
+    )
     next_status = await mailing_status(connection, row["id"])
     now = datetime.now(UTC)
     await connection.execute(update(letters).where(letters.c.id == row["id"]).values(
         status=next_status, revision=row["revision"] + 1, updated_at=now,
         sent_at=now if next_status == "sent" else row["sent_at"],
     ))
-    await _event(
-        connection, row["id"], None, f"mailing.recipient_{status}",
-        from_status=row["status"], to_status=next_status, comment=detail,
-        metadata={"recipientId": str(job["recipient_id"]), "jobId": str(job["id"])},
-    )
+    for recipient in recipient_rows:
+        await _event(
+            connection, row["id"], None, f"mailing.recipient_{status}",
+            from_status=row["status"], to_status=next_status, comment=detail,
+            metadata={"recipientId": str(recipient["id"]), "jobId": str(job["id"])},
+        )
     if next_status != "queued":
         title = "Результаты рассылки обновлены"
         if next_status == "delivery_unknown":
@@ -95,9 +103,10 @@ async def expire_jobs(connection: AsyncConnection) -> int:
             )
         )
         row = await _letter_row(connection, job["letter_id"], lock=True)
-        if job.get("recipient_id") is not None:
+        if is_recipient_command(job):
             await _record_recipient_result(
-                connection, row, job, "unknown", "Робот отключился. Сверьте внешний журнал."
+                connection, row, job, "unknown", "Робот отключился. Сверьте внешний журнал.",
+                await load_command_recipients(connection, job, expected_status="sending"),
             )
             continue
         if row["status"] != "sending":
@@ -136,6 +145,7 @@ async def expire_jobs(connection: AsyncConnection) -> int:
 
 async def claim_job(
     connection: AsyncConnection, agent_id: str, *, mailing_supported: bool = False,
+    grouped_mailing_supported: bool = False,
 ) -> dict[str, object] | None:
     await connection.execute(select(ai_referent_configuration).with_for_update())
     assigned = await connection.scalar(select(ai_referent_configuration.c.execution_agent_id))
@@ -171,7 +181,11 @@ async def claim_job(
                 .join(letters, letters.c.id == commands.c.letter_id)
                 .where(commands.c.status == "pending")
                 .where(or_(letters.c.is_mailing.is_(False), literal(mailing_supported)))
-                .where(or_(commands.c.recipient_id.is_(None), letters.c.status == "queued"))
+                .where(or_(
+                    commands.c.kind.is_distinct_from(GROUP_SEND),
+                    literal(mailing_supported and grouped_mailing_supported),
+                ))
+                .where(or_(~recipient_command_filter(), letters.c.status == "queued"))
                 .where(
                     or_(
                         commands.c.kind.not_in(["prepare", "reprepare"]),
@@ -194,26 +208,25 @@ async def claim_job(
             update(commands).where(commands.c.id == job["id"]).values(status="cancelled")
         )
         return None
-    recipient = None
-    if job.get("recipient_id") is not None:
-        recipient = (await connection.execute(select(recipients).where(
-            recipients.c.id == job["recipient_id"], recipients.c.letter_id == row["id"],
-            recipients.c.status == "queued",
-        ))).mappings().one()
+    recipient_rows: Sequence[RowMapping] = []
+    if is_recipient_command(job):
+        recipient_rows = await load_command_recipients(connection, job, expected_status="queued")
+        await set_recipient_statuses(
+            connection, [item["id"] for item in recipient_rows], "sending", "",
+        )
         if not await may_send_recipient(connection, job, row):
             detail = "Права отправки или согласованный PDF изменились."
             await connection.execute(update(commands).where(commands.c.id == job["id"]).values(
                 status="failed", updated_at=datetime.now(UTC), last_error=detail,
             ))
-            await set_recipient_status(connection, recipient["id"], "sending", "")
-            await _record_recipient_result(connection, row, job, "failed", detail)
+            await _record_recipient_result(connection, row, job, "failed", detail, recipient_rows)
             return None
-        await set_recipient_status(connection, recipient["id"], "sending", "")
-        await _event(
-            connection, row["id"], None, "mailing.recipient_started",
-            from_status="queued", to_status="sending", comment=recipient["address"],
-            metadata={"recipientId": str(recipient["id"]), "jobId": str(job["id"])},
-        )
+        for recipient in recipient_rows:
+            await _event(
+                connection, row["id"], None, "mailing.recipient_started",
+                from_status="queued", to_status="sending", comment=recipient["address"],
+                metadata={"recipientId": str(recipient["id"]), "jobId": str(job["id"])},
+            )
     now, lease = datetime.now(UTC), uuid4()
     await connection.execute(
         update(commands)
@@ -283,6 +296,7 @@ async def claim_job(
         .mappings()
         .first()
     )
+    single_recipient = recipient_rows[0] if len(recipient_rows) == 1 else None
     return {
         "id": str(job["id"]),
         "leaseToken": str(lease),
@@ -294,12 +308,21 @@ async def claim_job(
         "yearSuffix": row["year_suffix"],
         "subject": row["subject"] or _display_number(row) or "",
         "recipientOrganization": (
-            recipient["organization"] if recipient else row["recipient_organization"]
+            single_recipient["organization"] if single_recipient else row["recipient_organization"]
         ),
-        "recipientAddress": recipient["address"] if recipient else row["recipient_address"],
-        "route": recipient["route"] if recipient else row["route"],
+        "recipientAddress": single_recipient["address"] if single_recipient else (
+            "" if recipient_rows else row["recipient_address"]
+        ),
+        "route": job["route"] if recipient_rows else row["route"],
         **({"mailing": True} if row.get("is_mailing") else {}),
-        **({"recipientId": str(recipient["id"])} if recipient else {}),
+        **({"recipientId": str(single_recipient["id"])} if single_recipient else {}),
+        **({"recipients": [
+            {
+                "id": str(item["id"]), "address": item["address"],
+                "organization": item["organization"],
+            }
+            for item in recipient_rows
+        ]} if job["kind"] == GROUP_SEND else {}),
         "senderName": row["creator_name"],
         "reviewerName": approval_name or row["reviewer_name"],
         "senderTelegramId": await telegram_id_for(connection, row["created_by_user_id"]),
@@ -322,7 +345,7 @@ async def heartbeat_job(
     connection: AsyncConnection, job_id: UUID, lease: UUID, agent_id: str
 ) -> None:
     job = (await connection.execute(
-        select(commands).where(commands.c.id == job_id, commands.c.recipient_id.is_not(None))
+        select(commands).where(commands.c.id == job_id, recipient_command_filter())
     )).mappings().one_or_none()
     if job is not None:
         row = await _letter_row(connection, job["letter_id"])
@@ -392,15 +415,16 @@ async def complete_job(
     row = await _letter_row(connection, job["letter_id"], lock=True)
     if row["status"] != "sending":
         raise HTTPException(409, "Состояние письма уже изменилось.")
-    if job.get("recipient_id") is not None:
+    if is_recipient_command(job):
         if outcome not in {"sent", "failed", "unknown"} or len(detail.strip()) < 3:
             raise HTTPException(422, "Укажите результат отправки получателю.")
+        recipient_rows = await load_command_recipients(connection, job, expected_status="sending")
         now = datetime.now(UTC)
         await connection.execute(update(commands).where(commands.c.id == job_id).values(
             status="completed", result=result, completed_at=now, updated_at=now,
             last_error=detail if outcome != "sent" else "",
         ))
-        await _record_recipient_result(connection, row, job, outcome, detail)
+        await _record_recipient_result(connection, row, job, outcome, detail, recipient_rows)
         return
     if outcome == "deleted":
         if job["kind"] != "delete":

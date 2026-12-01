@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -17,6 +18,18 @@ WEBMAIL_SENT_NOTICE = re.compile(
     r"message has been sent|sent successfully)[.!]?\s*$",
     re.IGNORECASE,
 )
+EMAIL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")
+
+
+def grouped_addresses(value: str) -> tuple[str, ...]:
+    addresses = tuple(part.strip().casefold() for part in value.split(";"))
+    if (
+        not 2 <= len(addresses) <= 50
+        or len(set(addresses)) != len(addresses)
+        or any(not EMAIL.fullmatch(address) for address in addresses)
+    ):
+        raise WorkspaceError("Группа должна содержать от 2 до 50 разных почтовых адресов.")
+    return addresses
 
 
 @contextmanager
@@ -58,10 +71,15 @@ def compose_identity(service: Any, row: Any) -> int | None:
 
     subject = value(_find_compose_subject_control(window))
     recipient = value(_find_compose_recipient_control(window))
-    if (
-        subject != str(row["subject"]).strip()
-        or recipient.casefold() != str(row["destination_address"]).strip().casefold()
-    ):
+    expected = str(row["destination_address"]).strip()
+    if ";" in expected:
+        try:
+            matches = grouped_addresses(recipient) == grouped_addresses(expected)
+        except WorkspaceError:
+            matches = False
+    else:
+        matches = recipient.casefold() == expected.casefold()
+    if subject != str(row["subject"]).strip() or not matches:
         return None
     return int(window.handle)
 
@@ -71,7 +89,17 @@ def prepare_compose(service: Any, local_id: int) -> int | None:
         service.retry_outgoing_send(local_id)
     row = service.database.get_outgoing_letter(local_id)
     if row["status"] not in {"exat_compose_prepared", "webmail_dry_run_prepared"}:
-        raise WorkspaceError("Окно отправки не подготовлено полностью. Отправка остановлена.")
+        detail = ""
+        if row["destination_route"] == "exat":
+            try:
+                details = json.loads(row["dry_run_json"] or "{}")
+                detail = str(details.get("exat_compose", {}).get("warning") or "")[:700]
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+        raise WorkspaceError(
+            "Окно отправки не подготовлено полностью. Отправка остановлена."
+            + (" Причина E-XAT: " + detail if detail else "")
+        )
     return compose_identity(service, row) if row["destination_route"] == "exat" else None
 
 
@@ -143,12 +171,19 @@ def _webmail_click_once(page: Any, row: Any, fence: Callable[[], None]) -> bool:
         "#compose_to .recipient-input input"
     )
     address = str(row["destination_address"]).strip().casefold()
+    grouped = ";" in address
+    expected = sorted(grouped_addresses(address)) if grouped else [address]
     values = [field.input_value().strip().rstrip(",") for field in fields.all()]
     recipients = [
-        [mailbox.casefold() for _, mailbox in getaddresses([value])] for value in values if value
+        sorted(
+            mailbox.casefold()
+            for _, mailbox in getaddresses([value.replace(";", ",") if grouped else value])
+        )
+        for value in values
+        if value
     ]
-    if not recipients or any(field != [address] for field in recipients):
-        raise WorkspaceError("Поле получателя Webmail отличается от утверждённого адреса.")
+    if not recipients or any(field != expected for field in recipients):
+        raise WorkspaceError("Получатели Webmail отличаются от утверждённого списка.")
     copies = page.locator(
         "input:is(#_cc, #_bcc, #compose_cc, #compose_bcc, [name='_cc'], [name='_bcc'], "
         "[name='cc'], [name='bcc']), "
@@ -191,8 +226,14 @@ def _wait_for_webmail_confirmation(adapter: Any, page: Any) -> bool:
 
 
 def _exat_click_once(
-    desktop: Any, window: Any, warnings: list[str], handle: int | None,
-    fence: Callable[[], None], timeout: object,
+    desktop: Any,
+    window: Any,
+    warnings: list[str],
+    handle: int | None,
+    fence: Callable[[], None],
+    timeout: object,
+    *,
+    expected_recipients: str | None = None,
 ) -> tuple[bool, str | None, int, bool]:
     from src.outgoing.exat_compose import (
         _click_control_body,
@@ -211,6 +252,11 @@ def _exat_click_once(
     if button is None:
         return False, None, 0, False
     rectangle = str(button.rectangle())
+    if expected_recipients is not None:
+        from src.outgoing.exat_compose import _compose_group_matches
+
+        if not _compose_group_matches(window, expected_recipients):
+            raise WorkspaceError("Получатели E-XAT отличаются от утверждённого списка.")
     fence()
     _click_control_body(button)
     outcome, error = _wait_for_exat_send_outcome(
@@ -225,8 +271,13 @@ def _exat_click_once(
 
 @contextmanager
 def guarded_send(
-    service: Any, row: Any, handle: int | None, fence: Callable[[], None],
-    *, single_attempt: bool = False,
+    service: Any,
+    row: Any,
+    handle: int | None,
+    fence: Callable[[], None],
+    *,
+    single_attempt: bool = False,
+    grouped: bool = False,
 ):
     """Run the final check inside the adapter's GUI lock, immediately before sending."""
     webmail = row["destination_route"] == "webmail"
@@ -257,26 +308,48 @@ def guarded_send(
         if webmail:
             original_click = adapter._click_send
             original_wait = adapter._wait_for_send_completion
+            original_group_wait = adapter._wait_for_group_send_completion if grouped else None
+
+            def wait_for_confirmation(page: Any) -> bool:
+                return _wait_for_webmail_confirmation(adapter, page)
+
             adapter._click_send = lambda page: _webmail_click_once(page, row, once)
-            adapter._wait_for_send_completion = lambda page: _wait_for_webmail_confirmation(
-                adapter, page
-            )
+            adapter._wait_for_send_completion = wait_for_confirmation
+            if grouped:
+                adapter._wait_for_group_send_completion = wait_for_confirmation
             try:
                 return original(local_id, **kwargs)
             finally:
                 adapter._click_send = original_click
                 adapter._wait_for_send_completion = original_wait
+                if grouped:
+                    adapter._wait_for_group_send_completion = original_group_wait
         original_click = adapter._click_send_with_result_guard
 
-        def click_exat(desktop: Any, window: Any, warnings: list[str]):
+        def click_exat(
+            desktop: Any,
+            window: Any,
+            warnings: list[str],
+            *,
+            expected_recipients: str | None = None,
+        ):
             # Legacy click_prepared_send ORs this cached flag with the current result.
             adapter._last_send_clicked = False
+            if grouped and expected_recipients != row["destination_address"]:
+                raise WorkspaceError("Получатели E-XAT отличаются от утверждённого списка.")
             return _exat_click_once(
-                desktop, window, warnings, handle, once,
+                desktop,
+                window,
+                warnings,
+                handle,
+                once,
                 adapter.exat_send.get("send_result_wait_seconds"),
+                expected_recipients=expected_recipients,
             )
 
         adapter._click_send_with_result_guard = click_exat
+        if grouped:
+            kwargs["expected_recipients"] = row["destination_address"]
         try:
             return original(local_id, **kwargs)
         finally:
@@ -289,7 +362,7 @@ def guarded_send(
         adapter.click_prepared_send = original
 
 
-def close_prepared(service: Any, row: Any, handle: int | None) -> None:
+def close_prepared(service: Any, row: Any, handle: int | None) -> dict[str, Any]:
     local_id = int(row["id"])
     with service.automation.gui_lock(
         operation="workspace_close_prepared",
@@ -320,3 +393,4 @@ def close_prepared(service: Any, row: Any, handle: int | None) -> None:
                 "Закрытие подготовленного письма не завершено. Проверьте окно E-XAT/Webmail."
             )
     service._clear_manual_send_hold(local_id)
+    return result

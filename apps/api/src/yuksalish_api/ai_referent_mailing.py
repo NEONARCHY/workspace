@@ -1,23 +1,36 @@
 """Official mailing recipients and their fenced delivery commands."""
 
 import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, insert, or_, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from .access_control import module_permissions_for_user
 from .ai_referent_recipient_service import load_recipients
 from .ai_referent_schemas import AIReferentMailingRecipient, AIReferentMailingRecipientInput
 from .auth import load_authenticated_user
+from .tables import ai_referent_delivery_command_recipients as command_recipients
 from .tables import ai_referent_delivery_commands as commands
 from .tables import ai_referent_mailing_recipients as recipients
 
 EMAIL = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._%+-]*@[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,}")
+GROUP_SEND = "send_group"
+
+
+def is_recipient_command(job: RowMapping) -> bool:
+    return job.get("recipient_id") is not None or job.get("kind") == GROUP_SEND
+
+
+def recipient_command_filter() -> ColumnElement[bool]:
+    return or_(commands.c.recipient_id.is_not(None), commands.c.kind == GROUP_SEND)
 
 
 async def replace_recipients(
@@ -82,29 +95,105 @@ async def enqueue_recipient(
     await set_recipient_status(connection, recipient.id, "queued", "")
 
 
+async def enqueue_mailing(
+    connection: AsyncConnection, letter: RowMapping,
+    mailing: Sequence[AIReferentMailingRecipient], actor_id: UUID,
+) -> None:
+    groups: dict[str, list[AIReferentMailingRecipient]] = {}
+    for recipient in mailing:
+        if EMAIL.fullmatch(recipient.address):
+            groups.setdefault(recipient.route, []).append(recipient)
+    queued_routes = set()
+    for recipient in mailing:
+        group = groups.get(recipient.route, [])
+        if len(group) < 2 or not EMAIL.fullmatch(recipient.address):
+            await enqueue_recipient(connection, letter, recipient, actor_id)
+        elif recipient.route not in queued_routes:
+            await _enqueue_group(connection, letter, group, actor_id)
+            queued_routes.add(recipient.route)
+
+
+async def _enqueue_group(
+    connection: AsyncConnection, letter: RowMapping,
+    group: Sequence[AIReferentMailingRecipient], actor_id: UUID,
+) -> None:
+    job_id, now = uuid4(), datetime.now(UTC)
+    route = group[0].route
+    attempt = ",".join(f"{item.id}:{item.attempts + 1}" for item in group)
+    fingerprint = sha256(attempt.encode()).hexdigest()
+    await connection.execute(insert(commands).values(
+        id=job_id, letter_id=letter["id"], requested_by=actor_id,
+        approved_pdf_id=letter["final_pdf_file_id"], route=route, status="pending", kind=GROUP_SEND,
+        idempotency_key=f"group:{letter['id']}:{route}:{fingerprint}",
+        created_at=now, updated_at=now,
+    ))
+    await connection.execute(insert(command_recipients), [
+        {"command_id": job_id, "recipient_id": recipient.id} for recipient in group
+    ])
+    await set_recipient_statuses(connection, [item.id for item in group], "queued", "")
+
+
+async def load_command_recipients(
+    connection: AsyncConnection, job: RowMapping, *, expected_status: str | None = None,
+) -> Sequence[RowMapping]:
+    statement = select(recipients)
+    grouped = job.get("kind") == GROUP_SEND
+    if grouped:
+        statement = statement.join(
+            command_recipients, command_recipients.c.recipient_id == recipients.c.id,
+        ).where(command_recipients.c.command_id == job["id"])
+    else:
+        statement = statement.where(recipients.c.id == job["recipient_id"])
+    rows = (await connection.execute(
+        statement.order_by(recipients.c.position),
+    )).mappings().all()
+    if (
+        (not 2 <= len(rows) <= 50 if grouped else len(rows) != 1)
+        or any(
+            row["letter_id"] != job["letter_id"] or row["route"] != job["route"]
+            or (expected_status is not None and row["status"] != expected_status)
+            or (grouped and not EMAIL.fullmatch(row["address"]))
+            for row in rows
+        )
+    ):
+        raise HTTPException(409, "Состав или состояние получателей задания изменились.")
+    return rows
+
+
 async def set_recipient_status(
     connection: AsyncConnection, recipient_id: UUID, status: str, detail: str,
+) -> None:
+    await set_recipient_statuses(connection, [recipient_id], status, detail)
+
+
+async def set_recipient_statuses(
+    connection: AsyncConnection, recipient_ids: Sequence[UUID], status: str, detail: str,
 ) -> None:
     values: dict[str, object] = {"status": status, "detail": detail}
     if status == "sending":
         values["attempts"] = recipients.c.attempts + 1
     await connection.execute(
-        update(recipients).where(recipients.c.id == recipient_id).values(**values)
+        update(recipients).where(recipients.c.id.in_(recipient_ids)).values(**values)
     )
 
 
 async def stop_pending(connection: AsyncConnection, letter_id: UUID) -> int:
-    ids = (await connection.execute(
+    stopped = (await connection.execute(
         update(commands).where(
-            commands.c.letter_id == letter_id, commands.c.recipient_id.is_not(None),
+            commands.c.letter_id == letter_id, recipient_command_filter(),
             commands.c.status == "pending",
         ).values(status="cancelled", updated_at=datetime.now(UTC))
-        .returning(commands.c.recipient_id)
-    )).scalars().all()
+        .returning(commands.c.id, commands.c.recipient_id, commands.c.kind)
+    )).mappings().all()
+    ids = [job["recipient_id"] for job in stopped if job["recipient_id"] is not None]
+    group_ids = [job["id"] for job in stopped if job["kind"] == GROUP_SEND]
+    if group_ids:
+        ids.extend((await connection.execute(
+            select(command_recipients.c.recipient_id)
+            .where(command_recipients.c.command_id.in_(group_ids)),
+        )).scalars())
     if ids:
-        await connection.execute(update(recipients).where(recipients.c.id.in_(ids)).values(
-            status="stopped", detail="Отменено до начала отправки.",
-        ))
+        await set_recipient_statuses(connection, ids, "stopped", "Отменено до начала отправки.")
     return len(ids)
 
 

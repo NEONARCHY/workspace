@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from .client import WorkspaceError
+
+_UPSERT_STATE = (
+    "INSERT INTO state VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+)
 
 
 @contextmanager
@@ -69,10 +73,14 @@ class State:
 
     def put(self, key: str, value: Any) -> None:
         with self.connect() as connection:
-            connection.execute(
-                "INSERT INTO state VALUES (?, ?) "
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (key, json.dumps(value, ensure_ascii=False)),
+            connection.execute(_UPSERT_STATE, (key, json.dumps(value, ensure_ascii=False)))
+
+    def put_many(self, values: Mapping[str, Any] | Iterable[tuple[str, Any]]) -> None:
+        entries = values.items() if isinstance(values, Mapping) else values
+        with self.connect() as connection:
+            connection.executemany(
+                _UPSERT_STATE,
+                ((key, json.dumps(value, ensure_ascii=False)) for key, value in entries),
             )
 
     def claim(self, key: str, value: Any) -> bool:
