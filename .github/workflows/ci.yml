@@ -150,6 +150,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm build:web
+      - name: Check form control surfaces in Edge
+        run: node scripts/form-control-surfaces-smoke.cjs --serve
       - name: Validate LAN web Compose
         shell: pwsh
         run: |

@@ -30,22 +30,20 @@ it("uses real satin for topbar triggers and incoming counters, with a stronger s
   expect(css).toMatch(/\.ai-incoming-register \.ai-referent-summary > button\[aria-pressed="true"\] \{\s*box-shadow: 0 10px/);
   expect(css).not.toMatch(/border-width:|border-style:|border-radius:|padding:|margin:/);
 });
-it("keeps semantic/focus signals and floating positions intact while covering fields", () => {
+it("keeps semantic/focus signals and floating positions intact", () => {
   expect(css).not.toMatch(/--ws-control-line:|--ws-focus|outline:/);
   expect(css).toContain(".fui-MenuPopover:not(.reaction-picker-popover)");
   expect(css).not.toMatch(/(?:^|\n)\s*position:/);
   const main = readFileSync("src/renderer/main.tsx", "utf8");
   expect(main.indexOf('import "./satin-surfaces.css"')).toBeGreaterThan(main.indexOf('import "./dark-theme.css"'));
 });
-it("covers the remaining screenshot surfaces and both native and Fluent search fields", () => {
+it("covers the remaining non-control surfaces without owning field paint", () => {
   for (const selector of [".edo-incoming-list", ".edo-incoming-detail", ".telegram-access-row", ".telegram-access-bot",
     ".calendar-filters", ".employees-header-tools", ".chat-row.selected", ".account-section", ".session-list > div",
-    ".color-theme-choice", ".sidebar-theme-choice", ".notification-metrics > button", ".survey-panel", ".task-team-picker",
-    ".fui-Input", ".fui-Combobox", ".fui-Dropdown", "textarea:not(.fui-Textarea__textarea)"])
+    ".color-theme-choice", ".sidebar-theme-choice", ".notification-metrics > button", ".survey-panel", ".task-team-picker"])
     expect(css).toContain(selector);
   expect(css).toContain("background-clip: padding-box, border-box, border-box");
   expect(css).toContain(':not([aria-invalid="true"])');
-  expect(css).toContain(':not(.composer-input .fui-Input)');
   expect(css).toContain('--ws-satin-fill: linear-gradient(var(--ws-selected), var(--ws-selected))');
   expect(css).toContain('.fui-Dropdown > .fui-Dropdown__button');
   expect(css).toContain('.account-panel');

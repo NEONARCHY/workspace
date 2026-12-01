@@ -48,5 +48,4 @@ export const nodeTestFiles = [
   "src/renderer/workspace-field-borders.test.ts",
   "src/renderer/workspace-modal-backdrops.test.ts",
   "src/renderer/workspace-popups.test.ts",
-  "src/renderer/workspace-select-motion.test.ts",
 ];

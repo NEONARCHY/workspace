@@ -632,6 +632,10 @@ describe("corporate workspace authentication alpha", () => {
     }, { timeout: 5000 }));
     expect(await screen.findByRole("heading", { name: initialTasks[1]!.title }, { timeout: 6000 })).toBeInTheDocument();
 
+    const reopenedTaskDialog = screen.getByRole("dialog", { name: initialTasks[1]!.title });
+    fireEvent.click(within(reopenedTaskDialog).getByRole("button", { name: "Закрыть задачу" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: initialTasks[1]!.title })).not.toBeInTheDocument());
+
     fireEvent.click(screen.getByRole("button", { name: "Уведомления" }));
     fireEvent.click(screen.getByRole("button", { name: "Прочитать все" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
