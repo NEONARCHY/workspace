@@ -21,6 +21,10 @@ is «Если пропустить — будет автоматически п�
   “not found” responses, never real credentials.
 - 70 Workspace adapter checks passed, including fenced group delivery, replay,
   atomic recipient journals and preserved normal delivery/document behavior.
+- Both complete offline-workflow/preflight modules passed all 41 tests after
+  updating synthetic protocol fixtures: verified Telegram file receipts include
+  the actor, file identity and size; the dispatch row names its delivery route.
+  The production adapter and packaged robot were unchanged by this test update.
 - All 23 adapter Python files are byte-identical between Workspace and the
   physical robot source. The recorded source patch was applied to a temporary
   copy of the original robot source; all 149 resulting hashes matched the final
