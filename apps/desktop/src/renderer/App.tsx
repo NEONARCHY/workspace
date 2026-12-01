@@ -8,6 +8,7 @@ import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
+import { consumeMobileAiModule } from "./mobile-ai-module-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -610,12 +611,12 @@ export function App() {
     setZoomRegistry(undefined);
     setZoomError(undefined);
     setNavigationEditing(false);
+    const mobileSection = workspacePlatform.kind === "web" ? consumeMobileAiModule(loaded.moduleAccess ?? []) : undefined;
     setSession(authenticated);
     persistRefreshSession(authenticated.refreshToken);
-    // A new session never restores the previous employee's section. The
-    // chairman starts in the team overview; everyone else keeps their hub.
+    // Without an authorized mobile link, start at the current employee's hub.
     const chairmanHome = chairmanHasTeamHome(loaded.currentUser, loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser));
-    setActiveSection(chairmanHome ? "team_overview" : "home");
+    setActiveSection(mobileSection ?? (chairmanHome ? "team_overview" : "home"));
     setEfficiencyLoading(chairmanHome);
     if (chairmanHome) void loadWorkspaceEfficiency(authenticated.accessToken)
       .then((overview) => { if (activeToken.current === authenticated.accessToken) setEfficiency(overview); })
