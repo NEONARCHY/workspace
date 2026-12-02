@@ -134,3 +134,17 @@ class ImportPublish(ImportRevision):
     responsible_user_ids: list[str] = Field(default_factory=list, max_length=100)
     access_status: Literal["open", "closed"] = "closed"
     reviewed: Literal[True]
+
+
+class ManualProjectDetails(ImportModel):
+    title: str = Field(min_length=1, max_length=240)
+    code: str = Field(min_length=1, max_length=48)
+    description: str = Field(default="", max_length=20_000)
+    start_date: date | None = None
+    end_date: date | None = None
+    budget: int = Field(default=0, ge=0, le=9_007_199_254_740_991)
+    currency: Literal["UZS", "USD", "EUR"] = "UZS"
+
+
+class ManualImportPublish(ImportPublish):
+    project: ManualProjectDetails

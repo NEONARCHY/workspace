@@ -24,12 +24,15 @@ from yuksalish_api.project_import_schemas import (
     ImportProject,
     ImportPublish,
     ImportReview,
+    ManualImportPublish,
+    ManualProjectDetails,
 )
 from yuksalish_api.project_import_service import (
     add_document,
     create_import,
     process_next_import,
     publish_import,
+    publish_manual_import,
     queue_analysis,
     require_import,
     save_review,
@@ -127,6 +130,61 @@ def database_url() -> str:
     if not value:
         pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
     return value
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_manual_project_publishes_private_files_without_analysis() -> None:
+    engine = create_async_engine(database_url())
+    storage = InMemoryObjectStorage()
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                manager = await actor(connection)
+                colleague = await actor(connection)
+                draft = await create_import(connection, manager)
+                draft_id = UUID(draft.id)
+                payload = ManualImportPublish(
+                    expected_revision=draft.revision, manager_user_id=str(manager.id),
+                    responsible_user_ids=[str(colleague.id)], access_status="closed",
+                    reviewed=True, project=ManualProjectDetails(
+                        title="Manual project", code=f"MP-{manager.id.hex[:8]}", budget=1000,
+                    ),
+                )
+                with pytest.raises(WorkspaceRepositoryError) as empty:
+                    await publish_manual_import(connection, manager, draft_id, payload)
+                assert empty.value.status_code == 422
+                draft = await add_document(
+                    connection, manager, draft_id, draft.revision, "plan.txt", b"Workshop", storage,
+                )
+                with pytest.raises(WorkspaceRepositoryError) as private:
+                    await require_import(connection, colleague, draft_id)
+                assert private.value.status_code == 404
+                with pytest.raises(WorkspaceRepositoryError) as stale:
+                    await publish_manual_import(connection, manager, draft_id, payload)
+                assert stale.value.status_code == 409
+
+                payload.expected_revision = draft.revision
+                result = await publish_manual_import(connection, manager, draft_id, payload)
+                assert result.state == "published" and result.project_id
+                assert result.documents[0].name == "plan.txt"
+                assert not result.content.directions and not result.content.issues
+                retry = await publish_manual_import(connection, manager, draft_id, payload)
+                assert retry.project_id == result.project_id and retry.revision == result.revision
+                assert ((await require_import(connection, colleague, draft_id))["state"]
+                        == "published")
+                assert await connection.scalar(select(func.count()).select_from(
+                    project_hub_projects,
+                ).where(project_hub_projects.c.created_by_user_id == manager.id)) == 1
+                payload.project.title = "Other project"
+                with pytest.raises(WorkspaceRepositoryError) as different:
+                    await publish_manual_import(connection, manager, draft_id, payload)
+                assert different.value.status_code == 409
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.anyio

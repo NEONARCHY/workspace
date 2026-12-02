@@ -25,10 +25,12 @@ from .project_import_schemas import (
     ImportContent,
     ImportDocument,
     ImportIssue,
+    ImportProject,
     ImportPublish,
     ImportResponse,
     ImportReview,
     ImportSource,
+    ManualImportPublish,
 )
 from .repository import WorkspaceRepositoryError
 from .tables import audit_events, users
@@ -291,6 +293,52 @@ async def publish_import(
     ))
     return await change(connection, import_id, row["revision"], state="published",
                         project_id=project_id, published_request=payload.model_dump(mode="json"))
+
+
+async def publish_manual_import(
+    connection: AsyncConnection, user: AuthenticatedUser, import_id: UUID,
+    payload: ManualImportPublish,
+) -> ImportResponse:
+    row = await require_import(connection, user, import_id, lock=True)
+    await ensure_module_action(connection, user, "project_hub", "create")
+    if row["created_by_user_id"] != user.id or user.role not in {"manager", "admin", "superadmin"}:
+        raise WorkspaceRepositoryError(403, "Only the authorized author can publish")
+    if user.role == "manager" and payload.manager_user_id != str(user.id):
+        raise WorkspaceRepositoryError(403, "A manager can publish only their own project")
+    publication = ImportPublish.model_validate(payload.model_dump(exclude={"project"}))
+    try:
+        project = ProjectHubWrite(
+            **payload.project.model_dump(),
+            manager_user_id=publication.manager_user_id,
+            responsible_user_ids=publication.responsible_user_ids,
+            access_status=publication.access_status,
+        )
+    except ValueError as error:
+        raise WorkspaceRepositoryError(422, str(error)) from error
+    content = ImportContent(project=ImportProject(
+        title=project.title, code=project.code, description=project.description,
+        start_date=project.start_date, end_date=project.end_date,
+        budget=str(project.budget), currency=project.currency,
+    )).model_dump(mode="json")
+    published = publication.model_dump(mode="json")
+    if row["state"] == "published":
+        if row["published_request"] != published or row["content"] != content:
+            raise WorkspaceRepositoryError(409, "This draft was already published with other data")
+        return response(row)
+    if row["state"] != "draft" or row["revision"] != payload.expected_revision:
+        raise WorkspaceRepositoryError(409, "Reload the private draft before publishing")
+    if not documents(row):
+        raise WorkspaceRepositoryError(422, "Add at least one source document")
+    created = await save_project(connection, user, project)
+    project_id = UUID(created.id)
+    await connection.execute(insert(audit_events).values(
+        id=uuid4(), actor_user_id=user.id, action="project_import.published_manually",
+        target_type="project_import", target_id=import_id,
+        details={"projectId": created.id, "revision": row["revision"]},
+        created_at=datetime.now(UTC),
+    ))
+    return await change(connection, import_id, row["revision"], state="published",
+                        project_id=project_id, content=content, published_request=published)
 
 
 async def analyze_documents(
