@@ -25,9 +25,11 @@ from fastapi import (
 )
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif.as_plugin import register_heif_opener
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from starlette.datastructures import UploadFile
 
 from yuksalish_api.absence_service import (
     AbsenceError,
@@ -50,6 +52,14 @@ from yuksalish_api.events import WorkspaceEventBus
 from yuksalish_api.file_preview import OfficePreview, preview_office
 from yuksalish_api.object_storage import ObjectStorage, ObjectStorageError
 from yuksalish_api.office_pdf_preview import render_word_pdf
+from yuksalish_api.payment_submission import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_PAYLOAD_BYTES,
+    MAX_TOTAL_BYTES,
+    PaymentSourceFile,
+    submit_payment,
+)
 from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     accept_task_result,
@@ -173,6 +183,7 @@ from yuksalish_api.workspace_schemas import (
     ReturnTaskForRevisionRequest,
     SaveWorkflowRequest,
     SendMessageRequest,
+    SubmitApprovalRequest,
     SubmitTaskResultRequest,
     TaskCycleRequest,
     TaskDependencyRequest,
@@ -1180,6 +1191,84 @@ async def post_approval_request(
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     await _event_bus(request).publish({"type": "approval.created", "entityId": result.id})
+    return result
+
+
+async def _payment_submission_body(
+    request: Request,
+) -> tuple[SubmitApprovalRequest, list[PaymentSourceFile]]:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type == "application/json":
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_PAYLOAD_BYTES:
+                raise HTTPException(413, "Превышен размер заявки")
+            data.extend(chunk)
+        return SubmitApprovalRequest.model_validate_json(data), []
+    if content_type != "multipart/form-data":
+        raise HTTPException(415, "Используйте JSON или multipart/form-data")
+    length = request.headers.get("content-length")
+    if length is None or request.headers.get("transfer-encoding"):
+        raise HTTPException(411, "Для файлов требуется известный размер запроса")
+    if not length.isascii() or not length.isdecimal() or len(length) > 12:
+        raise HTTPException(400, "Некорректный размер запроса")
+    if int(length) > MAX_TOTAL_BYTES + MAX_PAYLOAD_BYTES + 1024 * 1024:
+        raise HTTPException(413, "Общий размер файлов должен быть не больше 100 МБ")
+    async with request.form(
+        max_files=MAX_FILES, max_fields=1, max_part_size=MAX_PAYLOAD_BYTES,
+    ) as form:
+        raw_payload = form.get("payload")
+        if not isinstance(raw_payload, str) or any(
+            key not in {"payload", "primary", "additional"} for key in form
+        ):
+            raise HTTPException(422, "Передайте заявку и выбранные файлы")
+        payload = SubmitApprovalRequest.model_validate_json(raw_payload)
+        limit = min(request.app.state.settings.attachment_max_bytes, MAX_FILE_BYTES)
+        files: list[PaymentSourceFile] = []
+        total = 0
+        roles: tuple[Literal["primary", "additional"], ...] = ("primary", "additional")
+        for role in roles:
+            for upload in form.getlist(role):
+                if not isinstance(upload, UploadFile):
+                    raise HTTPException(422, "Проверьте вложения заявки")
+                content = await upload.read(limit + 1)
+                total += len(content)
+                if len(content) > limit or total > MAX_TOTAL_BYTES:
+                    raise HTTPException(413, "Превышен допустимый размер файлов")
+                if not content:
+                    raise HTTPException(422, "Нельзя прикрепить пустой файл")
+                files.append(PaymentSourceFile(
+                    role, _safe_file_name(upload.filename or ""),
+                    (upload.content_type or "application/octet-stream")[:160], content,
+                ))
+        return payload, files
+
+
+@router.post("/approval-requests/submit", response_model=ApprovalRequestDetail, status_code=201)
+async def post_payment_submission(
+    request: Request,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> ApprovalRequestDetail:
+    await ensure_module_action(connection, current_user, "payment_requests", "create")
+    try:
+        payload, files = await _payment_submission_body(request)
+        result, created = await submit_payment(
+            connection, current_user, payload, _object_storage(request), files,
+        )
+    except ValidationError as error:
+        raise HTTPException(422, "Проверьте поля заявки на оплату") from error
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+    except ObjectStorageError as error:
+        raise HTTPException(
+            503, "Не удалось сохранить файлы заявки. Повторите отправку.",  # noqa: RUF001
+        ) from error
+    await connection.commit()
+    if created:
+        await _event_bus(request).publish(
+            {"type": "approval.created", "entityId": result.request.id},
+        )
     return result
 
 

@@ -7504,6 +7504,9 @@ async def create_approval_request(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
     payload: CreateApprovalRequest,
+    *,
+    request_id: UUID | None = None,
+    submission_hash: str | None = None,
 ) -> ApprovalRequestResponse:
     template = await _published_payment_template(connection)
     if not await _can_create_payment_request(connection, current_user, template["id"]):
@@ -7542,7 +7545,7 @@ async def create_approval_request(
     article_title = await validate_article_link(
         connection, payload.budget_article_id, payload.project_id,
     )
-    request_id = uuid4()
+    request_id = request_id or uuid4()
     now = datetime.now(UTC)
     number = str(int(now.timestamp() * 1000))[-6:]
     request_payload = {
@@ -7591,7 +7594,10 @@ async def create_approval_request(
         "request_id": request_id,
         "version": 1,
         "title": values["title"],
-        "payload": values["payload"],
+        "payload": {
+            **request_payload,
+            **({"_submission_hash": submission_hash} if submission_hash is not None else {}),
+        },
         "attachment_ids": [],
         "edited_by_user_id": current_user.id,
         "change_reason": "initial",

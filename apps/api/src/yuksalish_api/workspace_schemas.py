@@ -1071,6 +1071,10 @@ class CreateApprovalRequest(PaymentRequestDetails):
         return self
 
 
+class SubmitApprovalRequest(CreateApprovalRequest):
+    request_id: UUID
+
+
 class UpdateApprovalRequest(PaymentRequestDetails):
     title: str = Field(min_length=1, max_length=240)
     amount: int = Field(gt=0, le=9_007_199_254_740_991)
