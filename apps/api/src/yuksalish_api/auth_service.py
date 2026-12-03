@@ -19,7 +19,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .auth import AuthenticatedUser, issue_access_token
+from .auth import AuthenticatedUser, issue_access_token, session_parent_is_active
 from .auth_schemas import InvitationCreateRequest, PasswordResetCreateRequest
 from .settings import Settings
 from .tables import (
@@ -58,6 +58,7 @@ class AuthResult:
     refresh_token: str
     expires_in: int
     user: Record
+    refresh_expires_at: datetime
     csrf_token: str | None = None
 
 
@@ -195,21 +196,27 @@ async def _create_session(
     *,
     client_kind: str = "desktop",
     now: datetime | None = None,
+    parent_session_id: UUID | None = None,
+    expires_at: datetime | None = None,
+    admin_mode_enabled: bool = True,
 ) -> AuthResult:
     created_at = datetime.now(UTC) if now is None else now
     session_id = uuid4()
     refresh_token = secrets.token_urlsafe(48)
     csrf_token = secrets.token_urlsafe(32) if client_kind == "web" else None
+    refresh_expires_at = expires_at or created_at + timedelta(days=settings.refresh_token_ttl_days)
     await connection.execute(
         insert(auth_sessions).values(
             id=session_id,
             user_id=user["id"],
+            parent_session_id=parent_session_id,
             refresh_token_hash=_hash_token(refresh_token),
             client_kind=client_kind,
             csrf_token_hash=token_hash(csrf_token) if csrf_token else None,
+            admin_mode_enabled=admin_mode_enabled,
             device_label=device_label,
             created_at=created_at,
-            expires_at=created_at + timedelta(days=settings.refresh_token_ttl_days),
+            expires_at=refresh_expires_at,
             last_seen_at=created_at,
             revoked_at=None,
         )
@@ -225,6 +232,7 @@ async def _create_session(
         refresh_token=refresh_token,
         expires_in=settings.access_token_ttl_seconds,
         user=user,
+        refresh_expires_at=refresh_expires_at,
         csrf_token=csrf_token,
     )
 
@@ -313,6 +321,36 @@ async def login_with_password(
     )
 
 
+async def open_mobile_web_session(
+    connection: AsyncConnection, user: AuthenticatedUser, settings: Settings,
+) -> AuthResult:
+    if user.session_id is None or user.client_kind != "desktop":
+        raise AuthServiceError(403, "Native session required")
+    now = datetime.now(UTC)
+    parent = (await connection.execute(select(
+        auth_sessions.c.expires_at, auth_sessions.c.admin_mode_enabled,
+    ).where(
+        auth_sessions.c.id == user.session_id,
+        auth_sessions.c.user_id == user.id,
+        auth_sessions.c.client_kind == "desktop",
+        auth_sessions.c.parent_session_id.is_(None),
+        auth_sessions.c.revoked_at.is_(None),
+        auth_sessions.c.expires_at > now,
+    ).with_for_update())).mappings().first()
+    if parent is None:
+        raise AuthServiceError(401, "Native session is not active")
+    await connection.execute(update(auth_sessions).where(
+        auth_sessions.c.parent_session_id == user.session_id,
+        auth_sessions.c.revoked_at.is_(None),
+    ).values(revoked_at=now))
+    return await _create_session(
+        connection, {"id": user.id}, settings, "Workspace iPhone · ИИ", client_kind="web", now=now,
+        parent_session_id=user.session_id,
+        expires_at=min(parent["expires_at"], now + timedelta(hours=12)),
+        admin_mode_enabled=parent["admin_mode_enabled"],
+    )
+
+
 async def refresh_session(
     connection: AsyncConnection,
     refresh_token: str,
@@ -340,7 +378,8 @@ async def refresh_session(
             users.c.status,
         )
         .join(users, users.c.id == auth_sessions.c.user_id)
-        .where(auth_sessions.c.refresh_token_hash == _hash_token(refresh_token))
+        .where(auth_sessions.c.refresh_token_hash == _hash_token(refresh_token),
+               session_parent_is_active(current_time))
         .with_for_update()
     )
     row = (await connection.execute(statement)).mappings().first()
@@ -379,6 +418,7 @@ async def refresh_session(
         refresh_token=rotated_token,
         expires_in=settings.access_token_ttl_seconds,
         user=row,
+        refresh_expires_at=row["expires_at"],
         csrf_token=rotated_csrf,
     )
 
@@ -858,6 +898,7 @@ async def list_user_sessions(
                     auth_sessions.c.user_id == user.id,
                     auth_sessions.c.revoked_at.is_(None),
                     auth_sessions.c.expires_at > current_time,
+                    session_parent_is_active(current_time),
                 )
                 .order_by(auth_sessions.c.last_seen_at.desc())
             )

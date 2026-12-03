@@ -21,7 +21,7 @@ const builderRequire = createRequire(desktopRequire.resolve('electron-builder'))
 const appBuilderRequire = createRequire(builderRequire.resolve('app-builder-lib'));
 const getRequire = createRequire(appBuilderRequire.resolve('@electron/get'));
 
-async function checkPackagingGlobs() {
+async function checkPackagingGlobs(nodeGypRequire) {
   const asar = appBuilderRequire('@electron/asar');
   const asarRequire = createRequire(appBuilderRequire.resolve('@electron/asar'));
   const universalRequire = createRequire(appBuilderRequire.resolve('@electron/universal'));
@@ -32,7 +32,7 @@ async function checkPackagingGlobs() {
   const eslintRequire = createRequire(rootRequire.resolve('eslint'));
   for (const load of [appBuilderRequire, asarRequire, filelistRequire, eslintRequire,
     createRequire(universalRequire.resolve('dir-compare')), universalRequire]) {
-    assert.equal(load('minimatch/package.json').version, '11.0.4');
+    assert.equal(load('minimatch/package.json').version, '11.0.8');
   }
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-packaging-smoke-'));
   try {
@@ -89,6 +89,15 @@ async function checkPackagingGlobs() {
     assert.equal(asar.statFile(unpackFileOnly, 'native/nested.txt').unpacked, undefined);
     asar.uncache(unpackFileOnly);
     assert.equal(appBuilderRequire('ejs').render('<%= name %>', { name: 'Workspace' }), 'Workspace');
+
+    const tarFile = path.join(fixture, 'source.tar.gz');
+    const extracted = path.join(fixture, 'extracted');
+    fs.mkdirSync(extracted);
+    assert.equal(appBuilderRequire('tar/package.json').version, '8.0.2');
+    assert.equal(nodeGypRequire('tar/package.json').version, '8.0.2');
+    await appBuilderRequire('tar').create({ file: tarFile, cwd: fixture, gzip: true }, ['source']);
+    await nodeGypRequire('tar').extract({ file: tarFile, cwd: extracted, strip: 1 });
+    assert.equal(fs.readFileSync(path.join(extracted, 'main.js'), 'utf8'), 'module.exports = 42;');
   } finally {
     assert.equal(path.dirname(fixture), path.resolve(os.tmpdir()));
     assert(path.basename(fixture).startsWith('workspace-packaging-smoke-'));
@@ -173,7 +182,7 @@ async function main() {
     await desktopRequire('wait-on')({
       resources: [`tcp:127.0.0.1:${targetPort}`], timeout: 3000, interval: 50,
     });
-    await checkPackagingGlobs();
+    await checkPackagingGlobs(nodeGypRequire);
     // Isolate bootstrap from any runner-level proxy configuration.
     for (const key of Object.keys(process.env)) {
       if (/^(global_agent_.*|https?_proxy|no_proxy)$/i.test(key)) delete process.env[key];

@@ -1,10 +1,12 @@
-from typing import Annotated
+from datetime import UTC, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from yuksalish_api.access_control import ensure_module_action
 from yuksalish_api.admin_mode import set_admin_mode
 from yuksalish_api.auth import AuthenticatedUser, issue_access_token, require_user
 from yuksalish_api.auth_schemas import (
@@ -39,6 +41,7 @@ from yuksalish_api.auth_service import (
     disable_totp,
     list_user_sessions,
     login_with_password,
+    open_mobile_web_session,
     refresh_session,
     revoke_session,
     totp_enabled,
@@ -78,12 +81,23 @@ async def _web_response(
     connection: AsyncConnection,
     result: AuthResult,
     response: Response,
-    request: Request,
 ) -> WebAuthenticationResponse:
     if result.csrf_token is None:
         raise RuntimeError("Web session is missing CSRF state")
     await connection.commit()
-    max_age = request.app.state.settings.refresh_token_ttl_days * 24 * 60 * 60
+    _set_web_cookies(response, result)
+    return WebAuthenticationResponse(
+        access_token=result.access_token,
+        csrf_token=result.csrf_token,
+        expires_in=result.expires_in,
+        user=person_from_record(result.user),
+    )
+
+
+def _set_web_cookies(response: Response, result: AuthResult) -> None:
+    if result.csrf_token is None:
+        raise RuntimeError("Web session is missing CSRF state")
+    max_age = max(0, int((result.refresh_expires_at - datetime.now(UTC)).total_seconds()))
     response.set_cookie(
         WEB_REFRESH_COOKIE,
         result.refresh_token,
@@ -101,12 +115,6 @@ async def _web_response(
         secure=True,
         httponly=False,
         samesite="strict",
-    )
-    return WebAuthenticationResponse(
-        access_token=result.access_token,
-        csrf_token=result.csrf_token,
-        expires_in=result.expires_in,
-        user=person_from_record(result.user),
     )
 
 
@@ -191,7 +199,7 @@ async def web_login(
             request.app.state.settings,
             client_kind="web",
         )
-        return await _web_response(connection, result, response, request)
+        return await _web_response(connection, result, response)
     except AuthServiceError as error:
         raise _translate(error) from error
 
@@ -209,6 +217,27 @@ async def refresh(
         )
     except AuthServiceError as error:
         raise _translate(error) from error
+
+
+@router.post("/web/mobile/{module_key}", response_class=RedirectResponse)
+async def mobile_web_launch(
+    module_key: Literal["ai_referent", "ai_hisobot", "ai_monthly_reports"],
+    request: Request,
+    user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> RedirectResponse:
+    await ensure_module_action(connection, user, module_key, "view")
+    try:
+        result = await open_mobile_web_session(connection, user, request.app.state.settings)
+    except AuthServiceError as error:
+        raise _translate(error) from error
+    response = RedirectResponse(
+        f"/?mobileModule={module_key}&mobileEmbedded=1", status_code=303,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+    _set_web_cookies(response, result)
+    await connection.commit()
+    return response
 
 
 @router.post("/web/refresh", response_model=WebAuthenticationResponse)
@@ -231,7 +260,7 @@ async def web_refresh(
             expected_client_kind="web",
             csrf_token=csrf_token,
         )
-        return await _web_response(connection, result, response, request)
+        return await _web_response(connection, result, response)
     except AuthServiceError as error:
         return _web_session_error(error.status_code, error.detail)
 
@@ -321,7 +350,7 @@ async def web_activate_invitation(
             request.app.state.settings,
             client_kind="web",
         )
-        return await _web_response(connection, result, response, request)
+        return await _web_response(connection, result, response)
     except AuthServiceError as error:
         raise _translate(error) from error
 
@@ -378,7 +407,7 @@ async def web_reset_password(
             request.app.state.settings,
             client_kind="web",
         )
-        return await _web_response(connection, result, response, request)
+        return await _web_response(connection, result, response)
     except AuthServiceError as error:
         raise _translate(error) from error
 

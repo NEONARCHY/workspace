@@ -8,7 +8,7 @@ import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
-import { consumeMobileAiModule } from "./mobile-ai-module-link";
+import { consumeMobileAiModule, isEmbeddedMobileAiModule } from "./mobile-ai-module-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -439,6 +439,8 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 
 export function App() {
   useTabFocusMode();
+  const [embeddedAi] = useState(() => workspacePlatform.kind === "web"
+    && isEmbeddedMobileAiModule(new URLSearchParams(window.location.search)));
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
   const [previewRelatedAttachments, setPreviewRelatedAttachments] = useState<readonly WorkspaceAttachment[]>();
   const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
@@ -2310,8 +2312,8 @@ export function App() {
         void prepareEmployeeProfile(session.accessToken, userId).catch(() => undefined);
       }}>
       <a className="skip-to-content" href="#workspace-content">Перейти к содержимому</a>
-      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}`}>
-        <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
+      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}${embeddedAi ? " embedded-ai" : ""}`}>
+        {!embeddedAi && <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
         <aside className="app-rail sidebar-palette" data-sidebar-theme={sidebarTheme} aria-label="Основная навигация">
           <div className="workspace-logo" aria-label="Yuksalish Workspace">
             <button type="button" className="rail-toggle" disabled={!browserCompact && navigationEditing} aria-label={browserCompact ? "Закрыть меню" : railCollapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={browserCompact ? browserMenuOpen : !railCollapsed} onClick={() => browserCompact ? closeBrowserMenu() : setRailPreference(!railCollapsed)}><Navigation24Regular /></button>
@@ -2378,10 +2380,10 @@ export function App() {
             </button>
           </div>
         </aside>
-        </BrowserNavigation>
+        </BrowserNavigation>}
 
         <div className={`app-stage ${backgroundError ? "has-feedback" : ""}`}>
-          <header className="global-bar workspace-topbar">
+          {!embeddedAi && <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
               ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: `Задача · ${task.project}`, icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
@@ -2407,23 +2409,23 @@ export function App() {
                 <WorkdayControl token={session.accessToken} />
                 <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
-          </header>
+          </header>}
 
           <DossierReminderPrompt key={`dossier:${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={session.user.id} people={displayPeople}
-            paused={accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
+            paused={embeddedAi || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
           <HisobotDraftPrompt key={`hisobot:${workspace.currentUser.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={workspace.currentUser.id} notifications={workspace.notifications}
             enabled={modulePermissions.ai_hisobot?.view === true}
             editingReport={displayedSection === "ai_hisobot"}
-            paused={accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
+            paused={embeddedAi || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
             onEdit={(draft) => {
               setHisobotIncoming({ userId: workspace.currentUser.id, draft });
               setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("ai_hisobot");
             }} />
           {canView("ai_monthly_reports") && <>
             <MonthlyReportPrompts key={`monthly-prompt:${session.user.id}`} resource={monthlyReports} token={session.accessToken} userId={session.user.id}
-              paused={displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
+              paused={embeddedAi || displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
               onOpen={monthlyWindow.show} />
             <MonthlyReportsView key={`monthly-window:${session.user.id}`} token={session.accessToken} resource={monthlyReports}
               open={monthlyWindow.open} onClose={monthlyWindow.hide} onAfterClose={monthlyWindow.afterClose} />
@@ -2968,7 +2970,7 @@ export function App() {
           </WorkspaceSectionContent>
         </div>
       </div>
-      {canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
+      {!embeddedAi && canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
         fullPage={displayedSection === "messenger" || messengerPageSlot !== null} pageSlot={messengerPageSlot}
         onMinimizeFullPage={() => setActiveSection(lastMessengerBackground.current)}
         onOpenFullPage={(chatId) => {
@@ -3054,7 +3056,7 @@ export function App() {
       {forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
         chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}
       <WorkspaceReleaseUpdates key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
-        mandatory={Boolean(updatePolicy?.mandatory)} onAvailabilityChange={setWebUpdateAvailable} />
+        mandatory={Boolean(updatePolicy?.mandatory)} showHistory={!embeddedAi} onAvailabilityChange={setWebUpdateAvailable} />
       </EmployeeProfileProvider>
       </WorkspacePeopleProvider>
       </UndoActionsProvider>
