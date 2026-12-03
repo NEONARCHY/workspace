@@ -307,6 +307,7 @@ def request_module_action(path: str, method: str) -> tuple[str, ModuleAction] | 
         "/task-plans/import/preview",
         "/task-plans/import/confirm",
         "/approval-requests",
+        "/approval-requests/submit",
         "/ai-referent/letters",
         "/projects",
         "/reference/partners",
