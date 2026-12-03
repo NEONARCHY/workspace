@@ -23,7 +23,9 @@ from .workspace_schemas import ApprovalRequestDetail, SubmitApprovalRequest
 
 MAX_FILES = 20
 MAX_FILE_BYTES = 25 * 1024 * 1024
-MAX_TOTAL_BYTES = 100 * 1024 * 1024
+# Leave room for multipart overhead under the public gateway's 90,000,000-byte cap.
+MAX_TOTAL_MIB = 80
+MAX_TOTAL_BYTES = MAX_TOTAL_MIB * 1024 * 1024
 MAX_PAYLOAD_BYTES = 512 * 1024
 logger = logging.getLogger(__name__)
 

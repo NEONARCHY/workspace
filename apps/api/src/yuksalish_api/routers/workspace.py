@@ -57,6 +57,7 @@ from yuksalish_api.payment_submission import (
     MAX_FILES,
     MAX_PAYLOAD_BYTES,
     MAX_TOTAL_BYTES,
+    MAX_TOTAL_MIB,
     PaymentSourceFile,
     submit_payment,
 )
@@ -1213,7 +1214,7 @@ async def _payment_submission_body(
     if not length.isascii() or not length.isdecimal() or len(length) > 12:
         raise HTTPException(400, "Некорректный размер запроса")
     if int(length) > MAX_TOTAL_BYTES + MAX_PAYLOAD_BYTES + 1024 * 1024:
-        raise HTTPException(413, "Общий размер файлов должен быть не больше 100 МБ")
+        raise HTTPException(413, f"Общий размер файлов должен быть не больше {MAX_TOTAL_MIB} МиБ")
     async with request.form(
         max_files=MAX_FILES, max_fields=1, max_part_size=MAX_PAYLOAD_BYTES,
     ) as form:
