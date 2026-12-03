@@ -41,6 +41,7 @@ from .repository import (
 )
 from .tables import (
     attachments,
+    audit_events,
     calendar_events,
     chat_members,
     chats,
@@ -52,6 +53,7 @@ from .tables import (
     project_hub_request_actions,
     project_hub_requests,
     project_hub_workstreams,
+    project_payment_expenses,
     users,
     workspace_notifications,
 )
@@ -117,6 +119,26 @@ async def _project_row(
     return row
 
 
+def _can_view_all_projects(user: AuthenticatedUser) -> bool:
+    return (
+        _admin(user)
+        or is_executive_leader(user.job_title)
+        or (user.job_title or "").strip().casefold() == "bosh hisobchi"
+    )
+
+
+async def _can_view_project_portfolio(
+    connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping
+) -> bool:
+    if _can_view_all_projects(user) or user.id == row["manager_user_id"]:
+        return True
+    return bool(await connection.scalar(select(project_hub_people.c.user_id).where(
+        project_hub_people.c.project_id == row["id"],
+        project_hub_people.c.user_id == user.id,
+        project_hub_people.c.kind == "responsible",
+    )))
+
+
 async def _can_view_project(
     connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping
 ) -> bool:
@@ -164,37 +186,62 @@ async def _can_view_project(
     )
 
 
+async def _can_link_payment_project(
+    connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping,
+) -> bool:
+    return _can_view_all_projects(user) or await _can_view_project(connection, user, row)
+
+
 async def load_payment_project_targets(
-    connection: AsyncConnection, user: AuthenticatedUser
+    connection: AsyncConnection, user: AuthenticatedUser, *, include_completed: bool = True,
 ) -> PaymentProjectTargets:
-    """Only expose active, visible project choices to payment request creators."""
-    hub = await load_hub(connection, user)
-    projects = [project for project in hub.projects if project.lifecycle_status == "active"]
-    project_ids = {project.id for project in projects}
-    workstreams = [row for row in hub.workstreams if row.project_id in project_ids]
-    workstream_ids = {row.id for row in workstreams}
+    """Return linkable projects, including completed ones for final payments."""
+    project_query = select(project_hub_projects).order_by(
+        project_hub_projects.c.lifecycle_status, project_hub_projects.c.updated_at.desc(),
+    )
+    if not include_completed:
+        project_query = project_query.where(project_hub_projects.c.lifecycle_status == "active")
+    can_view = _can_link_payment_project if include_completed else _can_view_project
+    projects = [
+        row for row in (await connection.execute(project_query)).mappings()
+        if await can_view(connection, user, row)
+    ]
+    if not projects:
+        return PaymentProjectTargets(projects=[], workstreams=[], items=[])
+    project_ids = [row["id"] for row in projects]
+    workstreams = (await connection.execute(select(project_hub_workstreams)
+        .where(project_hub_workstreams.c.project_id.in_(project_ids))
+        .order_by(project_hub_workstreams.c.sort_order, project_hub_workstreams.c.created_at)
+    )).mappings().all()
+    items = (await connection.execute(select(project_hub_items).where(
+        project_hub_items.c.workstream_id.in_([row["id"] for row in workstreams]),
+        project_hub_items.c.project_id.in_(project_ids),
+        project_hub_items.c.status != "cancelled",
+    ).order_by(project_hub_items.c.due_at.nulls_last()))).mappings().all()
     from .project_budget_service import article_choices
 
     return PaymentProjectTargets(
-        budget_articles=await article_choices(connection, [UUID(value) for value in project_ids]),
+        budget_articles=await article_choices(connection, project_ids),
         projects=[
-            PaymentProjectOption(id=row.id, code=row.code, title=row.title,
-                                 payment_approver_user_ids=row.payment_approver_user_ids)
+            PaymentProjectOption(
+                id=str(row["id"]), code=row["code"], title=row["title"],
+                lifecycle_status=row["lifecycle_status"], access_status=row["access_status"],
+                payment_approver_user_ids=row["payment_approver_user_ids"],
+            )
             for row in projects
         ],
         workstreams=[
-            PaymentWorkstreamOption(id=row.id, project_id=row.project_id, title=row.title)
+            PaymentWorkstreamOption(
+                id=str(row["id"]), project_id=str(row["project_id"]), title=row["title"],
+            )
             for row in workstreams
         ],
         items=[
             PaymentItemOption(
-                id=row.id, project_id=row.project_id,
-                workstream_id=row.workstream_id, kind=row.kind, title=row.title,
+                id=str(row["id"]), project_id=str(row["project_id"]),
+                workstream_id=str(row["workstream_id"]), kind=row["kind"], title=row["title"],
             )
-            for row in hub.items
-            if row.project_id in project_ids
-            and row.workstream_id in workstream_ids
-            and row.status != "cancelled"
+            for row in items
         ],
     )
 
@@ -206,26 +253,33 @@ async def validate_payment_project_link(
     workstream_id: str | None,
     item_id: str | None,
     *,
-    allow_inactive: bool = False,
+    retaining_link: bool = False,
 ) -> tuple[str, str]:
     """Validate the hierarchy and return authoritative project title and code."""
     if not project_id:
         if workstream_id or item_id:
             raise WorkspaceRepositoryError(422, "A project is required for the selected direction")
         return "", ""
-    if not workstream_id:
-        raise WorkspaceRepositoryError(422, "A direction is required for the selected project")
     try:
         project_uuid = UUID(project_id)
-        workstream_uuid = UUID(workstream_id)
+        workstream_uuid = UUID(workstream_id) if workstream_id else None
         item_uuid = UUID(item_id) if item_id else None
     except ValueError as error:
         raise WorkspaceRepositoryError(422, "Invalid project link identifier") from error
     project = await _project_row(connection, project_uuid)
-    if not await _can_view_project(connection, user, project):
+    if not await _can_link_payment_project(connection, user, project):
         raise WorkspaceRepositoryError(403, "Project is not accessible")
-    if project["lifecycle_status"] != "active" and not allow_inactive:
-        raise WorkspaceRepositoryError(409, "Project is no longer active")
+    if workstream_uuid is None:
+        has_directions = await connection.scalar(
+            select(project_hub_workstreams.c.id)
+            .where(project_hub_workstreams.c.project_id == project_uuid)
+            .limit(1)
+        )
+        if item_uuid or (
+            not retaining_link and (has_directions or project["lifecycle_status"] != "completed")
+        ):
+            raise WorkspaceRepositoryError(422, "Выберите направление проекта")
+        return str(project["title"]), str(project["code"])
     workstream = await connection.scalar(
         select(project_hub_workstreams.c.id).where(
             project_hub_workstreams.c.id == workstream_uuid,
@@ -240,7 +294,7 @@ async def validate_payment_project_link(
             project_hub_items.c.project_id == project_uuid,
             project_hub_items.c.workstream_id == workstream_uuid,
         )
-        if not allow_inactive:
+        if not retaining_link:
             item_query = item_query.where(project_hub_items.c.status != "cancelled")
         item = await connection.scalar(item_query)
         if item is None:
@@ -309,7 +363,7 @@ async def visible_employee_project_summaries(
     )
     visible: list[tuple[str, str, tuple[str, ...]]] = []
     for row in project_rows:
-        if not await _can_view_project(connection, viewer, row):
+        if not await _can_view_project_portfolio(connection, viewer, row):
             continue
         roles = roles_by_project.get(row["id"], set()).copy()
         if row["manager_user_id"] == employee_id:
@@ -421,6 +475,53 @@ async def _project_response(
     )
 
 
+async def change_project_budget(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    project: RowMapping,
+    budget: int,
+    currency: str,
+) -> None:
+    # Callers hold the project row lock for the update and audit insert.
+    previous_budget, previous_currency = project["budget"], project["currency"]
+    if (budget, currency) == (previous_budget, previous_currency):
+        return
+    if user.id != project["manager_user_id"]:
+        raise WorkspaceRepositoryError(403, "Бюджет может изменить только руководитель проекта")
+    project_id = project["id"]
+    approved_total = await connection.scalar(
+        select(func.coalesce(func.sum(project_hub_requests.c.amount), 0)).where(
+            project_hub_requests.c.project_id == project_id,
+            project_hub_requests.c.status == "approved",
+        )
+    )
+    if int(approved_total or 0) > budget:
+        raise WorkspaceRepositoryError(409, "Бюджет не может быть ниже согласованной суммы")
+    if currency != previous_currency:
+        has_expenses = await connection.scalar(
+            select(project_payment_expenses.c.id)
+            .where(project_payment_expenses.c.project_id == project_id)
+            .limit(1)
+        )
+        if approved_total or has_expenses:
+            raise WorkspaceRepositoryError(
+                409, "Валюту нельзя изменить после согласования или учёта оплат",
+            )
+    now = datetime.now(UTC)
+    await connection.execute(update(project_hub_projects)
+        .where(project_hub_projects.c.id == project_id)
+        .values(budget=budget, currency=currency, updated_at=now))
+    await connection.execute(insert(audit_events).values(
+        id=uuid4(), actor_user_id=user.id, action="project_budget.plan_updated",
+        target_type="project_hub", target_id=project_id, created_at=now,
+        details={
+            "actorName": user.full_name,
+            "before": {"budget": previous_budget, "currency": previous_currency},
+            "after": {"budget": budget, "currency": currency},
+        },
+    ))
+
+
 async def save_project(
     connection: AsyncConnection,
     user: AuthenticatedUser,
@@ -432,16 +533,6 @@ async def save_project(
     existing = None
     if project_id is not None:
         existing = await _require_project(connection, user, project_id, edit=True, lock=True)
-        approved_total = await connection.scalar(
-            select(func.coalesce(func.sum(project_hub_requests.c.amount), 0)).where(
-                project_hub_requests.c.project_id == project_id,
-                project_hub_requests.c.status == "approved",
-            )
-        )
-        if int(approved_total or 0) > payload.budget:
-            raise WorkspaceRepositoryError(409, "Budget cannot fall below approved requests")
-        if approved_total and existing["currency"] != payload.currency:
-            raise WorkspaceRepositoryError(409, "Currency cannot change after approval")
     manager = (await _active_people(connection, [payload.manager_user_id]))[0]
     responsible = await _active_people(connection, payload.responsible_user_ids)
     approvers = await _active_people(connection, payload.approver_user_ids)
@@ -466,6 +557,13 @@ async def save_project(
     duplicate = await connection.scalar(duplicate_query)
     if duplicate is not None:
         raise WorkspaceRepositoryError(409, "Project code is already used")
+    if existing is not None:
+        # Older clients still send the plan with other project fields.
+        await change_project_budget(
+            connection, user, existing,
+            payload.budget if "budget" in payload.model_fields_set else existing["budget"],
+            payload.currency if "currency" in payload.model_fields_set else existing["currency"],
+        )
     now = datetime.now(UTC)
     fields = dict(
         payment_approver_user_ids=payment_approvers,
@@ -475,8 +573,6 @@ async def save_project(
         manager_user_id=manager,
         start_date=payload.start_date,
         end_date=payload.end_date,
-        budget=payload.budget,
-        currency=payload.currency,
         access_status=payload.access_status,
         lifecycle_status=payload.lifecycle_status,
         updated_at=now,
@@ -485,7 +581,8 @@ async def save_project(
         project_id = uuid4()
         await connection.execute(
             insert(project_hub_projects).values(
-                id=project_id, created_by_user_id=user.id, created_at=now, **fields
+                id=project_id, created_by_user_id=user.id, created_at=now,
+                budget=payload.budget, currency=payload.currency, **fields,
             )
         )
     else:
@@ -1344,16 +1441,12 @@ async def load_hub(
     connection: AsyncConnection,
     user: AuthenticatedUser,
 ) -> ProjectHubOverview:
-    project_rows = (
-        (
-            await connection.execute(
-                select(project_hub_projects).order_by(project_hub_projects.c.updated_at.desc())
-            )
-        )
-        .mappings()
-        .all()
-    )
-    visible = [row for row in project_rows if await _can_view_project(connection, user, row)]
+    project_rows = (await connection.execute(
+        select(project_hub_projects).order_by(project_hub_projects.c.updated_at.desc())
+    )).mappings().all()
+    visible = [
+        row for row in project_rows if await _can_view_project_portfolio(connection, user, row)
+    ]
     if not visible:
         return ProjectHubOverview(projects=[], workstreams=[], items=[], requests=[])
     project_ids = [row["id"] for row in visible]

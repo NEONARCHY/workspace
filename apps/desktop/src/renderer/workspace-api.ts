@@ -25,6 +25,7 @@ import type {
   SurveyAnalysis, SurveyAnalysisDetail, SurveyAnalysisUpdate, SurveyExport,
   OfficeFilePreview,
   ProjectBudgetSummary,
+  ProjectBudgetPlanInput,
   ProjectBudgetArticle,
   ProjectBudgetArticleInput,
   ProjectDocumentImport,
@@ -2525,6 +2526,9 @@ export function loadProjectImports(token: string, projectId?: string): Promise<r
 export function loadProjectBudget(token: string, projectId: string): Promise<ProjectBudgetSummary> {
   return apiRequest(`/project-hub/projects/${projectId}/budget`, {}, token);
 }
+export function updateProjectBudgetPlan(token: string, projectId: string, plan: ProjectBudgetPlanInput): Promise<ProjectBudgetSummary> {
+  return apiRequest(`/project-hub/projects/${projectId}/budget`, { method: "PATCH", body: JSON.stringify(plan) }, token);
+}
 export function addProjectBudgetArticle(token: string, projectId: string, article: ProjectBudgetArticleInput): Promise<ProjectBudgetArticle> {
   return apiRequest(`/project-hub/projects/${projectId}/budget/articles`, { method: "POST", body: JSON.stringify(article) }, token);
 }
@@ -2605,7 +2609,7 @@ export function loadProjectHubRequestTargets(token: string, signal?: AbortSignal
 }
 
 export function saveProjectHubProject(
-  token: string, payload: ProjectHubProjectInput, projectId?: string,
+  token: string, payload: ProjectHubProjectInput | Omit<ProjectHubProjectInput, "budget" | "currency">, projectId?: string,
 ): Promise<ProjectHubProject> {
   return apiRequest<ProjectHubProject>(
     projectId ? `/project-hub/projects/${projectId}` : "/project-hub/projects",

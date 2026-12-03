@@ -81,7 +81,7 @@ describe("corporate workspace authentication alpha", () => {
     fireEvent.click(screen.getByLabelText("проект"));
     fireEvent.click(await screen.findByRole("option", { name: "WS-26 · Workspace" }));
     fireEvent.click(screen.getByRole("button", { name: "Отправить по маршруту" }));
-    expect(screen.getByText("Выберите действующий проект, его направление и при необходимости работу.")).toBeInTheDocument();
+    expect(screen.getByText("Выберите доступный проект, его направление и при необходимости работу.")).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith("/approval-requests") && options?.method === "POST")).toBe(false);
     fireEvent.click(screen.getByLabelText("направление"));
     fireEvent.click(await screen.findByRole("option", { name: "Проведение форума" }));

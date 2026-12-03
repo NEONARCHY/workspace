@@ -39,6 +39,8 @@ class PaymentProjectOption(HubModel):
     id: str
     code: str
     title: str
+    access_status: Literal["open", "closed"] = "open"
+    lifecycle_status: Literal["active", "completed"] = "active"
     payment_approver_user_ids: list[str] | None = None
 
 

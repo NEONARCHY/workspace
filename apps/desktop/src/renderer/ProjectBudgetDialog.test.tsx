@@ -4,9 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectBudgetSummary, ProjectHubProject } from "@yuksalish/contracts";
 import { ProjectBudgetDialog, exactBudgetMoney } from "./ProjectBudgetDialog";
 import { workspaceTheme } from "./workspace-theme";
-import { addProjectBudgetArticle, loadProjectBudget } from "./workspace-api";
+import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } from "./workspace-api";
 
-vi.mock("./workspace-api", () => ({ loadProjectBudget: vi.fn(), addProjectBudgetArticle: vi.fn() }));
+vi.mock("./workspace-api", () => ({
+  loadProjectBudget: vi.fn(), addProjectBudgetArticle: vi.fn(), updateProjectBudgetPlan: vi.fn(),
+}));
 const project: ProjectHubProject = {
   id: "p1", code: "P1", title: "Test", description: "", managerUserId: "m1",
   responsibleUserIds: [], approverUserIds: [], budget: 200, currency: "UZS",
@@ -61,7 +63,30 @@ describe("actual project budget", () => {
     setup(false);
     await screen.findByRole("rowheader", { name: /Services/ });
     expect(screen.queryByRole("button", { name: "Добавить статью" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Изменить бюджет" })).not.toBeInTheDocument();
   });
+  it("saves and displays an audited change after retaining the draft on failure", async () => {
+    const plan = { budget: 200, currency: "UZS" } as const;
+    const after = { ...plan, budget: 350 };
+    vi.mocked(loadProjectBudget).mockResolvedValueOnce({ ...summary, plan, canEditPlan: true, changes: [] });
+    vi.mocked(updateProjectBudgetPlan)
+      .mockRejectedValueOnce(new Error("Сеть недоступна"))
+      .mockResolvedValueOnce({ ...summary, plan: after, canEditPlan: true, changes: [{
+        id: "edit-1", actorName: "Руководитель", createdAt: "2026-12-03T09:00:00Z", before: plan, after,
+      }] });
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Изменить бюджет" }));
+    const input = screen.getByLabelText("Новая сумма бюджета");
+    expect(input).toHaveFocus();
+    fireEvent.change(input, { target: { value: "350" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить бюджет" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сеть недоступна");
+    expect(input).toHaveValue("350");
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить бюджет" }));
+    expect(await screen.findByRole("row", { name: /14:00.*Руководитель.*200 UZS.*350 UZS/ })).toBeInTheDocument();
+    expect(vi.mocked(updateProjectBudgetPlan)).toHaveBeenLastCalledWith("test", "p1", { ...after, expected: plan });
+  });
+
   it("shows a retry after a load failure, not an invented balance", async () => {
     vi.mocked(loadProjectBudget).mockRejectedValueOnce(new Error("Недоступно"));
     setup();

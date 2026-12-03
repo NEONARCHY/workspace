@@ -2622,7 +2622,9 @@ export interface PaymentRequestDetails {
 export interface PaymentProjectTargets {
   readonly budgetArticles?: readonly ProjectBudgetArticle[];
   readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string;
-    readonly paymentApproverUserIds?: readonly string[] | null }[];
+    readonly paymentApproverUserIds?: readonly string[] | null;
+    readonly accessStatus?: "open" | "closed";
+    readonly lifecycleStatus?: "active" | "completed" }[];
   readonly workstreams: readonly { readonly id: string; readonly projectId: string; readonly title: string }[];
   readonly items: readonly { readonly id: string; readonly projectId: string; readonly workstreamId: string;
     readonly kind: "task" | "event"; readonly title: string }[];

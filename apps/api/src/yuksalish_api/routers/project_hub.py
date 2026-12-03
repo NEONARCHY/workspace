@@ -9,8 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from yuksalish_api.access_control import ensure_module_action
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
-from yuksalish_api.project_budget_schemas import BudgetArticleWrite, ProjectBudgetResponse
-from yuksalish_api.project_budget_service import add_article, load_budget
+from yuksalish_api.project_budget_schemas import (
+    BudgetArticleWrite,
+    ProjectBudgetPlanWrite,
+    ProjectBudgetResponse,
+)
+from yuksalish_api.project_budget_service import add_article, load_budget, update_budget_plan
 from yuksalish_api.project_hub_schemas import (
     BudgetArticleResponse,
     PaymentProjectTargets,
@@ -62,6 +66,16 @@ async def get_budget(project_id: UUID, user: User, connection: Connection) -> Pr
         raise _error(error) from error
 
 
+@router.patch("/projects/{project_id}/budget", response_model=ProjectBudgetResponse)
+async def patch_budget(
+    project_id: UUID, payload: ProjectBudgetPlanWrite, user: User, connection: Connection,
+) -> ProjectBudgetResponse:
+    try:
+        return await update_budget_plan(connection, user, project_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
 @router.post("/projects/{project_id}/budget/articles", response_model=BudgetArticleResponse,
              status_code=201)
 async def post_article(
@@ -89,7 +103,7 @@ async def get_payment_targets(user: User, connection: Connection) -> PaymentProj
 async def get_calendar_targets(user: User, connection: Connection) -> PaymentProjectTargets:
     await ensure_module_action(connection, user, "calendar", "view")
     await ensure_module_action(connection, user, "project_hub", "view")
-    return await load_payment_project_targets(connection, user)
+    return await load_payment_project_targets(connection, user, include_completed=False)
 
 
 @router.get("/requests", response_model=list[ProjectFundingResponse])
