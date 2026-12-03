@@ -2,16 +2,17 @@ import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock, SkeletonTableRows } from "./LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
 import { Button, DialogSurface, Input } from "@fluentui/react-components";
-import type { ProjectBudgetArticleInput, ProjectBudgetSummary, ProjectHubProject } from "@yuksalish/contracts";
+import type { ProjectBudgetArticleInput, ProjectBudgetPlan, ProjectBudgetSummary, ProjectHubProject } from "@yuksalish/contracts";
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceSelect } from "./WorkspaceSelect";
-import { addProjectBudgetArticle, loadProjectBudget } from "./workspace-api";
+import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } from "./workspace-api";
 import "./project-budget.css";
 
 interface Props {
   readonly token: string;
   readonly project: ProjectHubProject;
   readonly onClose: () => void;
+  readonly onPlanSaved?: (plan: ProjectBudgetPlan) => void;
 }
 // Exact decimal strings never pass through Number, including negative remainders.
 export function exactBudgetMoney(value: string, currency: string): string {
@@ -19,8 +20,21 @@ export function exactBudgetMoney(value: string, currency: string): string {
   return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${fraction ? `,${fraction}` : ""} ${currency}`;
 }
 const empty: ProjectBudgetArticleInput = { title: "", amount: "0", currency: "UZS", funding: "unspecified" };
-export function ProjectBudgetDialog({ token, project, onClose }: Props) {
+const changeTime = new Intl.DateTimeFormat("ru-RU", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tashkent",
+});
+export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Props) {
   const [summary, setSummary] = useState<ProjectBudgetSummary>();
+  const [planDraft, setPlanDraft] = useState<{ amount: string; currency: ProjectBudgetPlan["currency"] }>();
+  const [planNotice, setPlanNotice] = useState("");
+  const plan = summary?.plan ?? project;
+  const canEditPlan = summary?.canEditPlan === true;
+  const planAmount = Number(planDraft?.amount);
+  const validPlanAmount = /^[0-9]+$/.test(planDraft?.amount ?? "") && Number.isSafeInteger(planAmount);
+  const planInputRef = useRef<HTMLInputElement>(null);
+  const editPlanRef = useRef<HTMLButtonElement>(null);
+  const hadPlanDraft = useRef(false);
+  const editingPlan = !!planDraft && canEditPlan;
   const [article, setArticle] = useState<ProjectBudgetArticleInput>({ ...empty, currency: project.currency });
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -30,6 +44,12 @@ export function ProjectBudgetDialog({ token, project, onClose }: Props) {
   const articleFormRef = useRef<HTMLFormElement>(null);
   const addArticleRef = useRef<HTMLButtonElement>(null);
   const hadArticleForm = useRef(false);
+  useEffect(() => {
+    if (busy) return;
+    if (editingPlan) planInputRef.current?.focus();
+    else if (hadPlanDraft.current) editPlanRef.current?.focus();
+    hadPlanDraft.current = editingPlan;
+  }, [busy, editingPlan]);
   useEffect(() => {
     // Opening replaces the focused footer button; saving temporarily disables
     // it. Keep the modal focus inside the usable form, also after a retry error.
@@ -47,6 +67,23 @@ export function ProjectBudgetDialog({ token, project, onClose }: Props) {
     }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [token, project.id, refresh]);
+  const savePlan = async () => {
+    if (busy || !planDraft || !summary?.plan || !summary.canEditPlan || !validPlanAmount) return;
+    setBusy(true); setError(""); setPlanNotice("");
+    try {
+      const updated = await updateProjectBudgetPlan(token, project.id, {
+        budget: planAmount, currency: planDraft.currency, expected: summary.plan,
+      });
+      setSummary(updated);
+      if (updated.plan) onPlanSaved?.(updated.plan);
+      setPlanDraft(undefined);
+      setPlanNotice("Бюджет сохранён.");
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Не удалось сохранить бюджет.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
     if (busy) return;
     setBusy(true); setError("");
@@ -66,14 +103,40 @@ export function ProjectBudgetDialog({ token, project, onClose }: Props) {
       <header><h2 id="project-budget-title">Бюджет и расходы · {project.title}</h2><Button disabled={busy} onClick={onClose}>Закрыть</Button></header>
       <div className="project-budget-scroll" aria-busy={busy}>
         <p>Расход фиксируется один раз после «Выполнено» заявки на оплату. Согласование и завершение задачи не списывают бюджет.</p>
-        <p>План проекта: {exactBudgetMoney(String(project.budget), project.currency)}. План сохраняется неизменным при учёте оплат.</p>
+        <p>План проекта: <strong>{exactBudgetMoney(String(plan.budget), plan.currency)}</strong></p>
+        {planNotice ? <p role="status">{planNotice}</p> : null}
+        {planDraft && canEditPlan ? <form onSubmit={(event) => { event.preventDefault(); void savePlan(); }}>
+          <label>Новая сумма бюджета<Input ref={planInputRef} required inputMode="numeric" pattern="[0-9]+"
+            maxLength={16} disabled={busy} value={planDraft.amount}
+            onChange={(_, data) => setPlanDraft({ ...planDraft, amount: data.value })} /></label>
+          <label>Валюта бюджета<WorkspaceSelect disabled={busy} value={planDraft.currency}
+            onChange={(event) => setPlanDraft({ ...planDraft, currency: event.target.value === "USD" ? "USD" : event.target.value === "EUR" ? "EUR" : "UZS" })}>
+            <option>UZS</option><option>USD</option><option>EUR</option>
+          </WorkspaceSelect></label>
+          <div className="project-budget-form-actions">
+            <Button type="submit" appearance="primary" disabled={busy || !validPlanAmount || (planAmount === plan.budget && planDraft.currency === plan.currency)}>Сохранить бюджет</Button>
+            <Button type="button" disabled={busy} onClick={() => { setPlanDraft(undefined); setError(""); }}>Отмена</Button>
+          </div>
+        </form> : null}
         {busy && !summary ? <>
           <p>Остаток плана проекта в {project.currency}: <SkeletonBlock width="150px" height="20px" /></p>
           <h3>Фактические расходы по валютам</h3><LoadingSkeleton layout="lines" rows={1} />
           <h3>Бюджетные статьи</h3><div className="project-budget-table"><table><thead><tr><th>Статья</th><th>План</th><th>Факт по валютам</th><th>Остаток в валюте плана</th></tr></thead><SkeletonTableRows columns={4} label="Загружаем бюджет…" /></table></div>
         </> : null}
         {summary ? <>
-          <p>Остаток плана проекта в {project.currency}: <strong>{exactBudgetMoney(summary.remainingProjectAmount, project.currency)}</strong></p>
+          <p>Остаток плана проекта в {plan.currency}: <strong>{exactBudgetMoney(summary.remainingProjectAmount, plan.currency)}</strong></p>
+          {summary.changes ? <>
+            <h3>История изменений бюджета</h3>
+            {summary.changes.length ? <div className="project-budget-table"><table aria-label="История изменений бюджета">
+              <thead><tr><th>Когда (Ташкент)</th><th>Кто изменил</th><th>Было</th><th>Стало</th></tr></thead>
+              <tbody>{summary.changes.map((change) => <tr key={change.id}>
+                <td><time dateTime={change.createdAt}>{changeTime.format(new Date(change.createdAt))}</time></td>
+                <td>{change.actorName}</td>
+                <td>{exactBudgetMoney(String(change.before.budget), change.before.currency)}</td>
+                <td>{exactBudgetMoney(String(change.after.budget), change.after.currency)}</td>
+              </tr>)}</tbody>
+            </table></div> : <p>Изменений бюджета пока нет.</p>}
+          </> : null}
           <h3>Фактические расходы по валютам</h3>
           {summary.actualByCurrency.length ? summary.actualByCurrency.map((total) => <p key={total.currency}>{exactBudgetMoney(total.amount, total.currency)}</p>) : <p>Учтённых оплат пока нет.</p>}
           <h3>Бюджетные статьи</h3>
@@ -95,7 +158,11 @@ export function ProjectBudgetDialog({ token, project, onClose }: Props) {
         </form> : null}
       </div>
       <footer>{error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}<Button disabled={busy} onClick={() => { setBusy(true); setError(""); setRefresh((value) => value + 1); }}>Обновить бюджет</Button>
-        {project.canEdit && !adding ? <Button ref={addArticleRef} disabled={busy} onClick={() => {
+        {canEditPlan && !adding && !editingPlan ? <Button ref={editPlanRef} disabled={busy} onClick={() => {
+          setError(""); setPlanNotice("");
+          setPlanDraft({ amount: String(plan.budget), currency: plan.currency });
+        }}>Изменить бюджет</Button> : null}
+        {project.canEdit && !adding && !editingPlan ? <Button ref={addArticleRef} disabled={busy} onClick={() => {
           setCreationKey(crypto.randomUUID());
           setArticle({ ...empty, currency: project.currency });
           setError(""); setAdding(true);

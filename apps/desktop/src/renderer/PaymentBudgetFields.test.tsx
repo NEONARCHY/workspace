@@ -10,6 +10,7 @@ function Harness() {
   return <FluentProvider theme={workspaceTheme}><PaymentFields form={form} onChange={setForm}
     people={[]} calendarEvents={[]} targets={{ projects: [
       { id: "p1", title: "First", code: "P1" }, { id: "p2", title: "Other", code: "P2" },
+      { id: "p3", title: "Closed", code: "P3", lifecycleStatus: "completed" },
     ], workstreams: [], items: [], budgetArticles: [
       { id: "a1", projectId: "p1", title: "Services", amount: "100.25", currency: "USD",
         funding: "donor", actualAmount: "0", remainingAmount: "100.25" },
@@ -46,6 +47,15 @@ describe("payment budget selection", () => {
     select("валюта оплаты", "UZS");
     expect(screen.getByRole("combobox", { name: "бюджетная статья" })).toHaveTextContent("Без статьи");
   });
+  it("selects a closed project even when it has no directions", () => {
+    render(<Harness />);
+    select("проект", "P3 · Closed · Закрыт");
+    expect(screen.getByRole("combobox", { name: "проект" })).toHaveTextContent("P3 · Closed · Закрыт");
+    const direction = screen.getByRole("combobox", { name: "направление" });
+    expect(direction).toHaveTextContent("В проекте нет направлений");
+    expect(direction).toBeDisabled();
+  });
+
   it("keeps the selected article when payment currency is explicitly changed", () => {
     render(<Harness />);
     select("проект", "P1 · First");

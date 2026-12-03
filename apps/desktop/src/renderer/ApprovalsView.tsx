@@ -771,6 +771,11 @@ interface PaymentFieldsProps {
   readonly revision?: boolean;
 }
 
+function canPayWithoutDirection(targets: PaymentProjectTargets, projectId: string): boolean {
+  return targets.projects.some((project) => project.id === projectId && project.lifecycleStatus === "completed")
+    && !targets.workstreams.some((row) => row.projectId === projectId);
+}
+
 export function PaymentFields({ form, targets, calendarEvents, people, departments, onChange, leadSection, revision = false }: PaymentFieldsProps) {
   const [tripScope, setTripScope] = useState<EmployeeScope>(() => employeeScope(
     people.find((person) => person.id === form.employeeIds[0])?.departmentId,
@@ -778,6 +783,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
   ));
   const tripPeople = people.filter((person) => !departments || employeeScope(person.departmentId, departments) === tripScope);
   const tripPeopleIds = new Set(tripPeople.map((person) => person.id));
+  const directionOptional = canPayWithoutDirection(targets, form.projectId);
   const projectBudgetArticles = (targets.budgetArticles ?? []).filter((article) => article.projectId === form.projectId);
   const update = <Key extends keyof PaymentFormState>(
     key: Key,
@@ -813,7 +819,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
               projectCode: targets.projects.find((project) => project.id === event.target.value)?.code ?? "" })}>
             <option value="">Выберите проект</option>
             {form.projectId && !targets.projects.some((project) => project.id === form.projectId) ? <option value={form.projectId}>{form.projectName || "Ранее выбранный проект"}</option> : null}
-            {targets.projects.map((project) => <option value={project.id} key={project.id}>{project.code} · {project.title}</option>)}
+            {targets.projects.map((project) => <option value={project.id} key={project.id}>{project.code} · {project.title}{project.lifecycleStatus === "completed" ? " · Закрыт" : project.accessStatus === "closed" ? " · Закрытый доступ" : ""}</option>)}
           </WorkspaceSelect></label>
           <label>Валюта оплаты<WorkspaceSelect aria-label={`${prefix}валюта оплаты`} value={form.currency}
             onChange={(event) => update("currency", event.target.value)}>
@@ -828,9 +834,9 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
               {article.title} · остаток {article.remainingAmount} {article.currency}
             </option>)}
           </WorkspaceSelect></label>
-          <label>Направление<WorkspaceSelect aria-label={`${prefix}направление`} required={!revision && !!form.projectId} disabled={!form.projectId} value={form.workstreamId}
+          <label>Направление<WorkspaceSelect aria-label={`${prefix}направление`} required={!revision && !!form.projectId && !directionOptional} disabled={!form.projectId || directionOptional} value={form.workstreamId}
             onChange={(event) => onChange({ ...form, workstreamId: event.target.value, projectItemId: "", calendarEventId: "" })}>
-            <option value="">Выберите направление</option>
+            <option value="">{directionOptional ? "В проекте нет направлений" : "Выберите направление"}</option>
             {form.workstreamId && !targets.workstreams.some((row) => row.id === form.workstreamId) ? <option value={form.workstreamId}>Ранее выбранное направление</option> : null}
             {targets.workstreams.filter((row) => row.projectId === form.projectId).map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
           </WorkspaceSelect></label>
@@ -1492,10 +1498,12 @@ export function ApprovalsView({
       return;
     }
     if ((requestDetails.projectId && !paymentTargets.projects.some((project) => project.id === requestDetails.projectId))
-      || (requestDetails.projectId && !paymentTargets.workstreams.some((row) => row.id === requestDetails.workstreamId && row.projectId === requestDetails.projectId))
+      || (requestDetails.projectId
+        && (requestDetails.workstreamId || !canPayWithoutDirection(paymentTargets, requestDetails.projectId))
+        && !paymentTargets.workstreams.some((row) => row.id === requestDetails.workstreamId && row.projectId === requestDetails.projectId))
       || (!requestDetails.projectId && (requestDetails.workstreamId || requestDetails.projectItemId))
       || (requestDetails.projectItemId && !paymentTargets.items.some((row) => row.id === requestDetails.projectItemId && row.workstreamId === requestDetails.workstreamId))) {
-      setCreateError("Выберите действующий проект, его направление и при необходимости работу.");
+      setCreateError("Выберите доступный проект, его направление и при необходимости работу.");
       return;
     }
     if (requestDetails.paymentPurpose === "Мероприятия" && !calendarEvents.some((event) =>

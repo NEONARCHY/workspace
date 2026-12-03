@@ -6,6 +6,7 @@
 .project-budget-dialog [role="alert"] { flex-basis: 100%; }
 .project-budget-scroll { overflow: auto; padding: 0 24px 24px; min-height: 0; }
 .project-budget-scroll label { display: grid; gap: 6px; margin: 12px 0; }
+.project-budget-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-budget-table { overflow-x: auto; }
 .project-budget-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .project-budget-table th, .project-budget-table td { padding: 12px; text-align: left; border-bottom: 1px solid var(--ws-line); font-variant-numeric: tabular-nums; }

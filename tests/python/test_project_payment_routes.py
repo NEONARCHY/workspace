@@ -12,7 +12,11 @@ from yuksalish_api.auth import AuthenticatedUser, load_authenticated_user
 from yuksalish_api.payment_routes import ROUTE_ACTORS, ROUTE_STEP, is_payment_deputy
 from yuksalish_api.position_policy import EXECUTIVE_LEADER_POSITION_NAME
 from yuksalish_api.project_hub_schemas import ProjectHubWrite, ProjectWorkstreamWrite
-from yuksalish_api.project_hub_service import save_project, save_workstream
+from yuksalish_api.project_hub_service import (
+    load_payment_project_targets,
+    save_project,
+    save_workstream,
+)
 from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     _can_act_from_config,
@@ -111,11 +115,36 @@ async def test_project_routes_preserve_full_workflow_and_submitted_snapshots() -
                 # This is a pre-existing request with no new route snapshot.
                 old = await submit()
                 assert old.payment_approval_route is None
-                config = config.model_copy(update={"payment_approver_user_ids": []})
+                config = config.model_copy(update={
+                    "payment_approver_user_ids": [], "lifecycle_status": "completed",
+                })
                 project = await save_project(connection, admin, config, project_id)
                 assert project.payment_approver_user_ids == []
+                choices = await load_payment_project_targets(connection, admin)
+                choice = next(row for row in choices.projects if row.id == project.id)
+                assert choice.lifecycle_status == "completed"
+                assert stream.id in {row.id for row in choices.workstreams}
+                calendar_choices = await load_payment_project_targets(
+                    connection, admin, include_completed=False,
+                )
+                assert project.id not in {row.id for row in calendar_choices.projects}
                 direct = await submit()
                 assert direct.payment_approval_route == []
+                assert direct.details.project_id == project.id
+                finished_without_direction = await save_project(
+                    connection, admin, ProjectHubWrite(
+                        code=f"F-{uuid4().hex[:8]}", title="Завершённый проект без направлений",
+                        manager_user_id=str(admin.id), lifecycle_status="completed",
+                    ),
+                )
+                final_payment = await create_approval_request(
+                    connection, admin, CreateApprovalRequest(
+                        title="Окончательный расчёт", amount=100,
+                        project_id=finished_without_direction.id,
+                    ),
+                )
+                assert final_payment.details.project_id == finished_without_direction.id
+                assert final_payment.details.workstream_id is None
                 initial_nodes = ["project_financier", "finance_manager_projects", "members",
                                  "chair_assistant", "chief_accountant"]
                 for key in initial_nodes:

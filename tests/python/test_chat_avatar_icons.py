@@ -1,6 +1,7 @@
 import asyncio
 import importlib.util
 import os
+from dataclasses import replace
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -233,9 +234,12 @@ async def exercise_icons(url: str) -> None:
                 await service.update_chat_avatar(
                     connection, admin, hub_chat_id, UpdateChatAvatarRequest(avatar_icon_key="star")
                 )
-                # A public project's unrelated reader does not gain its conversation.
                 outsider_projects = (await load_hub(connection, owner)).projects
-                assert next(p for p in outsider_projects if p.id == hub_project.id).chat_id is None
+                assert all(p.id != hub_project.id for p in outsider_projects)
+                accountant = replace(owner, job_title="Bosh hisobchi")
+                accountant_projects = (await load_hub(connection, accountant)).projects
+                visible_project = next(p for p in accountant_projects if p.id == hub_project.id)
+                assert visible_project.chat_id is None
                 with pytest.raises(WorkspaceRepositoryError) as denied:
                     await service.chat_summary(connection, owner, hub_chat_id)
                 assert denied.value.status_code == 404

@@ -8,11 +8,14 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .access_control import ensure_module_action
+from .access_control import ensure_module_action, module_permissions_for_user
 from .auth import AuthenticatedUser
 from .project_budget_schemas import (
     BudgetArticleWrite,
     ExpenseTotal,
+    ProjectBudgetChange,
+    ProjectBudgetPlan,
+    ProjectBudgetPlanWrite,
     ProjectBudgetResponse,
 )
 from .project_hub_schemas import BudgetArticleResponse, BudgetCurrencyTotal
@@ -121,21 +124,62 @@ async def article_choices(
 async def load_budget(
     connection: AsyncConnection, user: AuthenticatedUser, project_id: UUID,
 ) -> ProjectBudgetResponse:
-    from .project_hub_service import _require_project
+    from .project_hub_service import _can_view_project_portfolio, _project_row
 
     await ensure_module_action(connection, user, "project_hub", "view")
-    project = await _require_project(connection, user, project_id, lock=True)
+    project = await _project_row(connection, project_id, lock=True)
+    if not await _can_view_project_portfolio(connection, user, project):
+        raise WorkspaceRepositoryError(404, "Project was not found")
+    can_edit_plan = user.id == project["manager_user_id"] and (
+        await module_permissions_for_user(connection, user)
+    )["project_hub"]["edit"]
+    history = (await connection.execute(select(audit_events).where(
+        audit_events.c.target_type == "project_hub",
+        audit_events.c.target_id == project_id,
+        audit_events.c.action == "project_budget.plan_updated",
+    ).order_by(audit_events.c.created_at.desc(), audit_events.c.id.desc()))).mappings().all()
     rows = (await connection.execute(select(expenses.c.currency, func.sum(expenses.c.amount))
         .where(expenses.c.project_id == project_id).group_by(expenses.c.currency))).all()
     totals = {currency: Decimal(amount) for currency, amount in rows}
     return ProjectBudgetResponse(
-        project_id=str(project_id), articles=await article_choices(connection, [project_id]),
+        project_id=str(project_id),
+        plan=ProjectBudgetPlan(budget=project["budget"], currency=project["currency"]),
+        can_edit_plan=can_edit_plan,
+        changes=[
+            ProjectBudgetChange(
+                id=row["id"], actor_name=row["details"]["actorName"], created_at=row["created_at"],
+                before=ProjectBudgetPlan.model_validate(row["details"]["before"]),
+                after=ProjectBudgetPlan.model_validate(row["details"]["after"]),
+            )
+            for row in history
+        ],
+        articles=await article_choices(connection, [project_id]),
         actual_by_currency=[ExpenseTotal(currency=key, amount=money(value))
                             for key, value in sorted(totals.items())],
         remaining_project_amount=remainder(
             project["budget"], totals.get(project["currency"], Decimal(0)),
         ),
     )
+
+
+async def update_budget_plan(
+    connection: AsyncConnection, user: AuthenticatedUser, project_id: UUID,
+    payload: ProjectBudgetPlanWrite,
+) -> ProjectBudgetResponse:
+    from .project_hub_service import _project_row, change_project_budget
+
+    await ensure_module_action(connection, user, "project_hub", "edit")
+    project = await _project_row(connection, project_id, lock=True)
+    if user.id != project["manager_user_id"]:
+        raise WorkspaceRepositoryError(403, "Бюджет может изменить только руководитель проекта")
+    current = (project["budget"], project["currency"])
+    proposed = (payload.budget, payload.currency)
+    if current != proposed and current != (payload.expected.budget, payload.expected.currency):
+        raise WorkspaceRepositoryError(
+            409, "Бюджет уже изменился. Обновите бюджет и проверьте сумму перед сохранением.",
+        )
+    await change_project_budget(connection, user, project, payload.budget, payload.currency)
+    return await load_budget(connection, user, project_id)
 
 
 async def validate_article_link(

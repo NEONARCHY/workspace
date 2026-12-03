@@ -7333,14 +7333,14 @@ async def _validated_payment_project_names(
     workstream_id: str | None,
     item_id: str | None,
     *,
-    allow_inactive: bool = False,
+    retaining_link: bool = False,
 ) -> tuple[str, str]:
     # Imported on demand: project_hub_service also uses the payment repository.
     from .project_hub_service import validate_payment_project_link
 
     return await validate_payment_project_link(
         connection, current_user, project_id, workstream_id, item_id,
-        allow_inactive=allow_inactive,
+        retaining_link=retaining_link,
     )
 
 
@@ -7738,7 +7738,7 @@ async def update_approval_request(
     project_name, project_code = await _validated_payment_project_names(
         connection, current_user, project_id, submitted_details["workstream_id"],
         submitted_details["project_item_id"],
-        allow_inactive=retaining_link,
+        retaining_link=retaining_link,
     )
     if project_id:
         submitted_details.update(project_name=project_name, project_code=project_code)
