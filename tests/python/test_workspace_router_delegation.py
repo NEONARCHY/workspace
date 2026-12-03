@@ -92,10 +92,18 @@ async def test_workspace_routes_delegate_to_services(monkeypatch: pytest.MonkeyP
         if inspect.iscoroutinefunction(value) and value not in endpoints:
             monkeypatch.setattr(workspace, name, AsyncMock(return_value=result))
 
-    event_bus = SimpleNamespace(publish=AsyncMock())
-    request = Request(
-        {"type": "http", "app": SimpleNamespace(state=SimpleNamespace(event_bus=event_bus))}
+    payment_payload = MagicMock()
+    payment_id = str(uuid4())
+    payment_result = SimpleNamespace(request=SimpleNamespace(id=payment_id))
+    payment_submit = AsyncMock(return_value=(payment_result, True))
+    monkeypatch.setattr(
+        workspace, "_payment_submission_body", AsyncMock(return_value=(payment_payload, [])),
     )
+    monkeypatch.setattr(workspace, "submit_payment", payment_submit)
+
+    event_bus = SimpleNamespace(publish=AsyncMock())
+    state = SimpleNamespace(event_bus=event_bus, object_storage=MagicMock())
+    request = Request({"type": "http", "app": SimpleNamespace(state=state)})
     user = MagicMock(spec=AuthenticatedUser)
     user.id = uuid4()
     connection = AsyncMock()
@@ -125,6 +133,10 @@ async def test_workspace_routes_delegate_to_services(monkeypatch: pytest.MonkeyP
 
     assert exercised >= 50
     assert event_bus.publish.await_count >= 20
+    payment_submit.assert_awaited_once_with(
+        connection, user, payment_payload, state.object_storage, [],
+    )
+    event_bus.publish.assert_any_await({"type": "approval.created", "entityId": payment_id})
 
 
 @pytest.mark.anyio
