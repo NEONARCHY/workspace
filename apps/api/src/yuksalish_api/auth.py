@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .access_control import ensure_request_module_access
@@ -22,6 +22,17 @@ from .tables import auth_sessions, update_policy, users
 from .web_security import require_csrf, require_web_origin
 
 bearer = HTTPBearer(auto_error=False)
+parent_auth_session = auth_sessions.alias("parent_auth_session")
+
+
+def session_parent_is_active(now: datetime) -> ColumnElement[bool]:
+    return auth_sessions.c.parent_session_id.is_(None) | select(parent_auth_session.c.id).where(
+        parent_auth_session.c.id == auth_sessions.c.parent_session_id,
+        parent_auth_session.c.user_id == auth_sessions.c.user_id,
+        parent_auth_session.c.client_kind == "desktop",
+        parent_auth_session.c.revoked_at.is_(None),
+        parent_auth_session.c.expires_at > now,
+    ).exists()
 
 
 @dataclass(frozen=True)
@@ -187,11 +198,15 @@ async def authenticate_access_token(
                     auth_sessions.c.client_kind,
                     auth_sessions.c.csrf_token_hash,
                     auth_sessions.c.admin_mode_enabled,
+                    select(parent_auth_session.c.admin_mode_enabled).where(
+                        parent_auth_session.c.id == auth_sessions.c.parent_session_id,
+                    ).scalar_subquery().label("parent_admin_mode_enabled"),
                 ).where(
                     auth_sessions.c.id == claims.session_id,
                     auth_sessions.c.user_id == claims.user_id,
                     auth_sessions.c.revoked_at.is_(None),
                     auth_sessions.c.expires_at > now,
+                    session_parent_is_active(now),
                 )
             )
         ).mappings().first()
@@ -199,7 +214,10 @@ async def authenticate_access_token(
             raise InvalidTokenError("Session is no longer active")
         client_kind = session_record["client_kind"]
         csrf_token_hash = session_record["csrf_token_hash"]
-        admin_mode_enabled = session_record["admin_mode_enabled"]
+        admin_mode_enabled = (
+            session_record["admin_mode_enabled"]
+            and session_record["parent_admin_mode_enabled"] is not False
+        )
     user = await load_authenticated_user(
         connection,
         claims.user_id,

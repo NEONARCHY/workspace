@@ -369,6 +369,7 @@ auth_sessions = sa.Table(
     metadata,
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("user_id", uuid_type),
+    sa.Column("parent_session_id", uuid_type, nullable=True),
     sa.Column("refresh_token_hash", sa.String(64)),
     sa.Column("client_kind", sa.String(16), nullable=False, server_default="desktop"),
     sa.Column("admin_mode_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
