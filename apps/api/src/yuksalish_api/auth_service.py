@@ -344,7 +344,8 @@ async def open_mobile_web_session(
         auth_sessions.c.revoked_at.is_(None),
     ).values(revoked_at=now))
     return await _create_session(
-        connection, {"id": user.id}, settings, "Workspace iPhone · ИИ", client_kind="web", now=now,
+        connection, {"id": user.id}, settings, "Workspace iPhone · разделы",
+        client_kind="web", now=now,
         parent_session_id=user.session_id,
         expires_at=min(parent["expires_at"], now + timedelta(hours=12)),
         admin_mode_enabled=parent["admin_mode_enabled"],

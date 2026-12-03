@@ -1,12 +1,12 @@
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from yuksalish_api.access_control import ensure_module_action
+from yuksalish_api.access_control import MODULE_KEYS, ensure_module_action
 from yuksalish_api.admin_mode import set_admin_mode
 from yuksalish_api.auth import AuthenticatedUser, issue_access_token, require_user
 from yuksalish_api.auth_schemas import (
@@ -221,12 +221,15 @@ async def refresh(
 
 @router.post("/web/mobile/{module_key}", response_class=RedirectResponse)
 async def mobile_web_launch(
-    module_key: Literal["ai_referent", "ai_hisobot", "ai_monthly_reports"],
+    module_key: str,
     request: Request,
     user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> RedirectResponse:
-    await ensure_module_action(connection, user, module_key, "view")
+    if module_key not in {"notifications", "settings"}:
+        if module_key not in MODULE_KEYS:
+            raise HTTPException(status_code=422, detail="Unknown Workspace section")
+        await ensure_module_action(connection, user, module_key, "view")
     try:
         result = await open_mobile_web_session(connection, user, request.app.state.settings)
     except AuthServiceError as error:
