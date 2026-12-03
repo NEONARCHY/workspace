@@ -354,9 +354,9 @@
   .web-platform .trips-view .ws2-process-overview { margin-inline: 0; }
   .web-platform :is(.approvals-view, .trips-view) :is(.approval-view-toolbar, .trip-commandbar, .approval-kanban, .trip-list, .process-record-list) { padding-inline: 0; margin-inline: 0; }
 }
-.app-shell.embedded-ai {
+.app-shell.embedded-workspace {
   display: block;
   padding: 0;
 }
-.app-shell.embedded-ai .app-stage { grid-template-rows: minmax(0, 1fr); }
-.app-shell.embedded-ai .app-stage.has-feedback { grid-template-rows: auto minmax(0, 1fr); }
+.app-shell.embedded-workspace .app-stage { grid-template-rows: minmax(0, 1fr); }
+.app-shell.embedded-workspace .app-stage.has-feedback { grid-template-rows: auto minmax(0, 1fr); }

@@ -130,15 +130,16 @@ function GeneratedReply({ content, animate, reducedMotion }: {
   })}</div>;
 }
 
-export function YuksalishAssistant({ token, onOpenReference, onPrepareAction }: {
+export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, initialOpen = false }: {
   readonly token: string;
   readonly onOpenReference?: (reference: AssistantReference) => void;
   readonly onPrepareAction?: (draft: AssistantActionDraft) => void | Promise<void>;
+  readonly initialOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const panelId = useId();
   const blockingDialog = useBlockingDialog();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initialOpen);
   const [loaded, setLoaded] = useState(false);
   const [messages, setMessages] = useState<readonly AssistantMessage[]>([]);
   const [chats, setChats] = useState<readonly AssistantChat[]>([]);

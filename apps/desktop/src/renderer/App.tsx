@@ -8,7 +8,7 @@ import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
-import { consumeMobileAiModule, isEmbeddedMobileAiModule } from "./mobile-ai-module-link";
+import { consumeMobileWorkspaceSection, embeddedMobileSection } from "./mobile-section-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -439,8 +439,9 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 
 export function App() {
   useTabFocusMode();
-  const [embeddedAi] = useState(() => workspacePlatform.kind === "web"
-    && isEmbeddedMobileAiModule(new URLSearchParams(window.location.search)));
+  const [embeddedSection] = useState(() => workspacePlatform.kind === "web"
+    ? embeddedMobileSection(new URLSearchParams(window.location.search)) : undefined);
+  const embeddedWorkspace = embeddedSection !== undefined;
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
   const [previewRelatedAttachments, setPreviewRelatedAttachments] = useState<readonly WorkspaceAttachment[]>();
   const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
@@ -613,12 +614,15 @@ export function App() {
     setZoomRegistry(undefined);
     setZoomError(undefined);
     setNavigationEditing(false);
-    const mobileSection = workspacePlatform.kind === "web" ? consumeMobileAiModule(loaded.moduleAccess ?? []) : undefined;
+    const mobileSection = workspacePlatform.kind === "web" ? consumeMobileWorkspaceSection(loaded.moduleAccess ?? []) : undefined;
     setSession(authenticated);
     persistRefreshSession(authenticated.refreshToken);
     // Without an authorized mobile link, start at the current employee's hub.
     const chairmanHome = chairmanHasTeamHome(loaded.currentUser, loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser));
-    setActiveSection(mobileSection ?? (chairmanHome ? "team_overview" : "home"));
+    const homeSection = chairmanHome ? "team_overview" : "home";
+    setActiveSection(mobileSection === "assistant" || mobileSection === "settings"
+      ? homeSection : mobileSection ?? homeSection);
+    if (mobileSection === "settings") setAccountOpen(true);
     setEfficiencyLoading(chairmanHome);
     if (chairmanHome) void loadWorkspaceEfficiency(authenticated.accessToken)
       .then((overview) => { if (activeToken.current === authenticated.accessToken) setEfficiency(overview); })
@@ -704,6 +708,15 @@ export function App() {
       await logout(current.accessToken).catch(() => undefined);
     }
     await workspacePlatform.clearRefreshSession().catch(() => undefined);
+  };
+
+  const handleAccountLogout = () => {
+    const embeddedWindow = window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } };
+    if (embeddedSection === "settings" && embeddedWindow.ReactNativeWebView) {
+      embeddedWindow.ReactNativeWebView.postMessage("workspace:sign-out");
+      return;
+    }
+    void handleLogout();
   };
 
   const reportError = useCallback((error: unknown) => {
@@ -2312,8 +2325,8 @@ export function App() {
         void prepareEmployeeProfile(session.accessToken, userId).catch(() => undefined);
       }}>
       <a className="skip-to-content" href="#workspace-content">Перейти к содержимому</a>
-      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}${embeddedAi ? " embedded-ai" : ""}`}>
-        {!embeddedAi && <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
+      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}${embeddedWorkspace ? " embedded-workspace" : ""}`}>
+        {!embeddedWorkspace && <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
         <aside className="app-rail sidebar-palette" data-sidebar-theme={sidebarTheme} aria-label="Основная навигация">
           <div className="workspace-logo" aria-label="Yuksalish Workspace">
             <button type="button" className="rail-toggle" disabled={!browserCompact && navigationEditing} aria-label={browserCompact ? "Закрыть меню" : railCollapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={browserCompact ? browserMenuOpen : !railCollapsed} onClick={() => browserCompact ? closeBrowserMenu() : setRailPreference(!railCollapsed)}><Navigation24Regular /></button>
@@ -2383,7 +2396,7 @@ export function App() {
         </BrowserNavigation>}
 
         <div className={`app-stage ${backgroundError ? "has-feedback" : ""}`}>
-          {!embeddedAi && <header className="global-bar workspace-topbar">
+          {!embeddedWorkspace && <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
               ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: `Задача · ${task.project}`, icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
@@ -2410,22 +2423,25 @@ export function App() {
                 <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
           </header>}
+          {embeddedSection === "assistant" && canUseAssistant && <YuksalishAssistant
+            key={session.user.id} token={session.accessToken} initialOpen
+            onOpenReference={openAssistantReference} onPrepareAction={prepareAssistantAction} />}
 
           <DossierReminderPrompt key={`dossier:${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={session.user.id} people={displayPeople}
-            paused={embeddedAi || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
+            paused={embeddedWorkspace || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
           <HisobotDraftPrompt key={`hisobot:${workspace.currentUser.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={workspace.currentUser.id} notifications={workspace.notifications}
             enabled={modulePermissions.ai_hisobot?.view === true}
             editingReport={displayedSection === "ai_hisobot"}
-            paused={embeddedAi || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
+            paused={embeddedWorkspace || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
             onEdit={(draft) => {
               setHisobotIncoming({ userId: workspace.currentUser.id, draft });
               setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("ai_hisobot");
             }} />
           {canView("ai_monthly_reports") && <>
             <MonthlyReportPrompts key={`monthly-prompt:${session.user.id}`} resource={monthlyReports} token={session.accessToken} userId={session.user.id}
-              paused={embeddedAi || displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
+              paused={embeddedWorkspace || displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
               onOpen={monthlyWindow.show} />
             <MonthlyReportsView key={`monthly-window:${session.user.id}`} token={session.accessToken} resource={monthlyReports}
               open={monthlyWindow.open} onClose={monthlyWindow.hide} onAfterClose={monthlyWindow.afterClose} />
@@ -2970,7 +2986,7 @@ export function App() {
           </WorkspaceSectionContent>
         </div>
       </div>
-      {!embeddedAi && canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
+      {(!embeddedWorkspace || displayedSection === "messenger") && canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
         fullPage={displayedSection === "messenger" || messengerPageSlot !== null} pageSlot={messengerPageSlot}
         onMinimizeFullPage={() => setActiveSection(lastMessengerBackground.current)}
         onOpenFullPage={(chatId) => {
@@ -2987,7 +3003,7 @@ export function App() {
           onLocaleChange={(locale) => personalMutation((token) => changeInterfaceLocale(token, locale, workspace.personalPreferences.revision))}
           onClose={closeAccount}
           initialSection={accountInvite ? "invite" : undefined}
-          onLogout={() => void handleLogout()}
+          onLogout={handleAccountLogout}
           onAvatarChanged={(avatarVersion) => setWorkspace((current) => ({
             ...current,
             currentUser: { ...current.currentUser, avatarVersion },
@@ -3056,7 +3072,7 @@ export function App() {
       {forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
         chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}
       <WorkspaceReleaseUpdates key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
-        mandatory={Boolean(updatePolicy?.mandatory)} showHistory={!embeddedAi} onAvailabilityChange={setWebUpdateAvailable} />
+        mandatory={Boolean(updatePolicy?.mandatory)} showHistory={!embeddedWorkspace} onAvailabilityChange={setWebUpdateAvailable} />
       </EmployeeProfileProvider>
       </WorkspacePeopleProvider>
       </UndoActionsProvider>

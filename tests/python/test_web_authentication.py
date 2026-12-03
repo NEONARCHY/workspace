@@ -39,9 +39,16 @@ async def test_mobile_web_module_session_remains_bound_to_native_login() -> None
         assert login.status_code == 200
         native_token = login.json()["accessToken"]
         native_headers = {"Authorization": f"Bearer {native_token}"}
-        assert (await web.post(launch + "tasks", headers=native_headers)).status_code == 422
+        unknown_section = await web.post(launch + "unknown-section", headers=native_headers)
+        assert unknown_section.status_code == 422
         previous_token = ""
-        for module in ("ai_referent", "ai_hisobot", "ai_monthly_reports"):
+        sections = (
+            "ai_referent", "ai_hisobot", "ai_monthly_reports", "home", "calendar", "assistant",
+            "settings", "incoming_letters", "mail", "zoom_meetings", "telegram_access",
+            "trip_approvals", "leave_approvals", "absences", "hr", "members", "reference",
+            "projects", "project_funding", "survey_analytics",
+        )
+        for module in sections:
             launched = await web.post(launch + module, headers=native_headers)
             assert launched.status_code == 303
             assert launched.headers["location"] == f"/?mobileModule={module}&mobileEmbedded=1"

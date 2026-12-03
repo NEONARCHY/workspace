@@ -27,7 +27,7 @@ function serverWithMonthly(data = monthly) {
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
-function mockMobileBrowser(view: boolean) {
+function mockMobileBrowser(view: boolean, moduleKey = "ai_monthly_reports") {
   const server = serverWithMonthly();
   const original = server.getMockImplementation()!;
   server.mockImplementation(async (input, options) => {
@@ -37,7 +37,7 @@ function mockMobileBrowser(view: boolean) {
     const data = await result.json();
     return response({
       ...data,
-      moduleAccess: [{ moduleKey: "ai_monthly_reports", permissions: { view, create: view } }],
+      moduleAccess: [{ moduleKey, permissions: { view, create: view } }],
     });
   });
   vi.stubGlobal("yuksalish", undefined);
@@ -84,10 +84,22 @@ it("keeps navigation and release history out of the embedded iPhone screen", asy
   window.history.replaceState(null, "", "/?mobileModule=ai_monthly_reports&mobileEmbedded=1");
   const { container } = render(<App />);
   expect(await screen.findByRole("button", { name: "Прикрепить файлы отчёта" })).toBeInTheDocument();
-  expect(container.querySelector(".embedded-ai")).toBeInTheDocument();
+  expect(container.querySelector(".embedded-workspace")).toBeInTheDocument();
   expect(screen.queryByRole("complementary", { name: "Основная навигация" })).not.toBeInTheDocument();
   expect(screen.queryByRole("dialog", { name: "Что изменилось в Workspace" })).not.toBeInTheDocument();
   expect(window.location.search).toBe("?mobileModule=ai_monthly_reports&mobileEmbedded=1");
+});
+
+it.each([
+  { linked: "calendar", role: "region" as const, label: "Календарь" },
+  { linked: "assistant", role: "textbox" as const, label: "Сообщение ассистенту" },
+  { linked: "settings", role: "dialog" as const, label: "Настройки профиля" },
+])("opens $linked after restoring an embedded Workspace session", async ({ linked, role, label }) => {
+  mockMobileBrowser(linked !== "settings", linked);
+  vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-yuksalish_csrf=test-token");
+  window.history.replaceState(null, "", `/?mobileModule=${linked}&mobileEmbedded=1`);
+  render(<App />);
+  expect(await screen.findByRole(role, { name: label })).toBeInTheDocument();
 });
 
 it("opens monthly CA statistics in place and returns focus without leaving the team overview", async () => {
