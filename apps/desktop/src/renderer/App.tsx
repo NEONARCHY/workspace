@@ -710,6 +710,15 @@ export function App() {
     await workspacePlatform.clearRefreshSession().catch(() => undefined);
   };
 
+  const handleAccountLogout = () => {
+    const embeddedWindow = window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } };
+    if (embeddedSection === "settings" && embeddedWindow.ReactNativeWebView) {
+      embeddedWindow.ReactNativeWebView.postMessage("workspace:sign-out");
+      return;
+    }
+    void handleLogout();
+  };
+
   const reportError = useCallback((error: unknown) => {
     setConnectionDetail("Не удалось выполнить операцию");
     setBackgroundError(error instanceof Error ? error.message : "Ошибка операции");
@@ -2994,7 +3003,7 @@ export function App() {
           onLocaleChange={(locale) => personalMutation((token) => changeInterfaceLocale(token, locale, workspace.personalPreferences.revision))}
           onClose={closeAccount}
           initialSection={accountInvite ? "invite" : undefined}
-          onLogout={() => void handleLogout()}
+          onLogout={handleAccountLogout}
           onAvatarChanged={(avatarVersion) => setWorkspace((current) => ({
             ...current,
             currentUser: { ...current.currentUser, avatarVersion },
