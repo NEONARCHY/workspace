@@ -44,7 +44,7 @@ async def test_mobile_web_module_session_remains_bound_to_native_login() -> None
         for module in ("ai_referent", "ai_hisobot", "ai_monthly_reports"):
             launched = await web.post(launch + module, headers=native_headers)
             assert launched.status_code == 303
-            assert launched.headers["location"] == f"/?mobileModule={module}"
+            assert launched.headers["location"] == f"/?mobileModule={module}&mobileEmbedded=1"
             assert native_token not in launched.headers["location"]
             assert launched.headers["cache-control"] == "no-store"
             assert any(

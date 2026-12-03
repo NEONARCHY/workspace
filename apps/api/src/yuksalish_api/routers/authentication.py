@@ -232,7 +232,7 @@ async def mobile_web_launch(
     except AuthServiceError as error:
         raise _translate(error) from error
     response = RedirectResponse(
-        f"/?mobileModule={module_key}", status_code=303,
+        f"/?mobileModule={module_key}&mobileEmbedded=1", status_code=303,
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
     _set_web_cookies(response, result)

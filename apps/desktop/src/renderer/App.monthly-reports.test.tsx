@@ -78,6 +78,18 @@ it("opens the mobile link with a restored browser session", async () => {
   expect(window.location.search).toBe("");
 });
 
+it("keeps navigation and release history out of the embedded iPhone screen", async () => {
+  mockMobileBrowser(true);
+  vi.spyOn(document, "cookie", "get").mockReturnValue("__Host-yuksalish_csrf=test-token");
+  window.history.replaceState(null, "", "/?mobileModule=ai_monthly_reports&mobileEmbedded=1");
+  const { container } = render(<App />);
+  expect(await screen.findByRole("button", { name: "Прикрепить файлы отчёта" })).toBeInTheDocument();
+  expect(container.querySelector(".embedded-ai")).toBeInTheDocument();
+  expect(screen.queryByRole("complementary", { name: "Основная навигация" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "Что изменилось в Workspace" })).not.toBeInTheDocument();
+  expect(window.location.search).toBe("?mobileModule=ai_monthly_reports&mobileEmbedded=1");
+});
+
 it("opens monthly CA statistics in place and returns focus without leaving the team overview", async () => {
   serverWithMonthly();
   render(<App />);
