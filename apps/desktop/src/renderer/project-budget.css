@@ -1,4 +1,11 @@
-.project-budget-dialog { width: min(1000px, calc(100vw - 32px)); max-width: 1000px; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; padding: 0; }
+.project-budget-dialog {
+  width: calc(100% - 32px);
+  max-width: 1000px;
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
 .project-budget-dialog > header, .project-budget-dialog > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 24px; flex-shrink: 0; }
 .project-budget-dialog > header { justify-content: space-between; }
 .project-budget-dialog h2 { font-size: 24px; }
