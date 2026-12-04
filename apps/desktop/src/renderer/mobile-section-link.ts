@@ -2,8 +2,10 @@ import type { EffectiveModuleAccess } from "@yuksalish/contracts";
 import { moduleKeys } from "@yuksalish/contracts";
 
 const mobileAiSections = ["ai_referent", "ai_hisobot", "ai_monthly_reports"] as const;
-const embeddedSections = [...moduleKeys, "notifications", "settings"] as const;
+const embeddedSections = [...moduleKeys, "notifications", "settings", "support"] as const;
 const moduleParam = "mobileModule";
+const mobileRecordSections = ["tasks", "payment_requests", "messenger", "project_hub", "grants", "feed"] as const;
+const entityPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function embeddedMobileSection(search: URLSearchParams) {
   const modules = search.getAll(moduleParam);
@@ -24,7 +26,15 @@ export function consumeMobileWorkspaceSection(moduleAccess: readonly EffectiveMo
   if (values.length !== 1) return undefined;
 
   const section = embedded ?? mobileAiSections.find(key => key === values[0]);
-  if (section === "settings" || section === "notifications") return section;
+  if (section === "settings" || section === "notifications" || section === "support") return section;
   return section && moduleAccess.some(item => item.moduleKey === section && item.permissions.view === true)
     ? section : undefined;
+}
+
+export function embeddedMobileRecord(search: URLSearchParams) {
+  const embeddedSection = embeddedMobileSection(search);
+  const section = mobileRecordSections.find(key => key === embeddedSection);
+  const [entityId, ...otherValues] = search.getAll("mobileEntity");
+  if (!section || !entityId || otherValues.length || !entityPattern.test(entityId)) return undefined;
+  return { section, entityId: entityId.toLowerCase() };
 }

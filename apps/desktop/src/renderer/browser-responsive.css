@@ -360,3 +360,9 @@
 }
 .app-shell.embedded-workspace .app-stage { grid-template-rows: minmax(0, 1fr); }
 .app-shell.embedded-workspace .app-stage.has-feedback { grid-template-rows: auto minmax(0, 1fr); }
+
+.app-shell.embedded-workspace .embedded-workday-control {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 12px 8px;
+}

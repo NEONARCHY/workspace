@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -41,17 +42,34 @@ async def test_mobile_web_module_session_remains_bound_to_native_login() -> None
         native_headers = {"Authorization": f"Bearer {native_token}"}
         unknown_section = await web.post(launch + "unknown-section", headers=native_headers)
         assert unknown_section.status_code == 422
+        record = str(uuid4())
+        invalid_entity = await web.post(
+            launch + "tasks", params={"entityId": "not-an-id"}, headers=native_headers,
+        )
+        assert invalid_entity.status_code == 422
+        unsupported_entity = await web.post(
+            launch + "settings", params={"entityId": record}, headers=native_headers,
+        )
+        assert unsupported_entity.status_code == 422
         previous_token = ""
         sections = (
             "ai_referent", "ai_hisobot", "ai_monthly_reports", "home", "calendar", "assistant",
             "settings", "incoming_letters", "mail", "zoom_meetings", "telegram_access",
             "trip_approvals", "leave_approvals", "absences", "hr", "members", "reference",
             "projects", "project_funding", "survey_analytics",
+            "team_overview", "employees", "notifications", "support",
         )
-        for module in sections:
-            launched = await web.post(launch + module, headers=native_headers)
+        record_sections = (
+            "tasks", "payment_requests", "project_hub", "grants", "messenger", "feed",
+        )
+        for section in (*sections, *record_sections):
+            params = {"entityId": record} if section in record_sections else {}
+            launched = await web.post(launch + section, params=params, headers=native_headers)
             assert launched.status_code == 303
-            assert launched.headers["location"] == f"/?mobileModule={module}&mobileEmbedded=1"
+            expected_location = f"/?mobileModule={section}&mobileEmbedded=1"
+            if params:
+                expected_location += f"&mobileEntity={record}"
+            assert launched.headers["location"] == expected_location
             assert native_token not in launched.headers["location"]
             assert launched.headers["cache-control"] == "no-store"
             assert any(

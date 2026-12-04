@@ -8,7 +8,7 @@ import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
-import { consumeMobileWorkspaceSection, embeddedMobileSection } from "./mobile-section-link";
+import { consumeMobileWorkspaceSection, embeddedMobileRecord, embeddedMobileSection } from "./mobile-section-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -620,9 +620,14 @@ export function App() {
     // Without an authorized mobile link, start at the current employee's hub.
     const chairmanHome = chairmanHasTeamHome(loaded.currentUser, loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser));
     const homeSection = chairmanHome ? "team_overview" : "home";
-    setActiveSection(mobileSection === "assistant" || mobileSection === "settings"
+    setActiveSection(mobileSection === "assistant" || mobileSection === "settings" || mobileSection === "support"
       ? homeSection : mobileSection ?? homeSection);
     if (mobileSection === "settings") setAccountOpen(true);
+    if (mobileSection === "support") setSupportOpen(true);
+    if (mobileSection) {
+      const record = embeddedMobileRecord(new URLSearchParams(window.location.search));
+      if (record?.section === mobileSection) setFocusTarget({ ...record, revision: 1 });
+    }
     setEfficiencyLoading(chairmanHome);
     if (chairmanHome) void loadWorkspaceEfficiency(authenticated.accessToken)
       .then((overview) => { if (activeToken.current === authenticated.accessToken) setEfficiency(overview); })
@@ -2454,6 +2459,7 @@ export function App() {
           <WorkspaceSectionContent authorityKey={JSON.stringify([session.user.id, session.user.role, workspace.moduleAccess])} section={displayedSection}>
             <RecoveryBoundary key={`${session.user.id}:${displayedSection}`} onHome={() => setActiveSection(chairmanHome ? "team_overview" : "home")}>
             {displayedSection === "home" ? <>
+              {embeddedSection === "home" && <div className="embedded-workday-control"><WorkdayControl token={session.accessToken} /></div>}
               <ChairmanMemoLauncher token={session.accessToken} userId={session.user.id} compact onOpen={() => setMemoFocus({ userId: session.user.id })} />
               <PersonalHomeView
               key={session.user.id}
@@ -2484,7 +2490,7 @@ export function App() {
                   setWorkspace(current => ({ ...current, notifications: current.notifications.filter(item => item.id !== notification.id) }));
                 }}
                 onUpdatePreferences={handleNotificationPreferences}
-                onTestSystemNotification={async () => {
+                onTestSystemNotification={embeddedWorkspace ? undefined : async () => {
                   if (workspacePlatform.kind === "web" && !window.isSecureContext) {
                     throw new Error("Системные уведомления требуют защищённого подключения HTTPS.");
                   }
