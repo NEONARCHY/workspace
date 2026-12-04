@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     telegram_notifications_mode: Literal["off", "preview", "live"] = "off"
     telegram_notifications_bridge_token: SecretStr = SecretStr("")
     telegram_notifications_workspace_url: str = ""
+    mobile_push_environment: Literal["off", "sandbox", "production"] = "off"
+    mobile_push_bundle_id: str = "uz.yuksalish.workspace"
+    mobile_push_team_id: str = ""
+    mobile_push_key_id: str = ""
+    mobile_push_private_key: SecretStr = SecretStr("")
     api_prefix: str = "/api/v1"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
@@ -88,6 +93,13 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"]
     )
+
+    @property
+    def mobile_push_configured(self) -> bool:
+        return self.mobile_push_environment != "off" and bool(
+            self.mobile_push_bundle_id and self.mobile_push_team_id and self.mobile_push_key_id
+            and self.mobile_push_private_key.get_secret_value()
+        )
 
     @property
     def zoom_configured(self) -> bool:

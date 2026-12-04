@@ -2420,6 +2420,7 @@ async def _sync_notifications_for_user(
     trip_rows: Sequence[Record],
     payment_visible_ids: Select[tuple[UUID]] | None = None,
     trip_visible_ids: Select[tuple[UUID]] | None = None,
+    mobile_since: datetime | None = None,
 ) -> list[NotificationResponse]:
     now = datetime.now(UTC)
     active_attention_keys: set[str] = set()
@@ -2446,7 +2447,22 @@ async def _sync_notifications_for_user(
     accessible_chat_ids = select(chat_members.c.chat_id).where(
         chat_members.c.user_id == current_user.id
     )
-    if not notification_rights.get("grants", {}).get("view", False):
+    if mobile_since is not None:
+        accessible_chat_ids = select(chat_members.c.chat_id).join(
+            chats, chats.c.id == chat_members.c.chat_id,
+        ).where(
+            chat_members.c.user_id == current_user.id,
+            chats.c.deleted_at.is_(None),
+            chat_members.c.chat_id.not_in(select(chat_dismissals.c.chat_id).where(
+                chat_dismissals.c.user_id == current_user.id,
+            )),
+            true() if notification_rights.get("messenger", {}).get("view", False) else false(),
+        )
+        if not notification_rights.get("grants", {}).get("view", False):
+            accessible_chat_ids = accessible_chat_ids.where(
+                chats.c.context_type.is_distinct_from("grant"),
+            )
+    elif not notification_rights.get("grants", {}).get("view", False):
         accessible_chat_ids = accessible_chat_ids.join(
             chats, chats.c.id == chat_members.c.chat_id,
         ).where(or_(chats.c.context_type.is_(None), chats.c.context_type != "grant"))
@@ -2474,6 +2490,7 @@ async def _sync_notifications_for_user(
                     messages.c.deleted_at.is_(None),
                     messages.c.author_user_id != current_user.id,
                     messages.c.chat_id.in_(accessible_chat_ids),
+                    true() if mobile_since is None else messages.c.created_at > mobile_since,
                 )
                 .order_by(messages.c.created_at.desc())
                 .limit(200)
@@ -2644,7 +2661,7 @@ async def _sync_notifications_for_user(
                     visible_process_ids[section].update((await connection.execute(
                         selectable.where(selectable.selected_columns[0].in_(candidates)),
                     )).scalars())
-    stale_ids = [
+    stale_ids = {
         item["id"]
         for item in unresolved_rows
         if item["event_key"] not in active_attention_keys
@@ -2659,8 +2676,8 @@ async def _sync_notifications_for_user(
         and not item["event_key"].startswith("support:")
         and not item["event_key"].startswith("task-proposal:")
         and not item["event_key"].startswith("grant:")
-    ]
-    if stale_ids:
+    }
+    if stale_ids and mobile_since is None:
         await connection.execute(
             update(workspace_notifications)
             .where(workspace_notifications.c.id.in_(stale_ids))
@@ -2711,6 +2728,11 @@ async def _sync_notifications_for_user(
                 .where(
                     workspace_notifications.c.user_id == current_user.id,
                     workspace_notifications.c.dismissed_at.is_(None),
+                    true() if mobile_since is None else and_(
+                        workspace_notifications.c.occurred_at > mobile_since,
+                        workspace_notifications.c.read_at.is_(None),
+                        workspace_notifications.c.resolved_at.is_(None),
+                    ),
                     true() if _is_support_operator(current_user)
                     else ~workspace_notifications.c.event_key.like("support:created:%"),
                     or_(
@@ -2775,7 +2797,51 @@ async def _sync_notifications_for_user(
         .mappings()
         .all()
     )
-    return [_notification(row) for row in rows]
+    return [
+        _notification(row) for row in rows
+        if mobile_since is None or row["id"] not in stale_ids
+    ]
+
+
+async def mobile_notification_candidates(
+    connection: AsyncConnection, current_user: AuthenticatedUser, since: datetime,
+) -> list[NotificationResponse]:
+    access = await module_permissions_for_user(connection, current_user)
+    task_rows = (await connection.execute(
+        select(tasks).where(task_visibility_condition(current_user))
+    )).mappings().all() if access.get("tasks", {}).get("view") else []
+    payment_visible = (
+        await _approval_visibility_condition(connection, current_user)
+        if access.get("payment_requests", {}).get("view") else false()
+    )
+    request_rows = (await connection.execute(
+        select(approval_requests).where(
+            payment_visible, ~or_(_PAYMENT_COMPLETED, _PAYMENT_CANCELLED),
+        )
+    )).mappings().all()
+    trip_chair, trip_hr, trip_deputy = await _trip_visibility_people(connection)
+    trip_visible = (
+        _trip_visibility_condition(current_user, trip_chair, trip_hr, trip_deputy)
+        if access.get("trip_approvals", {}).get("view") else false()
+    )
+    trip_rows = (await connection.execute(
+        select(trip_requests).where(trip_visible, ~or_(_TRIP_COMPLETED, _TRIP_CANCELLED))
+    )).mappings().all()
+    notices = await _sync_notifications_for_user(
+        connection,
+        current_user,
+        task_rows=task_rows,
+        request_rows=request_rows,
+        stages_by_request=await _active_stages_for_requests(connection, request_rows, current_user),
+        trip_rows=trip_rows,
+        payment_visible_ids=select(approval_requests.c.id).where(payment_visible),
+        trip_visible_ids=select(trip_requests.c.id).where(trip_visible),
+        mobile_since=since,
+    )
+    return [
+        item for item in notices
+        if item.section == "notifications" or access.get(item.section, {}).get("view", False)
+    ]
 
 
 async def mark_notification_read(
