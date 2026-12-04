@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -58,6 +58,7 @@ from yuksalish_api.workspace_schemas import (
 router = APIRouter(prefix="/auth", tags=["authentication"])
 WEB_REFRESH_COOKIE = "__Host-yuksalish_refresh"
 WEB_CSRF_COOKIE = "__Host-yuksalish_csrf"
+MOBILE_RECORD_SECTIONS = {"tasks", "payment_requests", "messenger", "project_hub", "grants", "feed"}
 
 
 def _translate(error: AuthServiceError) -> HTTPException:
@@ -225,7 +226,10 @@ async def mobile_web_launch(
     request: Request,
     user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
+    entity_id: Annotated[UUID | None, Query(alias="entityId")] = None,
 ) -> RedirectResponse:
+    if entity_id is not None and module_key not in MOBILE_RECORD_SECTIONS:
+        raise HTTPException(status_code=422, detail="This section does not open a specific record")
     if module_key not in {"notifications", "settings"}:
         if module_key not in MODULE_KEYS:
             raise HTTPException(status_code=422, detail="Unknown Workspace section")
@@ -234,8 +238,11 @@ async def mobile_web_launch(
         result = await open_mobile_web_session(connection, user, request.app.state.settings)
     except AuthServiceError as error:
         raise _translate(error) from error
+    location = f"/?mobileModule={module_key}&mobileEmbedded=1"
+    if entity_id is not None:
+        location += f"&mobileEntity={entity_id}"
     response = RedirectResponse(
-        f"/?mobileModule={module_key}&mobileEmbedded=1", status_code=303,
+        location, status_code=303,
         headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
     _set_web_cookies(response, result)

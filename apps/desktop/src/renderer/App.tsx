@@ -8,7 +8,7 @@ import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
-import { consumeMobileWorkspaceSection, embeddedMobileSection } from "./mobile-section-link";
+import { consumeMobileWorkspaceSection, embeddedMobileRecord, embeddedMobileSection } from "./mobile-section-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -623,6 +623,10 @@ export function App() {
     setActiveSection(mobileSection === "assistant" || mobileSection === "settings"
       ? homeSection : mobileSection ?? homeSection);
     if (mobileSection === "settings") setAccountOpen(true);
+    if (mobileSection) {
+      const record = embeddedMobileRecord(new URLSearchParams(window.location.search));
+      if (record?.section === mobileSection) setFocusTarget({ ...record, revision: 1 });
+    }
     setEfficiencyLoading(chairmanHome);
     if (chairmanHome) void loadWorkspaceEfficiency(authenticated.accessToken)
       .then((overview) => { if (activeToken.current === authenticated.accessToken) setEfficiency(overview); })
