@@ -230,7 +230,7 @@ async def mobile_web_launch(
 ) -> RedirectResponse:
     if entity_id is not None and module_key not in MOBILE_RECORD_SECTIONS:
         raise HTTPException(status_code=422, detail="This section does not open a specific record")
-    if module_key not in {"notifications", "settings"}:
+    if module_key not in {"notifications", "settings", "support"}:
         if module_key not in MODULE_KEYS:
             raise HTTPException(status_code=422, detail="Unknown Workspace section")
         await ensure_module_action(connection, user, module_key, "view")

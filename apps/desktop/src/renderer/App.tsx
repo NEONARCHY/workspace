@@ -620,9 +620,10 @@ export function App() {
     // Without an authorized mobile link, start at the current employee's hub.
     const chairmanHome = chairmanHasTeamHome(loaded.currentUser, loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser));
     const homeSection = chairmanHome ? "team_overview" : "home";
-    setActiveSection(mobileSection === "assistant" || mobileSection === "settings"
+    setActiveSection(mobileSection === "assistant" || mobileSection === "settings" || mobileSection === "support"
       ? homeSection : mobileSection ?? homeSection);
     if (mobileSection === "settings") setAccountOpen(true);
+    if (mobileSection === "support") setSupportOpen(true);
     if (mobileSection) {
       const record = embeddedMobileRecord(new URLSearchParams(window.location.search));
       if (record?.section === mobileSection) setFocusTarget({ ...record, revision: 1 });
@@ -2458,6 +2459,7 @@ export function App() {
           <WorkspaceSectionContent authorityKey={JSON.stringify([session.user.id, session.user.role, workspace.moduleAccess])} section={displayedSection}>
             <RecoveryBoundary key={`${session.user.id}:${displayedSection}`} onHome={() => setActiveSection(chairmanHome ? "team_overview" : "home")}>
             {displayedSection === "home" ? <>
+              {embeddedSection === "home" && <div className="embedded-workday-control"><WorkdayControl token={session.accessToken} /></div>}
               <ChairmanMemoLauncher token={session.accessToken} userId={session.user.id} compact onOpen={() => setMemoFocus({ userId: session.user.id })} />
               <PersonalHomeView
               key={session.user.id}

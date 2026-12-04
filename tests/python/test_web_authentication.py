@@ -57,7 +57,7 @@ async def test_mobile_web_module_session_remains_bound_to_native_login() -> None
             "settings", "incoming_letters", "mail", "zoom_meetings", "telegram_access",
             "trip_approvals", "leave_approvals", "absences", "hr", "members", "reference",
             "projects", "project_funding", "survey_analytics",
-            "team_overview", "employees", "notifications",
+            "team_overview", "employees", "notifications", "support",
         )
         record_sections = (
             "tasks", "payment_requests", "project_hub", "grants", "messenger", "feed",
