@@ -1,4 +1,4 @@
-"""Package the frozen recipient-groups robot update using only local build inputs."""
+"""Package a frozen robot program update using only local reviewed build inputs."""
 
 import argparse
 import difflib
@@ -152,7 +152,13 @@ def write_atomic(destination: Path, data: bytes) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def package(robot_root: Path, baseline_root: Path, exe: Path, output_dir: Path) -> Path:
+def package(
+    robot_root: Path, baseline_root: Path, exe: Path, output_dir: Path, *,
+    release: str = RELEASE, release_dir: Path | None = None, archive_name: str = ARCHIVE,
+) -> Path:
+    if Path(archive_name).name != archive_name or not archive_name.endswith(".zip"):
+        raise ValueError("Archive name must be a local .zip filename")
+    destination_release = RELEASE_DIR if release_dir is None else release_dir
     before = read_source(baseline_root)
     verify_baseline(baseline_root, before)
     after = read_source(robot_root)
@@ -163,7 +169,7 @@ def package(robot_root: Path, baseline_root: Path, exe: Path, output_dir: Path) 
             raise ValueError(f"Missing Windows executable signature: {exe}")
     patch = source_patch(before, after)
     manifest = {
-        "release": RELEASE,
+        "release": release,
         "patchSha256": sha256(patch),
         "files": {
             name: {
@@ -174,29 +180,35 @@ def package(robot_root: Path, baseline_root: Path, exe: Path, output_dir: Path) 
         },
     }
     payloads = {f"source-overlay/{name}": data for name, data in after.items()}
-    payloads["README.md"] = (RELEASE_DIR / "README.md").read_bytes()
+    payloads["README.md"] = (destination_release / "README.md").read_bytes()
     output_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output_dir) as temporary:
-        staged = Path(temporary) / ARCHIVE
+        staged = Path(temporary) / archive_name
         write_update(staged, exe, payloads)
-        external_checksums = checksum_list({ARCHIVE: file_sha256(staged)})
-        staged.replace(output_dir / ARCHIVE)
+        external_checksums = checksum_list({archive_name: file_sha256(staged)})
+        staged.replace(output_dir / archive_name)
     write_atomic(output_dir / CHECKSUMS, external_checksums)
-    write_atomic(RELEASE_DIR / "source.patch", patch)
+    write_atomic(destination_release / "source.patch", patch)
     write_atomic(
-        RELEASE_DIR / "source-sha256.json",
+        destination_release / "source-sha256.json",
         (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
     )
-    return output_dir / ARCHIVE
+    return output_dir / archive_name
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("robot-root", "baseline-root", "exe", "output-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--release", default=RELEASE)
+    parser.add_argument("--release-dir", type=Path)
+    parser.add_argument("--archive-name", default=ARCHIVE)
     args = parser.parse_args()
     try:
-        print(package(args.robot_root, args.baseline_root, args.exe, args.output_dir))
+        print(package(
+            args.robot_root, args.baseline_root, args.exe, args.output_dir,
+            release=args.release, release_dir=args.release_dir, archive_name=args.archive_name,
+        ))
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
