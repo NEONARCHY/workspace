@@ -117,7 +117,7 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
 
   return <>
     <button ref={triggerRef} className={`rail-action rail-ai-trigger${active ? " has-active-module" : ""}`} type="button"
-      aria-label="ИИ-модули" title="ИИ-модули" aria-expanded={open} aria-haspopup={inlinePanel ? undefined : "dialog"}
+      aria-label="ИИ-модули" title={inlinePanel ? undefined : "ИИ-модули"} aria-expanded={open} aria-haspopup={inlinePanel ? undefined : "dialog"}
       aria-controls={inlinePanel || open ? "rail-ai-modules" : undefined} onClick={toggle}>
       <span className="rail-icon"><Apps24Regular /></span>
       <span className="rail-label">ИИ-модули</span>

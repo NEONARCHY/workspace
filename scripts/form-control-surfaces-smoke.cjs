@@ -5,6 +5,7 @@ const { createRequire } = require("node:module");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+const { checkHelpDrawerLayouts } = require("./help-drawer-layout-checks.cjs");
 
 const repo = path.resolve(__dirname, "..");
 const desktop = path.join(repo, "apps", "desktop");
@@ -243,6 +244,7 @@ async function main() {
     page.setDefaultTimeout(30_000);
     const errors = [];
     const metadata = {};
+    const helpDrawers = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
@@ -265,10 +267,12 @@ async function main() {
     for (const theme of ["dark", "light"]) {
       await captureComposer(page, fixture, theme, expectedCss, metadata);
       await checkSamples(page, fixture, theme);
+      helpDrawers.push(...await checkHelpDrawerLayouts(page, theme, output));
     }
     assert.deepEqual(errors, []);
-    await fs.writeFile(path.join(output, "after-styles.json"), JSON.stringify({ css: expectedCss, composer: metadata }, null, 2) + "\n");
+    await fs.writeFile(path.join(output, "after-styles.json"), JSON.stringify({ css: expectedCss, composer: metadata, helpDrawers }, null, 2) + "\n");
     console.log(`PASS: ${expectedCss.length} renderer CSS files, composer 1440/390/320 in both themes, Fluent/native fills, transparent slots, exemptions, Tab/Shift+Tab, invalid/disabled/forced colors. Console/page errors: 0.`);
+    console.log(`PASS: ${helpDrawers.length} help/drawer layouts retain viewport positioning and modal layers after illustrated headers.`);
   } finally {
     try {
       await browser?.close();

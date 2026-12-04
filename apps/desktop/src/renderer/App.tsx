@@ -2368,7 +2368,7 @@ export function App() {
                   className={`rail-action ${displayedSection === item.key ? "active" : ""}`}
                   type="button"
                   aria-label={item.label}
-                  title={item.label}
+                  title={railCollapsed && !inOverflow ? item.label : undefined}
                   aria-current={displayedSection === item.key ? "page" : undefined}
                   onClick={() => {
                     closeBrowserMenu();
