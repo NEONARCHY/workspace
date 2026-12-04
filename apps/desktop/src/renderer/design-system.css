@@ -308,7 +308,9 @@ button:focus-visible, a:focus-visible, select:focus-visible { outline: 2px solid
 }
 .ws-illustrated-header > .ws-illustrated-header-copy { position: relative; z-index: 1; }
 .ws-illustrated-header > .ws-illustrated-header-art { position: absolute; z-index: 0; pointer-events: none; }
-.workspace-view > .ws-illustrated-header ~ * { position: relative; z-index: 1; }
+/* Page stacking is a default: fixed drawers and overlays retain their own
+   positioning and layer instead of becoming in-flow blocks below the page. */
+:where(.workspace-view > .ws-illustrated-header ~ *) { position: relative; z-index: 1; }
 
 /* Authentication: original white logo on the specified brand navy. */
 .auth-screen { background: var(--ws-canvas); }
