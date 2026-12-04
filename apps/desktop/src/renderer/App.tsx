@@ -2490,7 +2490,7 @@ export function App() {
                   setWorkspace(current => ({ ...current, notifications: current.notifications.filter(item => item.id !== notification.id) }));
                 }}
                 onUpdatePreferences={handleNotificationPreferences}
-                onTestSystemNotification={async () => {
+                onTestSystemNotification={embeddedWorkspace ? undefined : async () => {
                   if (workspacePlatform.kind === "web" && !window.isSecureContext) {
                     throw new Error("Системные уведомления требуют защищённого подключения HTTPS.");
                   }
