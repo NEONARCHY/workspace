@@ -457,12 +457,12 @@ def test_queued_messages_and_approvals_respect_later_changes() -> None:
                         == approval_id
                     )
 
-                    # Queue a second approval and close it through the normal workflow.
+                    # Return the second approval after an alert for the previous step is queued.
                     stopped = await create_approval_request(
                         connection,
                         author,
                         CreateApprovalRequest(
-                            title="Closed payment stage",
+                            title="Returned payment stage",
                             amount=240_000,
                         ),
                     )
@@ -477,15 +477,28 @@ def test_queued_messages_and_approvals_respect_later_changes() -> None:
                     )
                     now += timedelta(seconds=45)
                     assert await queue_due_device(connection, now)
-                    await act_on_request(
+                    returned = await act_on_request(
                         connection,
                         member,
                         stopped_id,
-                        ApprovalActionRequest(action="reject", node_key=key, comment="QA"),
+                        ApprovalActionRequest(action="return", node_key=key, comment="QA"),
                     )
+                    assert returned.status == "needs_revision"
                     assert await deliver_due_notice(connection, provider, now)
                     assert send.await_count == 2
                     assert not await deliver_due_notice(connection, provider, now)
+
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    assert await deliver_due_notice(connection, provider, now)
+                    corrected_notice = send.await_args.args[1]
+                    event_key = await connection.scalar(
+                        select(workspace_notifications.c.event_key).where(
+                            workspace_notifications.c.id == corrected_notice,
+                        )
+                    )
+                    assert event_key.startswith(f"approval:{stopped_id}:correction:")
+                    assert send.await_count == 3
                 finally:
                     await transaction.rollback()
         finally:

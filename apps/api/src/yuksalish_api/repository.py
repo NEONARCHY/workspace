@@ -2857,9 +2857,11 @@ async def ensure_mobile_notification_current(
             raise WorkspaceRepositoryError(404, "Notification was not found")
     if section == "payment_requests" and event_key.startswith("approval:"):
         request = (await connection.execute(
-            select(approval_requests).where(approval_requests.c.id == entity_id),
+            select(approval_requests).where(
+                approval_requests.c.id == entity_id, ~or_(_PAYMENT_COMPLETED, _PAYMENT_CANCELLED),
+            ),
         )).mappings().first()
-        if request is not None and request["status"] == "running":
+        if request is not None:
             stages = (await _active_stages_for_requests(connection, [request], user))[entity_id]
             if any(
                 stage.can_act and event_key == (
