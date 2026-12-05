@@ -2844,6 +2844,33 @@ async def mobile_notification_candidates(
     ]
 
 
+async def ensure_mobile_notification_current(
+    connection: AsyncConnection, user: AuthenticatedUser, notice: RowMapping,
+) -> None:
+    section, entity_id, event_key = notice["section"], notice["entity_id"], notice["event_key"]
+    if section != "notifications":
+        await ensure_module_action(connection, user, section, "view")
+    await _ensure_notification_row_visible(connection, user, notice)
+    if section == "messenger" and entity_id is not None:
+        _, membership = await messenger_service.chat_access(connection, user, entity_id)
+        if membership.get("implicit_membership"):
+            raise WorkspaceRepositoryError(404, "Notification was not found")
+    if section == "payment_requests" and event_key.startswith("approval:"):
+        request = (await connection.execute(
+            select(approval_requests).where(approval_requests.c.id == entity_id),
+        )).mappings().first()
+        if request is not None and request["status"] == "running":
+            stages = (await _active_stages_for_requests(connection, [request], user))[entity_id]
+            if any(
+                stage.can_act and event_key == (
+                    f"approval:{entity_id}:{stage.key}:{request['updated_at'].isoformat()}"
+                )
+                for stage in stages
+            ):
+                return
+        raise WorkspaceRepositoryError(404, "The approval stage has changed")
+
+
 async def mark_notification_read(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
@@ -2906,6 +2933,13 @@ async def _load_visible_notification_row(
     )
     if row is None:
         raise WorkspaceRepositoryError(404, "Notification was not found")
+    await _ensure_notification_row_visible(connection, current_user, row)
+    return row
+
+
+async def _ensure_notification_row_visible(
+    connection: AsyncConnection, current_user: AuthenticatedUser, row: RowMapping,
+) -> None:
     if (
         row["section"] == "tasks" and row["entity_id"] is not None
         and not row["event_key"].startswith("task-proposal:")
@@ -2922,7 +2956,6 @@ async def _load_visible_notification_row(
         from .grant_service import access_grant
 
         await access_grant(connection, current_user, row["entity_id"])
-    return row
 
 
 async def _ensure_ai_referent_notification_visible(

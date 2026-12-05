@@ -3,6 +3,7 @@ import base64
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import httpx
@@ -17,18 +18,34 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api.apns import ApplePushClient, PushResult
 from yuksalish_api.auth import load_authenticated_user
+from yuksalish_api.messenger_service import create_chat, send_chat_message
 from yuksalish_api.mobile_push import deliver_due_notice, queue_due_device
 from yuksalish_api.mobile_push_tables import push_deliveries, push_devices
 from yuksalish_api.repository import (
+    act_on_request,
+    create_approval_request,
     create_task,
     find_active_user_by_username,
     mark_notification_read,
+    update_notification_preferences,
 )
 from yuksalish_api.routers.mobile_push import Installation, PushRegistration, register, unregister
 from yuksalish_api.seed import seed_demo_data
 from yuksalish_api.settings import Settings
-from yuksalish_api.tables import auth_sessions, workspace_notifications
-from yuksalish_api.workspace_schemas import CreateTaskRequest
+from yuksalish_api.tables import (
+    approval_requests,
+    auth_sessions,
+    module_access_rules,
+    workspace_notifications,
+)
+from yuksalish_api.workspace_schemas import (
+    ApprovalActionRequest,
+    CreateApprovalRequest,
+    CreateChatRequest,
+    CreateTaskRequest,
+    NotificationPreferencesUpdate,
+    SendMessageRequest,
+)
 
 
 def _decode(value: str) -> bytes:
@@ -259,6 +276,216 @@ def test_device_queue_retries_and_stops_after_read_or_revoke() -> None:
                         )
                         is None
                     )
+                finally:
+                    await transaction.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.postgres
+def test_queued_messages_and_approvals_respect_later_changes() -> None:
+    database_url = os.environ.get("YUKSALISH_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
+
+    async def exercise() -> None:
+        engine = create_async_engine(database_url)
+        try:
+            await seed_demo_data(engine)
+            async with engine.connect() as connection:
+                transaction = await connection.begin()
+                try:
+                    now = datetime.now(UTC)
+                    author_row = await find_active_user_by_username(connection, "baxtiyor")
+                    member_row = await find_active_user_by_username(connection, "aziza")
+                    assert author_row and member_row
+                    session_id, installation = uuid4(), uuid4()
+                    await connection.execute(
+                        insert(auth_sessions).values(
+                            id=session_id,
+                            user_id=member_row["id"],
+                            refresh_token_hash=session_id.hex,
+                            client_kind="desktop",
+                            device_label="iPhone QA",
+                            created_at=now,
+                            last_seen_at=now,
+                            expires_at=now + timedelta(hours=1),
+                        )
+                    )
+                    author = await load_authenticated_user(connection, author_row["id"])
+                    member = await load_authenticated_user(
+                        connection,
+                        member_row["id"],
+                        session_id=session_id,
+                    )
+                    assert author and member
+                    app = FastAPI()
+                    app.state.mobile_push_available = True
+                    request = Request({"type": "http", "app": app})
+                    await register(
+                        PushRegistration(
+                            installation_id=installation,
+                            token=SecretStr("b3" * 32),
+                        ),
+                        request,
+                        member,
+                        connection,
+                    )
+
+                    chat = await create_chat(
+                        connection,
+                        author,
+                        CreateChatRequest(
+                            kind="group",
+                            title="Push check",
+                            member_ids=[member.id],
+                        ),
+                    )
+                    chat_id = UUID(chat.id)
+                    send = AsyncMock(return_value=PushResult.ACCEPTED)
+                    provider = AsyncMock(spec=ApplePushClient, send=send)
+
+                    first = await send_chat_message(
+                        connection,
+                        author,
+                        chat_id,
+                        SendMessageRequest(body="First live message"),
+                    )
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    assert await deliver_due_notice(connection, provider, now)
+                    first_notice = await connection.scalar(
+                        select(workspace_notifications.c.id).where(
+                            workspace_notifications.c.event_key == f"message:{first.id}",
+                            workspace_notifications.c.user_id == member.id,
+                        )
+                    )
+                    assert send.await_args.args[1] == first_notice
+                    assert send.await_count == 1
+
+                    await send_chat_message(
+                        connection,
+                        author,
+                        chat_id,
+                        SendMessageRequest(body="Muted message"),
+                    )
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    await update_notification_preferences(
+                        connection,
+                        member,
+                        NotificationPreferencesUpdate(
+                            desktop_enabled=False,
+                            messages_enabled=False,
+                            tasks_enabled=True,
+                            approvals_enabled=True,
+                            trips_enabled=True,
+                            calendar_enabled=True,
+                            reminders_enabled=True,
+                        ),
+                    )
+                    assert await deliver_due_notice(connection, provider, now)
+                    assert send.await_count == 1
+                    assert not await deliver_due_notice(connection, provider, now)
+
+                    await update_notification_preferences(
+                        connection,
+                        member,
+                        NotificationPreferencesUpdate(
+                            desktop_enabled=False,
+                            messages_enabled=True,
+                            tasks_enabled=True,
+                            approvals_enabled=True,
+                            trips_enabled=True,
+                            calendar_enabled=True,
+                            reminders_enabled=True,
+                        ),
+                    )
+                    await send_chat_message(
+                        connection,
+                        author,
+                        chat_id,
+                        SendMessageRequest(body="Revoked chat access"),
+                    )
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    await connection.execute(
+                        insert(module_access_rules).values(
+                            id=uuid4(),
+                            subject_type="user",
+                            subject_key=str(member.id),
+                            module_key="messenger",
+                            permissions={"view": False},
+                            created_by_user_id=author.id,
+                            created_at=now,
+                            updated_at=now,
+                        )
+                    )
+                    assert await deliver_due_notice(connection, provider, now)
+                    assert send.await_count == 1
+
+                    approval = await create_approval_request(
+                        connection,
+                        author,
+                        CreateApprovalRequest(
+                            title="Payment push check",
+                            amount=100_000,
+                        ),
+                    )
+                    approval_id = UUID(approval.id)
+                    stage_key = approval.active_node_keys[0]
+                    await connection.execute(
+                        update(approval_requests)
+                        .where(
+                            approval_requests.c.id == approval_id,
+                        )
+                        .values(actor_overrides={stage_key: str(member.id)})
+                    )
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    assert await deliver_due_notice(connection, provider, now)
+                    assert send.await_count == 2
+                    approval_notice = send.await_args.args[1]
+                    assert (
+                        await connection.scalar(
+                            select(workspace_notifications.c.entity_id).where(
+                                workspace_notifications.c.id == approval_notice,
+                            )
+                        )
+                        == approval_id
+                    )
+
+                    # Queue a second approval and close it through the normal workflow.
+                    stopped = await create_approval_request(
+                        connection,
+                        author,
+                        CreateApprovalRequest(
+                            title="Closed payment stage",
+                            amount=240_000,
+                        ),
+                    )
+                    stopped_id = UUID(stopped.id)
+                    key = stopped.active_node_keys[0]
+                    await connection.execute(
+                        update(approval_requests)
+                        .where(
+                            approval_requests.c.id == stopped_id,
+                        )
+                        .values(actor_overrides={key: str(member.id)})
+                    )
+                    now += timedelta(seconds=45)
+                    assert await queue_due_device(connection, now)
+                    await act_on_request(
+                        connection,
+                        member,
+                        stopped_id,
+                        ApprovalActionRequest(action="reject", node_key=key, comment="QA"),
+                    )
+                    assert await deliver_due_notice(connection, provider, now)
+                    assert send.await_count == 2
+                    assert not await deliver_due_notice(connection, provider, now)
                 finally:
                     await transaction.rollback()
         finally:
