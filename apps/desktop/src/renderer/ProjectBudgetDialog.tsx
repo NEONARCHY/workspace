@@ -3,7 +3,7 @@ import { LoadingSkeleton, SkeletonBlock, SkeletonTableRows } from "./LoadingSkel
 import { useEffect, useRef, useState } from "react";
 import { Button, DialogSurface, Input } from "@fluentui/react-components";
 import type { ProjectBudgetArticleInput, ProjectBudgetPlan, ProjectBudgetSummary, ProjectHubProject } from "@yuksalish/contracts";
-import { WorkspaceDialog } from "./WorkspaceDialog";
+import { WorkspaceDialog, focusWorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } from "./workspace-api";
 import "./project-budget.css";
@@ -24,6 +24,7 @@ const changeTime = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tashkent",
 });
 export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Props) {
+  const surface = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<ProjectBudgetSummary>();
   const [planDraft, setPlanDraft] = useState<{ amount: string; currency: ProjectBudgetPlan["currency"] }>();
   const [planNotice, setPlanNotice] = useState("");
@@ -44,6 +45,10 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
   const articleFormRef = useRef<HTMLFormElement>(null);
   const addArticleRef = useRef<HTMLButtonElement>(null);
   const hadArticleForm = useRef(false);
+  useEffect(() => {
+    // The initial surface can contain only disabled controls until its read finishes.
+    if (!busy) focusWorkspaceDialog(surface.current);
+  }, [busy]);
   useEffect(() => {
     if (busy) return;
     if (editingPlan) planInputRef.current?.focus();
@@ -98,8 +103,8 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
       setError(failure instanceof Error ? failure.message : "Не удалось добавить статью.");
     } finally { if (!refreshScheduled) setBusy(false); }
   };
-  return <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open && !busy) onClose(); }}>
-    <DialogSurface className="project-budget-dialog" aria-labelledby="project-budget-title">
+  return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surface.current)} onOpenChange={(_, data) => { if (!data.open && !busy) onClose(); }}>
+    <DialogSurface ref={surface} className="project-budget-dialog" aria-labelledby="project-budget-title">
       <header><h2 id="project-budget-title">Бюджет и расходы · {project.title}</h2><Button disabled={busy} onClick={onClose}>Закрыть</Button></header>
       <div className="project-budget-scroll" aria-busy={busy}>
         <p>Расход фиксируется один раз после «Выполнено» заявки на оплату. Согласование и завершение задачи не списывают бюджет.</p>
