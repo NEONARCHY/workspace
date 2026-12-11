@@ -3,8 +3,8 @@ packages:
   - packages/*
 
 overrides:
-  # GHSA-ghv9-86vm-4v8m: escape Windows batch-file arguments safely.
-  "cross-spawn@>=7 <7.1.0": 7.1.0
+  # GHSA-w3gc-668g-rf8f: escape Windows commands and arguments safely.
+  "cross-spawn@>=7 <7.1.1": 7.1.1
   # Patched local fork: upstream has no fixed release for CVE-2026-112366.
   picomatch: file:vendor/picomatch
   # 2.2.27 recursively re-enters jsdom's Element.matches for state selectors.
@@ -12,7 +12,9 @@ overrides:
   esbuild: 0.28.1
   follow-redirects: 1.16.2
   # minimatch 11 uses named exports and Matcher objects; adapters are tested below.
-  minimatch: 11.0.8
+  minimatch: 11.0.10
+  # GHSA-c6wh-w8c3-cv3g: preserve ignore rules in paths containing braces.
+  glob: 14.0.6
   "ws@>=8.0.0 <8.23.0": 8.23.0
   "tar@>=7.0.0 <8.0.2": 8.0.2
   "undici@>=6 <6.29.1": 6.29.1
@@ -40,4 +42,4 @@ allowBuilds:
 patchedDependencies:
   '@electron/asar@3.4.1': patches/@electron__asar@3.4.1.patch
   'dir-compare@4.2.0': patches/dir-compare@4.2.0.patch
-  'glob@7.2.3': patches/glob@7.2.3.patch
+  'rimraf@2.6.3': patches/rimraf@2.6.3.patch
