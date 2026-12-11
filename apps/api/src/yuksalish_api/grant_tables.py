@@ -22,6 +22,7 @@ grant_requests = sa.Table(
     sa.Column("creation_hash", sa.String(64)),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
+    sa.Column("registry", postgresql.JSONB()),
     sa.Column("author_user_id", uuid_type),
     sa.Column("initiator_user_id", uuid_type),
     sa.Column("workflow_version", sa.SmallInteger()),

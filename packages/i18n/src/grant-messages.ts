@@ -1,4 +1,7 @@
+import { grantOverviewMessages } from "./grant-overview-messages";
+
 export const grantMessages = {
+  ...grantOverviewMessages,
   "Гранты": { uz_cyrl: "Грантлар", uz_latn: "Grantlar" },
   "Заявка на грант": { uz_cyrl: "Грант аризаси", uz_latn: "Grant arizasi" },
   "Новая заявка на грант": { uz_cyrl: "Янги грант аризаси", uz_latn: "Yangi grant arizasi" },

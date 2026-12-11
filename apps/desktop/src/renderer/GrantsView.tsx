@@ -1,9 +1,9 @@
 import { formatRussianDateTime } from "./date-time-format";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, DialogSurface } from "@fluentui/react-components";
-import { Add20Regular, ArrowClockwise20Regular, Calendar24Regular, Chat20Regular, Dismiss24Regular, Edit20Regular, Settings20Regular } from "@fluentui/react-icons";
+import { Add20Regular, ArrowClockwise20Regular, Calendar24Regular, Chat20Regular, Dismiss24Regular, Edit20Regular, Globe20Regular, Settings20Regular } from "@fluentui/react-icons";
 import type {
-  GrantAction, GrantDetail, GrantFields, GrantSettings, GrantStatus, GrantSummary,
+  GrantAction, GrantDetail, GrantFields, GrantRegistryWrite, GrantSettings, GrantStatus, GrantSummary,
   WorkspaceAttachment, WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
 import { WorkspaceDialog, focusWorkspaceDialog } from "./WorkspaceDialog";
@@ -17,10 +17,12 @@ import { GrantRecords } from "./GrantRecords";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { useBrowserCompactLayout } from "./browser-layout";
 import { GrantDeadlinePanel } from "./GrantDeadlinePanel";
+import { GrantOverview } from "./GrantOverview";
+import { GrantRegistryPanel } from "./GrantRegistryPanel";
 import { WorkspaceFileDropzone } from "./WorkspaceFileDropzone";
 import {
   actOnGrant, changeGrantReviewers, createGrant, editGrant, loadGrant, loadGrants, loadGrantSettings,
-  saveGrantSettings, uploadWorkspaceAttachment,
+  saveGrantSettings, updateGrantRegistry, uploadWorkspaceAttachment,
 } from "./workspace-api";
 import "./grants.css";
 
@@ -45,6 +47,7 @@ export const grantStatusLabels: Readonly<Record<GrantStatus, string>> = {
   leader_review: "Проверка руководителя", chair_review: "Проверка председателя", completed: "Завершена",
 };
 const eventLabels: Readonly<Record<string, string>> = {
+  registry_updated: "Обновлены данные грантового реестра",
   created: "Заявка создана", edited: "Изменены данные заявки", submit: "Результат передан на проверку",
   approve: "Результат принят", return: "Возвращено на доработку", comment: "Комментарий",
   check: "Изменён чек-лист", file_uploaded: "Прикреплён файл",
@@ -84,6 +87,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
   const [detailError, setDetailError] = useState("");
   const [actionError, setActionError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [overview, setOverview] = useState(false);
   const phoneLayout = useBrowserCompactLayout(true, "(max-width: 700px)");
   const [mobileSortTarget, setMobileSortTarget] = useState<HTMLDivElement | null>(null);
   const [query, setQuery] = useState("");
@@ -188,6 +192,15 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
     setActionError("");
     setEditor({ id: grant?.id, revision: grant?.revision, requestId: crypto.randomUUID() });
   };
+  const registryOperation = async (fields?: GrantRegistryWrite): Promise<GrantDetail> => {
+    if (!detail || busyRef.current) throw new Error("Дождитесь завершения текущего действия");
+    busyRef.current = true; setBusy(true);
+    try {
+      const saved = fields ? await updateGrantRegistry(token, detail.id, fields) : await loadGrant(token, detail.id);
+      saveDetail(saved);
+      return saved;
+    } finally { busyRef.current = false; setBusy(false); }
+  };
   const submitEditor = (draftFields: GrantFields) => {
     void run(async () => {
       if (!editor) return;
@@ -221,6 +234,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
       <div><p className="view-kicker">Подготовка · Проверка · Утверждение</p><h1>Гранты</h1>
         <p>Инициатива сотрудника, разрешение председателя и проверка результата.</p></div>
       <div className="grants-actions">
+        <Button aria-label="Обзор грантовых заявок" title="Обзор грантовых заявок" icon={<Globe20Regular />} aria-pressed={overview} onClick={() => setOverview(value => !value)}>{phoneLayout ? null : "Обзор грантовых заявок"}</Button>
         <Button aria-label="Обновить" title="Обновить" icon={<ArrowClockwise20Regular />} onClick={() => void refresh()} disabled={busy}>{phoneLayout ? null : "Обновить"}</Button>
         {canAdmin && <Button aria-label="Маршрут согласования" title="Маршрут согласования" icon={<Settings20Regular />} onClick={() => {
           setSettingsTarget(undefined); setSettingsReason("");
@@ -231,6 +245,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
     </WorkspaceSectionHeader>
     {loadError && <WorkspaceNotice tone="error" role="alert" actions={<Button onClick={() => void refresh()}>Повторить</Button>}>{loadError}</WorkspaceNotice>}
     {!loading && settings && !routeReady && <WorkspaceNotice tone="warning">Администратору нужно назначить руководителя и председателя в маршруте согласования.</WorkspaceNotice>}
+    {overview ? (loading ? <p role="status">Загружаем обзор…</p> : <GrantOverview grants={grants} people={people} token={token} now={now} onOpen={openDetail} onBack={() => setOverview(false)} />) : <>
     <div className="grants-toolbar workspace-queue-toolbar"><div className="workspace-queue-controls">
       {phoneLayout ? <WorkspaceSelect className="mobile-queue-select" aria-label="Статус грантов" value={filter} onChange={event => { const next = filters.find(([key]) => key === event.target.value); if (next) setFilter(next[0]); }}>
         {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -238,7 +253,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
       {filters.map(([key, label]) => <Button key={key} aria-pressed={filter === key} appearance="subtle" onClick={() => setFilter(key)}>{label}</Button>)}
     </div>}<span className="grants-count" aria-live="polite">Найдено: {visible.length}</span>{phoneLayout && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}</div><Input type="search" aria-label="Поиск заявок" value={query} onChange={event => setQuery(event.target.value)} placeholder="Название или сотрудник" /></div>
     {loading ? <p role="status">Загружаем заявки…</p> : <GrantRecords compact={phoneLayout} compactToolsTarget={mobileSortTarget} grants={visible} people={people} token={token} selectedId={selectedId} filterKey={`${filter}:${query}`} statusLabels={grantStatusLabels} now={now} onSelect={openDetail} />}
-
+    </>}
 
 </>}
     <WorkspaceDialog open={Boolean(selectedId) && !editor && !settingsOpen} onAfterOpen={() => focusWorkspaceDialog(decisionSurface.current)} onAfterClose={() => { if (!editor && !settingsOpen) onDialogClose?.(); }} onOpenChange={(_, data) => { if (!data.open) closeDetail(); }}>
@@ -260,6 +275,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
         <div className="grants-dialog-body">
           {detailError && <WorkspaceNotice tone="error" role="alert" actions={<Button onClick={() => void run(async () => { saveDetail(await loadGrant(token, selectedId ?? "")); setDetailError(""); })}>Повторить</Button>}>{detailError}</WorkspaceNotice>}
           {detail && <>
+            <GrantRegistryPanel key={detail.id} detail={detail} busy={busy} onPerform={registryOperation} />
             <GrantDeadlinePanel key={detail.id} detail={detail} people={people} busy={busy} now={now} onPerform={deadlineOperation} />
             <section className="grant-section grant-result-section"><h3>Результат и проверка</h3><p className="grants-preserve">{detail.resultText || "Результат ещё не передан на проверку."}</p>
               {can("submit") && <div className="grants-result"><label><span>{detail.workflowVersion === 2 ? "Результат работы для заместителя" : "Результат работы для постановщика"}</span><textarea rows={5} maxLength={12000} value={result} onChange={(event) => setResult(event.target.value)} placeholder="Что подготовлено, какие материалы приложены" /></label>

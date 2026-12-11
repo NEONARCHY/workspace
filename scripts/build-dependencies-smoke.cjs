@@ -32,8 +32,18 @@ async function checkPackagingGlobs(nodeGypRequire) {
   const eslintRequire = createRequire(rootRequire.resolve('eslint'));
   for (const load of [appBuilderRequire, asarRequire, filelistRequire, eslintRequire,
     createRequire(universalRequire.resolve('dir-compare')), universalRequire]) {
-    assert.equal(load('minimatch/package.json').version, '11.0.8');
+    assert.equal(load('minimatch/package.json').version, '11.0.10');
   }
+  const minimatch = eslintRequire('minimatch').minimatch;
+  const poisonedOptions = JSON.parse('{"__proto__":{"nocase":true}}');
+  assert.equal(minimatch('SECRET.txt', 'secret.txt', poisonedOptions), false);
+  assert.equal(minimatch('SECRET.txt', 'secret.txt'), false, 'Matcher cache must not inherit options');
+  assert.equal(eslintRequire('cross-spawn/package.json').version, '7.1.1');
+  const literalArgument = 'literal & | ^ % ! " argument';
+  const child = eslintRequire('cross-spawn').sync(process.execPath,
+    ['-e', 'process.stdout.write(process.argv[1])', literalArgument], {encoding: 'utf8'});
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(child.stdout, literalArgument);
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-packaging-smoke-'));
   try {
     const source = path.join(fixture, 'source');
@@ -56,6 +66,7 @@ async function checkPackagingGlobs(nodeGypRequire) {
 
     const pattern = `${source.replaceAll('\\', '/')}/**/*.txt`;
     const glob = asarRequire('glob');
+    assert.equal(asarRequire('glob/package.json').version, '14.0.6');
     const expected = ['keep.txt', 'nested.txt', 'skip.txt'];
     assert.deepEqual(glob.sync(pattern).map((item) => path.basename(item)).sort(), expected);
     assert.deepEqual(glob.sync(pattern, { dot: true })
@@ -63,12 +74,34 @@ async function checkPackagingGlobs(nodeGypRequire) {
     const extglob = `${source.replaceAll('\\', '/')}/**/@(keep|nested).txt`;
     assert.deepEqual(glob.sync(extglob).map((item) => path.basename(item)).sort(),
       ['keep.txt', 'nested.txt']);
-    assert.deepEqual(glob.sync(pattern, { ignore: '**/native/**' })
+    // Glob 14 scopes relative exclusions to cwd. Anchor them to the packaged source.
+    assert.deepEqual(glob.sync(pattern, { cwd: source, ignore: '**/native/**' })
       .map((item) => path.basename(item)).sort(), ['keep.txt', 'skip.txt']);
-    const asynchronous = await new Promise((resolve, reject) => {
-      glob(pattern, (error, files) => error ? reject(error) : resolve(files));
-    });
+    const asynchronous = await glob.glob(pattern);
     assert.deepEqual(asynchronous.map((item) => path.basename(item)).sort(), expected);
+    // Absolute ignore rules must remain effective in roots containing literal braces.
+    const braceRoot = path.join(fixture, '{private,public}');
+    fs.mkdirSync(braceRoot);
+    fs.writeFileSync(path.join(braceRoot, 'keep.txt'), 'public');
+    fs.writeFileSync(path.join(braceRoot, 'secret.txt'), 'private');
+    const ignored = { cwd: braceRoot, root: braceRoot, ignore: '/secret.txt' };
+    assert.deepEqual(glob.sync('*.txt', ignored), ['keep.txt']);
+    assert.deepEqual(await glob.glob('*.txt', ignored), ['keep.txt']);
+
+    // temp still consumes rimraf's callback API; its glob adapter must not hang.
+    const installerRequire = createRequire(appBuilderRequire.resolve('electron-winstaller'));
+    const tempRequire = createRequire(installerRequire.resolve('temp'));
+    const rimraf = tempRequire('rimraf');
+    const removalRoot = path.join(fixture, 'remove');
+    fs.mkdirSync(removalRoot);
+    fs.writeFileSync(path.join(removalRoot, 'async.txt'), 'remove');
+    fs.writeFileSync(path.join(removalRoot, 'sync.txt'), 'remove');
+    const removalPattern = `${removalRoot.replaceAll('\\', '/')}/*.txt`;
+    await new Promise((resolve, reject) => rimraf(removalPattern, error => error ? reject(error) : resolve()));
+    assert.deepEqual(fs.readdirSync(removalRoot), []);
+    fs.writeFileSync(path.join(removalRoot, 'sync.txt'), 'remove');
+    rimraf.sync(removalPattern);
+    assert.deepEqual(fs.readdirSync(removalRoot), []);
     const { FileList } = jakeRequire('filelist');
     const files = new FileList();
     files.include(pattern, { windowsPathsNoEscape: true });
@@ -88,6 +121,18 @@ async function checkPackagingGlobs(nodeGypRequire) {
     assert.equal(asar.statFile(unpackFileOnly, 'native/addon.node').unpacked, true);
     assert.equal(asar.statFile(unpackFileOnly, 'native/nested.txt').unpacked, undefined);
     asar.uncache(unpackFileOnly);
+    const filteredArchive = path.join(fixture, 'filtered.asar');
+    await asar.createPackageWithOptions(source, filteredArchive, {globOptions: {ignore: '**/native/**'}});
+    assert.equal(asar.extractFile(filteredArchive, 'keep.txt').toString(), 'same');
+    assert(!asar.listPackage(filteredArchive).some(file => /[/\\]native(?:[/\\]|$)/.test(file)),
+      'ASAR must exclude ignored directories even when the source is outside cwd');
+    asar.uncache(filteredArchive);
+    const braceArchive = path.join(fixture, 'braces.asar');
+    await asar.createPackageWithOptions(braceRoot, braceArchive, {
+      globOptions: {root: braceRoot, ignore: '/secret.txt'},
+    });
+    assert.deepEqual(asar.listPackage(braceArchive).map(file => path.basename(file)), ['keep.txt']);
+    asar.uncache(braceArchive);
     assert.equal(appBuilderRequire('ejs').render('<%= name %>', { name: 'Workspace' }), 'Workspace');
 
     const tarFile = path.join(fixture, 'source.tar.gz');
