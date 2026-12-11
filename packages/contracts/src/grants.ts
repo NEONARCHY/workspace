@@ -1,5 +1,20 @@
 import type { WorkspaceAttachment } from "./index";
 
+export type GrantRegistryStage = "planned" | "submitted" | "ongoing" | "rejected";
+export interface GrantRegistry {
+  readonly stage: GrantRegistryStage | null;
+  readonly donor: string;
+  readonly country: string;
+  /** Exact decimal amount, never a floating-point number. */
+  readonly budgetAmount: string | null;
+  readonly budgetCurrency: string;
+  readonly submissionDueAt: string | null;
+}
+export interface GrantRegistryWrite extends GrantRegistry {
+  readonly expectedRevision: number;
+  readonly reason: string;
+}
+
 export type GrantStatus = "launch_review" | "launch_revision" | "launch_rejected" | "in_progress" | "needs_revision" | "author_review" | "leader_review" | "chair_review" | "completed";
 export interface GrantFields {
   readonly title: string;
@@ -17,6 +32,7 @@ export interface GrantChecklistItem {
   readonly completedAt: string | null;
 }
 export interface GrantSummary extends Omit<GrantFields, "checklist"> {
+  readonly registry?: GrantRegistry | null;
   readonly id: string;
   readonly authorUserId: string | null;
   readonly initiatorUserId: string;

@@ -8,12 +8,13 @@ import { mockVisibleWindowLayout } from "./test-fixtures/visible-window";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(), detail: vi.fn(), settings: vi.fn(), saveSettings: vi.fn(),
-  create: vi.fn(), edit: vi.fn(), act: vi.fn(), upload: vi.fn(), reviewers: vi.fn(),
+  create: vi.fn(), edit: vi.fn(), act: vi.fn(), upload: vi.fn(), reviewers: vi.fn(), registry: vi.fn(),
 }));
 vi.mock("./workspace-api", () => ({
   loadGrants: api.list, loadGrant: api.detail, loadGrantSettings: api.settings,
   saveGrantSettings: api.saveSettings, createGrant: api.create, editGrant: api.edit,
   actOnGrant: api.act, uploadWorkspaceAttachment: api.upload, changeGrantReviewers: api.reviewers,
+  updateGrantRegistry: api.registry,
 }));
 function person(i: number, name: string): WorkspacePerson {
   return { id: `person-${i}`, name, role: "employee", initials: name.slice(0, 1), color: "blue", status: "active" };

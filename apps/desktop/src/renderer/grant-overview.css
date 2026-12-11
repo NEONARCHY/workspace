@@ -1,0 +1,98 @@
+.grant-overview { display: grid; gap: 24px; min-width: 0; min-height: 0; overflow-y: auto; padding-bottom: 20px; scrollbar-width: thin; }
+.grant-overview h2, .grant-overview h3, .grant-overview p { margin: 0; }
+.grant-overview-intro { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 8px 0; }
+.grant-overview .grant-overview-intro h2 { margin: 8px 0; font-size: clamp(22px, 2.5vw, 28px); letter-spacing: -.025em; line-height: 1.2; }
+.grant-overview-intro .view-kicker { display: flex; align-items: center; gap: 8px; color: var(--ws-link); }
+.grant-overview-intro > div > p:last-child, .grant-overview-note, .grant-overview-section-heading > span { color: var(--ws-muted); font-size: 12px; }
+.grant-overview-map, .grant-overview-panel, .grant-overview-register { min-width: 0; padding: 22px; background: var(--ws-surface); border-radius: 22px; }
+.grant-overview-section-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.grant-overview-section-heading h3 { font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
+.grant-overview-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.grant-overview [data-stage="ongoing"] { --ws-grant-ink: var(--colorPaletteGreenForeground1); --ws-grant-wash: color-mix(in srgb, var(--ws-grant-ink) 10%, var(--ws-surface)); }
+.grant-overview [data-stage="submitted"] { --ws-grant-ink: var(--colorPaletteBlueForeground2); --ws-grant-wash: color-mix(in srgb, var(--ws-grant-ink) 10%, var(--ws-surface)); }
+.grant-overview [data-stage="planned"] { --ws-grant-ink: var(--colorPaletteYellowForeground2); --ws-grant-wash: color-mix(in srgb, var(--ws-grant-ink) 10%, var(--ws-surface)); }
+.grant-overview [data-stage="rejected"] { --ws-grant-ink: var(--colorPaletteRedForeground1); --ws-grant-wash: color-mix(in srgb, var(--ws-grant-ink) 10%, var(--ws-surface)); }
+.grant-overview [data-stage="unclassified"] { --ws-grant-wash: var(--ws-muted-surface); --ws-grant-ink: var(--ws-muted); }
+.grant-overview-metric { display: flex; flex-direction: column; align-items: start; gap: 10px; min-width: 0; padding: 20px 16px; border: 0; border-radius: 16px; background: var(--ws-grant-wash, var(--ws-selected)); color: var(--ws-text); text-align: start; cursor: pointer; font: inherit; font-variant-numeric: tabular-nums; }
+.grant-overview-metric > span { color: var(--ws-text); font-weight: 600; font-size: 13px; }
+.grant-overview-metric > span::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ws-grant-ink, var(--ws-link)); margin-inline-end: 6px; vertical-align: middle; }
+.grant-overview-metric > strong { font-size: 38px; line-height: 1.1; font-weight: 600; letter-spacing: -.04em; }
+.grant-overview-metric small { font-size: 12px; color: var(--ws-muted); }
+.grant-overview-metric b { margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.grant-overview-metric[aria-pressed="true"] > span { text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.grant-overview-metric:hover { filter: brightness(.97); }
+.grant-overview-distribution { display: flex; height: 6px; gap: 3px; margin-top: 18px; overflow: hidden; border-radius: 6px; }
+.grant-overview-distribution > span { min-width: 3px; background: var(--ws-grant-ink); border-radius: 4px; }
+.grant-overview-clarify { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 12px; color: var(--ws-muted); }
+.grant-overview-insights { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px; }
+.grant-overview-deadline-filters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
+.grant-overview-deadline-filters [aria-pressed="true"] { color: var(--ws-link); background: var(--ws-selected); }
+.grant-overview-deadlines, .grant-overview-staff-scroll { max-height: 360px; overflow: auto; scrollbar-width: thin; }
+.grant-overview-deadline { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 14px 8px; border: 0; border-radius: 12px; background: transparent; color: var(--ws-text); text-align: start; cursor: pointer; font: inherit; }
+.grant-overview-deadline:hover { background: var(--ws-muted-surface); }
+.grant-overview-deadline > span:nth-child(2) { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.grant-overview-deadline small { font-size: 12px; color: var(--ws-muted); }
+.grant-overview-date { display: grid; place-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; background: var(--ws-muted-surface); font-variant-numeric: tabular-nums; }
+.grant-overview-date > strong { font-size: 21px; }
+.grant-overview-days { padding: 5px 8px; border-radius: 8px; background: var(--ws-selected); color: var(--ws-link); font-size: 12px; white-space: nowrap; }
+.grant-overview-days[data-overdue="true"] { background: var(--colorPaletteRedBackground1); color: var(--colorPaletteRedForeground1); }
+.grant-overview-staff { width: 100%; border-collapse: separate; border-spacing: 0 6px; text-align: start; font-variant-numeric: tabular-nums; }
+.grant-overview-staff th { font-size: 12px; color: var(--ws-muted); font-weight: 500; text-align: start; }
+.grant-overview-staff td { padding: 8px 6px; font-size: 12px; overflow-wrap: anywhere; }
+.grant-overview-person { display: flex; align-items: center; gap: 8px; min-width: 120px; }
+.grant-overview-person > strong { font-size: 13px; font-weight: 500; }
+.grant-overview-staff tr[data-selected="true"] td { background: var(--ws-selected); }
+.grant-overview-toolbar { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.grant-overview-toolbar > :last-child { width: min(460px, 100%); }
+.grant-overview-projects { display: grid; gap: 8px; }
+.grant-overview-project { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 36px; align-items: center; gap: 18px; padding: 18px; background: var(--ws-muted-surface); border-radius: 16px; }
+.grant-overview-project-title { min-width: 0; }
+.grant-overview .grant-overview-project .grant-overview-title-button { display: block; width: 100%; padding: 6px 0; min-height: 0; font-size: 14px; font-weight: 600; line-height: 1.45; text-align: start; justify-content: start; overflow-wrap: anywhere; color: var(--ws-link); background: transparent; }
+.grant-overview-project-title p { font-size: 12px; color: var(--ws-muted); overflow-wrap: anywhere; }
+.grant-registry-badge { display: inline-flex; padding: 4px 8px; border-radius: 8px; font-size: 12px; background: var(--ws-grant-wash, var(--ws-selected)); color: var(--ws-text); }
+.grant-overview-project-team { min-width: 0; display: grid; gap: 10px; }
+.grant-overview-project-team summary { font-size: 12px; color: var(--ws-link); cursor: pointer; padding: 5px 0; }
+.grant-overview-roster { display: grid; gap: 12px; padding-top: 10px; }
+.grant-overview-project dl { display: grid; gap: 10px; margin: 0; min-width: 0; font-variant-numeric: tabular-nums; }
+.grant-overview-project dt { font-size: 12px; color: var(--ws-muted); }
+.grant-overview-project dd { margin: 3px 0 0; font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.grant-overview-register > .grant-overview-note, .grant-overview-panel > .grant-overview-note { margin-top: 14px; }
+.grant-overview-empty { padding: 28px 12px; text-align: center; color: var(--ws-muted); font-size: 14px; }
+.grant-registry-panel { padding: 18px; border-radius: 16px; background: var(--ws-muted-surface); display: grid; gap: 14px; }
+.grant-registry-panel h3 { margin: 0; }
+.grant-registry-facts { display: flex; flex-wrap: wrap; gap: 18px; margin: 0; }
+.grant-registry-facts dt { color: var(--ws-muted); font-size: 12px; }
+.grant-registry-facts dd { margin: 4px 0 0; font-weight: 500; }
+.grant-registry-form { display: grid; gap: 14px; }
+.grant-registry-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.grant-registry-fields label { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.grant-registry-form .grant-registry-wide { grid-column: 1 / -1; }
+.grant-registry-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 1200px) {
+  .grant-overview-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grant-overview-total { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; align-items: center; }
+  .grant-overview-total > strong { grid-column: 2; grid-row: 1 / 4; }
+  .grant-overview-total b { padding-top: 0; }
+  .grant-overview-insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .grant-overview { gap: 14px; }
+  .grant-overview-intro { align-items: start; flex-direction: column; }
+  .grant-overview-map, .grant-overview-panel, .grant-overview-register { padding: 16px; }
+  .grant-overview-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grant-overview-metric { padding: 16px 12px; }
+  .grant-overview-metric > strong { font-size: 32px; }
+  .grant-overview-toolbar { flex-direction: column; }
+  .grant-overview-toolbar > :last-child { width: 100%; }
+  .grant-overview-project { grid-template-columns: minmax(0, 1fr) 36px; padding: 14px; }
+  .grant-overview-project-title, .grant-overview-project-team, .grant-overview-project dl { grid-column: 1; }
+  .grant-overview-project > button { grid-column: 2; grid-row: 1; }
+  .grant-overview-deadline { grid-template-columns: 40px minmax(0, 1fr); }
+  .grant-overview-days { grid-column: 2; justify-self: start; }
+  .grant-registry-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .grant-overview button, .grant-overview-project, .grant-registry-badge { outline: 1px solid ButtonText; }
+  .grant-overview button[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .grant-overview-distribution { display: none; }
+}

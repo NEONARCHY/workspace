@@ -12,7 +12,7 @@ import type { DossierAccessSettings, DossierContext, DossierDetail, DossierField
 import { validateGrantSourceFiles } from "./grant-source-files";
 import type { HisobotActivityDraft } from "@yuksalish/contracts";
 import type { MailConnection, MailConnect, MailConnectStatus, MailPage, MailThread, MailDraft, MailDraftSummary, MailDraftWrite, MailSignedFile, MailTaskExport } from "@yuksalish/contracts";
-import type { GrantAction, GrantDetail, GrantFields, GrantSettings, GrantSummary } from "@yuksalish/contracts";
+import type { GrantAction, GrantDetail, GrantFields, GrantRegistryWrite, GrantSettings, GrantSummary } from "@yuksalish/contracts";
 import type {
   ReferenceDirectory, ReferenceExpert, ReferenceExpertFields,
   ReferencePartner, ReferencePartnerFields, ReferenceProfile, ReferenceProfileFields,
@@ -2443,6 +2443,9 @@ export function loadTaskProposalImportResult(token: string, batchId: string): Pr
 
 export function loadGrants(token: string): Promise<readonly GrantSummary[]> {
   return apiRequest("/grants", {}, token);
+}
+export function updateGrantRegistry(token: string, id: string, fields: GrantRegistryWrite): Promise<GrantDetail> {
+  return apiRequest(`/grants/${id}/registry`, { method: "PUT", body: JSON.stringify(fields) }, token);
 }
 export function loadGrant(token: string, id: string): Promise<GrantDetail> {
   return apiRequest(`/grants/${id}`, {}, token);

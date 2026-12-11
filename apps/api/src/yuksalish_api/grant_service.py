@@ -23,6 +23,7 @@ from .grant_schemas import (
     GrantEdit,
     GrantEvent,
     GrantFields,
+    GrantRegistry,
     GrantReviewersWrite,
     GrantSettings,
     GrantSettingsWrite,
@@ -67,6 +68,8 @@ def allowed_actions(
     actions: list[str] = []
     if user.id not in participants(row):
         return actions
+    if user.id in {row["initiator_user_id"], row["author_user_id"], row["assignee_id"]}:
+        actions.append("update_registry")
     if row["status"] not in TERMINAL:
         actions.append("comment")
     if row["status"] in {"launch_review", "launch_revision"}:
@@ -133,6 +136,7 @@ async def _summary(
     pending: RowMapping | None = None,
 ) -> GrantSummary:
     return GrantSummary(
+        registry=GrantRegistry.model_validate(row["registry"]) if row["registry"] else None,
         id=str(row["id"]),
         title=row["title"],
         description=row["description"],
@@ -563,6 +567,7 @@ async def create_grant(
             creation_hash=fingerprint,
             title=payload.title,
             description=payload.description,
+            registry=GrantRegistry(stage="planned").model_dump(mode="json", by_alias=True),
             initiator_user_id=user.id,
             author_user_id=None,
             workflow_version=2,
