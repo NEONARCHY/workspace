@@ -3,7 +3,7 @@ import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, DialogSurface, Input, Textarea } from "@fluentui/react-components";
-import { Add24Regular, ArrowClockwise24Regular, Attach20Regular, Dismiss20Regular } from "@fluentui/react-icons";
+import { Add24Regular, ArrowClockwise24Regular, Attach20Regular, Board24Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import type {
   ApprovalRequestLink, AssistantActionDraft,
   ProjectHubItem, ProjectHubItemInput, ProjectHubOverview, ProjectHubProject,
@@ -31,6 +31,8 @@ import { ProjectImportDialog } from "./ProjectImportDialog";
 import { ProjectBudgetDialog } from "./ProjectBudgetDialog";
 import { ProjectPaymentRouteFields } from "./ProjectPaymentRouteFields";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { ProjectOverview, type ProjectOverviewTarget } from "./ProjectOverview";
+import { initialProjectPortfolioState } from "./project-portfolio";
 
 type ViewMode = "projects" | "funding";
 type FormMode = "project" | "workstream" | "item" | "request" | "status" | null;
@@ -100,6 +102,13 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   onOpenPaymentRequest, onCreatePaymentRequest, focusId, onOpenCalendar, onOpenChat,
   assistantDraft }: Props) {
   const [hub, setHub] = useState<ProjectHubOverview>(emptyHub);
+  const [overviewOpen, setOverviewOpen] = useState(false);
+  const [overviewState, setOverviewState] = useState(initialProjectPortfolioState);
+  const [overviewNow, setOverviewNow] = useState(() => Date.now());
+  const overviewButton = useRef<HTMLButtonElement>(null);
+  const projectCanvas = useRef<HTMLElement>(null);
+  const itemDetail = useRef<HTMLElement>(null);
+  const overviewTarget = useRef<ProjectOverviewTarget | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [importArchiveProjectId, setImportArchiveProjectId] = useState<string>();
@@ -167,7 +176,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
       if (controller.signal.aborted) return;
       setHub(freshHub); setRequests(freshRequests);
       setLoadedToken(`${token}:${mode}`);
-      setAsOf(Date.now());
+      const refreshedAt = Date.now(); setAsOf(refreshedAt); setOverviewNow(refreshedAt);
       setSelectedProjectId((current) => freshHub.projects.some(project => project.id === current) ? current : freshHub.projects[0]?.id || "");
       setSelectedRequestId((current) => current || freshRequests[0]?.id || "");
       setFundingProjectId((current) => current || freshHub.projects[0]?.id || "");
@@ -179,6 +188,22 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
     const timer = window.setTimeout(() => void reload(), 0);
     return () => { window.clearTimeout(timer); request.current?.abort(); };
   }, [reload]);
+  useEffect(() => {
+    if (!overviewOpen || mode !== "projects") return;
+    const timer = window.setInterval(() => setOverviewNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [overviewOpen, mode]);
+  useEffect(() => {
+    if (overviewOpen || !overviewTarget.current) return;
+    const target = overviewTarget.current.itemId ? itemDetail.current : projectCanvas.current;
+    if (target) { target.focus(); overviewTarget.current = null; }
+  }, [overviewOpen, selectedProjectId, selectedItemId]);
+  const openFromOverview = (target: ProjectOverviewTarget) => {
+    setFilter("all"); setSelectedProjectId(target.projectId);
+    setSelectedWorkstreamId(target.workstreamId ?? ""); setSelectedItemId(target.itemId ?? "");
+    setProjectToolsOpen(false); setProjectIndexOpen(false); setOverviewOpen(false);
+    overviewTarget.current = target;
+  };
   const { selectedProject, selectedRequest, projectWorkstreams, selectedWorkstream, workstreamItems,
     selectedItem, fundingWorkstreams, fundingItems, requestProject, linkedPaymentRequests,
     workstreamPaymentRequests, workstreamItemsByStatus, workstreamPaymentCounts, visibleProjects, itemsByWorkstream, overview } = useMemo(() => {
@@ -336,11 +361,16 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
       <div><h1>{mode === "projects" ? "Проекты" : "Проектные заявки"}</h1>
         <p>{mode === "projects" ? "Планируйте работу, бюджет и решения в одной карточке проекта." : "Отдельный маршрут денежных решений по проектам."}</p></div>
       <div className="project-hub-header-side"><div className="project-hub-hero-summary" aria-label={initialLoading ? "Загрузка количества" : mode === "projects" ? `Всего проектов: ${hub.projects.length}` : `Всего проектных заявок: ${requests.length}`}><strong>{initialLoading ? <SkeletonBlock width="48px" height="30px" /> : mode === "projects" ? hub.projects.length : requests.length}</strong><span>{mode === "projects" ? "проектов" : "заявок"}</span></div><div className="project-hub-header-actions"><Button icon={<ArrowClockwise24Regular />} onClick={() => void reload()} disabled={loading}>Обновить</Button>
+        {mode === "projects" && <Button ref={overviewButton} icon={<Board24Regular />} aria-pressed={overviewOpen} disabled={initialLoading} onClick={() => { setOverviewNow(Date.now()); setOverviewOpen(open => !open); }}>Обзор проектов</Button>}
         {mode === "projects" && canCreateProject ? <Button className="project-hub-primary-action" appearance="primary" icon={<Add24Regular />} onClick={() => startProject()}>Новый проект</Button> : null}
         {mode === "funding" && canCreateRequest ? <Button className="project-hub-primary-action" appearance="primary" icon={<Add24Regular />} onClick={() => { setFundingProjectId((id) => id || hub.projects[0]?.id || ""); setFundingWorkstreamId(""); setRequestForm({ itemId: "", title: "", purpose: "", amount: "", approvalDueAt: "" }); setRequestFiles([]); setRequestDraftId(""); setUploadedFileCount(0); setActionError(""); setFormMode("request"); }}>Новая проектная заявка</Button> : null}</div></div>
     </WorkspaceSectionHeader>
     {loadError ? <WorkspaceNotice tone="error" className="project-hub-error" role="alert">{loadError}</WorkspaceNotice> : null}
-    {mode === "projects" ? <div className="project-hub-layout">
+    {mode === "projects" && overviewOpen ? (initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем обзор проектов…"><SkeletonBlock height="180px" /></LoadingSkeleton> : <ProjectOverview hub={hub} people={people} token={token} now={overviewNow} asOf={asOf} refreshing={loading}
+      state={overviewState} onChange={setOverviewState} onOpen={openFromOverview}
+      onBack={() => { setOverviewOpen(false); window.requestAnimationFrame(() => overviewButton.current?.focus()); }}
+      onBudget={projectId => { setFilter("all"); setSelectedProjectId(projectId); setSelectedWorkstreamId(""); setSelectedItemId(""); setBudgetOpen(true); }} />)
+    : mode === "projects" ? <div className="project-hub-layout">
       <aside className="project-hub-index" aria-label="Список новых проектов">
         <Button className="project-hub-index-toggle" aria-expanded={projectIndexOpen} aria-controls={projectIndexId} onClick={() => setProjectIndexOpen(open => !open)}>Список проектов · {visibleProjects.length}</Button>
         <div id={projectIndexId} className="project-hub-index-body" data-open={projectIndexOpen}>
@@ -353,7 +383,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
         </ProgressiveRecordList>
         </div>
       </aside>
-      <main className={`project-hub-canvas${selectedProject || initialLoading ? "" : " is-empty"}`}>
+      <main ref={projectCanvas} tabIndex={-1} className={`project-hub-canvas${selectedProject || initialLoading ? "" : " is-empty"}`}>
         {initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем проектное пространство…">
           <div className="project-hub-title"><div className="ws-skeleton-copy"><SkeletonBlock width="120px" height="12px" /><SkeletonBlock width="70%" height="30px" /><SkeletonBlock width="85%" /></div></div>
           <div className="project-hub-metrics">{Array.from({ length: 4 }, (_, index) => <div className="ws-skeleton-copy" key={index}><SkeletonBlock width="65%" /><SkeletonBlock width="55%" height="24px" /><SkeletonBlock width="80%" height="12px" /></div>)}</div>
@@ -407,7 +437,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
                     </SpatialLane>;
                   })}
                 </div>
-              </SpatialBoard><aside className="project-hub-item-detail" aria-label="Карточка проектной работы">{selectedItem ? <><span className="view-kicker">{selectedItem.kind === "task" ? "ПРОЕКТНАЯ ЗАДАЧА" : "МЕРОПРИЯТИЕ"}</span><h4>{selectedItem.title}</h4><p>{selectedItem.description || "Без описания"}</p><div className="project-hub-item-facts"><span>Состояние: <strong>{itemStatus[selectedItem.status]}</strong></span><span>Срок: <strong>{formatDate(selectedItem.dueAt)}</strong></span><span>Плановый бюджет: <strong>{formatMoney(selectedItem.budget, selectedProject.currency)}</strong></span><span>Исполнители: <strong>{selectedItem.assigneeUserIds.map(personName).join(", ") || "Не назначены"}</strong></span></div>
+              </SpatialBoard><aside ref={itemDetail} tabIndex={-1} className="project-hub-item-detail" aria-label="Карточка проектной работы">{selectedItem ? <><span className="view-kicker">{selectedItem.kind === "task" ? "ПРОЕКТНАЯ ЗАДАЧА" : "МЕРОПРИЯТИЕ"}</span><h4>{selectedItem.title}</h4><p>{selectedItem.description || "Без описания"}</p><div className="project-hub-item-facts"><span>Состояние: <strong>{itemStatus[selectedItem.status]}</strong></span><span>Срок: <strong>{formatDate(selectedItem.dueAt)}</strong></span><span>Плановый бюджет: <strong>{formatMoney(selectedItem.budget, selectedProject.currency)}</strong></span><span>Исполнители: <strong>{selectedItem.assigneeUserIds.map(personName).join(", ") || "Не назначены"}</strong></span></div>
                 {selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <div className="project-hub-item-actions"><Button onClick={() => startItem(selectedItem)}>Изменить</Button>{selectedItem.status !== "cancelled" ? <><label>Состояние<WorkspaceSelect aria-label={`Состояние: ${selectedItem.title}`} value={selectedItem.status} onChange={(event) => { const next = event.target.value as ProjectHubItem["status"]; if (next === "cancelled" || next === "rejected") startStatus(selectedItem, next); else void mutate(() => setProjectHubItemStatus(token, selectedProject.id, selectedItem.id, next, selectedItem.status)); }}><option value="planned">Запланировано</option><option value="active">В работе</option><option value="completed">Завершено</option>{selectedItem.kind === "task" ? <option value="rejected">Отклонить с причиной…</option> : null}<option value="cancelled">Отменить с причиной…</option></WorkspaceSelect></label>{selectedItem.kind === "task" ? <Button onClick={() => startStatus(selectedItem, "rejected")}>Отклонить с причиной</Button> : null}<Button onClick={() => startStatus(selectedItem, "cancelled")}>Отменить с причиной</Button></> : null}{selectedItem.kind === "event" && !selectedItem.calendarEventId ? <Button onClick={() => void mutate(() => publishProjectHubEvent(token, selectedProject.id, selectedItem.id))}>Опубликовать в календаре</Button> : null}</div> : null}
                 {selectedItem.calendarEventId && onOpenCalendar ? <Button appearance="subtle" onClick={() => onOpenCalendar(selectedItem.calendarEventId!)}>Открыть в календаре ↗</Button> : null}
                 <h5>Заявки на оплату</h5><div className="project-hub-linked">{workstreamPaymentRequests.filter((request) => request.details.projectItemId === selectedItem.id).map((request) => <Button key={request.id} appearance="subtle" disabled={!onOpenPaymentRequest} onClick={() => onOpenPaymentRequest?.(request.id)}>{request.title} · №{request.number} · {request.statusLabel}</Button>)}{!workstreamPaymentRequests.some((request) => request.details.projectItemId === selectedItem.id) ? "Связанных заявок пока нет" : null}</div>
