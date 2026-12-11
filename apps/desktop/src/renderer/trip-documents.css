@@ -6,6 +6,12 @@
   background: linear-gradient(135deg, var(--ws-surface, #fff), var(--ws-canvas, #f5faf9));
 }
 
+.trip-dialog .trip-order-registration,
+.trip-dialog .trip-order-registration .trip-hr-order-form {
+  border: 0;
+  box-shadow: none;
+}
+
 .trip-dialog .trip-document-heading {
   display: flex;
   flex-wrap: wrap;

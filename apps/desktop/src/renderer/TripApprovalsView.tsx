@@ -535,7 +535,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             <Badge className="trip-detail-status" appearance="tint" color={selected.status === "rejected" ? "danger" : selected.status === "approved" ? "success" : "informative"}>{selected.statusLabel}</Badge>
             <div className="trip-detail-stages" aria-label="Маршрут согласования">{displayTripColumns.filter((column) => selected.workflowVersion === 3 || column.key !== "deputy_approval").filter((column) => selected.hrProcessingRequired || (selected.workflowVersion ?? 1) < 2 || column.key !== "hr").filter((column) => column.key !== (selected.stage === "rejected" ? "approved" : "rejected")).map((column) => <span key={column.key} aria-current={selected.stage === column.key ? "step" : undefined} style={{ "--approval-stage-color": column.color } as CSSProperties}>{column.label}</span>)}</div>
             {feedback}
-            {selected.allowedActions.includes("update_order_details") ? <details className="trip-document-panel" open>
+            {selected.allowedActions.includes("update_order_details") ? <details className="trip-document-panel trip-order-registration" open>
               <summary>Редактировать реквизиты приказа</summary>
               <TripHrOrderForm key={`${selected.id}:registration:${selected.orderNumber}:${selected.orderSeries}:${selected.orderIssuedAt}`} request={selected} busy={busy} registrationOnly
                 onComplete={fields => commitAction(selected, "update_order_details", undefined, undefined, fields)} />
