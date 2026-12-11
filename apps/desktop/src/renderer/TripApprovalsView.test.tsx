@@ -52,8 +52,11 @@ describe("Trip approvals interaction", async () => {
     const { onAction } = setup(trip);
     fireEvent.click(screen.getByRole("button", { name: /Все/ }));
     fireEvent.click(card().querySelector(".approval-card-open")!);
-    fireEvent.click(screen.getByText("Номер, серия и дата приказа", { selector: "summary" }));
     const form = screen.getByRole("form", { name: "Кадровые реквизиты приказа" });
+    expect(form).toBeVisible();
+    expect(form.closest("details")).toHaveAttribute("open");
+    const purpose = screen.getByText(trip.purpose, { selector: ".trip-purpose p" });
+    expect(form.compareDocumentPosition(purpose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(form).queryByLabelText("Цель поездки в приказе")).not.toBeInTheDocument();
     expect(within(form).getByLabelText("Дата приказа (необязательно)")).toHaveValue("2026-11-09");
     fireEvent.change(within(form).getByLabelText("Номер приказа *"), { target: { value: "77" } });
@@ -64,6 +67,31 @@ describe("Trip approvals interaction", async () => {
     expect(within(form).getByLabelText("Номер приказа *")).toHaveValue("77");
     expect(within(form).getByRole("button", { name: "Сохранить реквизиты" })).toBeEnabled();
     expect(onAction).not.toHaveBeenCalledWith(trip, "approve_revision", expect.anything());
+  });
+
+  it("shows the saved HR number and keeps the approved trip after registration", async () => {
+    const trip: TripRequest = { ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
+      statusLabel: "Утверждено", hasOrderPdf: true, orderNumber: "009-WS",
+      orderIssuedAt: "2026-11-08T19:00:00Z", allowedActions: ["update_order_details"] };
+    const updated: TripRequest = { ...trip, orderNumber: "77", orderSeries: "а/ф", orderManuallyRegistered: true };
+    setup(trip, vi.fn(async () => updated));
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+    const form = screen.getByRole("form", { name: "Кадровые реквизиты приказа" });
+    fireEvent.change(within(form).getByLabelText("Номер приказа *"), { target: { value: "77" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Сохранить реквизиты" }));
+    await waitFor(() => expect(screen.getByText("Приказ № 77 а/ф")).toBeVisible());
+    expect(within(screen.getByRole("form", { name: "Кадровые реквизиты приказа" })).getByLabelText("Номер приказа *")).toHaveValue("77");
+    expect(document.querySelector(".trip-detail-status")).toHaveTextContent("Утверждено");
+  });
+
+  it("does not show HR registration without the server permission", async () => {
+    setup({ ...request, stage: "approved", status: "approved", hasOrderPdf: true,
+      orderNumber: "009-WS", allowedActions: ["revise_order"] });
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+    expect(screen.queryByText("Редактировать реквизиты приказа")).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Кадровые реквизиты приказа" })).not.toBeInTheDocument();
   });
 
   it("keeps a legacy invalid date from crashing the whole queue", () => {

@@ -535,6 +535,11 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             <Badge className="trip-detail-status" appearance="tint" color={selected.status === "rejected" ? "danger" : selected.status === "approved" ? "success" : "informative"}>{selected.statusLabel}</Badge>
             <div className="trip-detail-stages" aria-label="Маршрут согласования">{displayTripColumns.filter((column) => selected.workflowVersion === 3 || column.key !== "deputy_approval").filter((column) => selected.hrProcessingRequired || (selected.workflowVersion ?? 1) < 2 || column.key !== "hr").filter((column) => column.key !== (selected.stage === "rejected" ? "approved" : "rejected")).map((column) => <span key={column.key} aria-current={selected.stage === column.key ? "step" : undefined} style={{ "--approval-stage-color": column.color } as CSSProperties}>{column.label}</span>)}</div>
             {feedback}
+            {selected.allowedActions.includes("update_order_details") ? <details className="trip-document-panel trip-order-registration" open>
+              <summary>Редактировать реквизиты приказа</summary>
+              <TripHrOrderForm key={`${selected.id}:registration:${selected.orderNumber}:${selected.orderSeries}:${selected.orderIssuedAt}`} request={selected} busy={busy} registrationOnly
+                onComplete={fields => commitAction(selected, "update_order_details", undefined, undefined, fields)} />
+            </details> : null}
             {pendingDecision?.id === selected.id ? <DecisionReason key={`${selected.id}:${pendingDecision.action}`} title={pendingDecision.action === "revise_order" ? "Причина переоформления приказа" : pendingDecision.action === "cancel_revision" ? "Причина отмены переоформления" : pendingDecision.action === "return" ? "Что нужно исправить?" : pendingDecision.action === "withdraw" ? "Причина отзыва заявки" : pendingDecision.action === "annul" ? "Причина аннулирования приказа" : "Причина отклонения"} onCancel={() => setPendingDecision(undefined)} onConfirm={(reason) => commitAction(selected, pendingDecision.action, reason)} /> : null}
             {selected.purpose ? <div className="trip-purpose"><span>Цель поездки</span><p>{selected.purpose}</p></div> : null}
             <dl className="bp7-facts"><div><dt>Инициатор</dt><dd>{personLink(selected.requesterUserId, <><PersonAvatar person={people.find((person) => person.id === selected.requesterUserId)} token={token} size={28} /><span>{personName(selected.requesterUserId)}</span></>, "trip-person")}</dd></div><div><dt>Период</dt><dd>{selected.startDate} — {selected.endDate}</dd></div></dl>
@@ -554,11 +559,6 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
               {selected.status === "annulled" ? <WorkspaceNotice tone="warning" role="status" className="trip-document-reminder">Приказ аннулирован. Исходный подписанный документ и история решений сохранены.</WorkspaceNotice> : null}
             </section> : selected.stage === "hr" ? <WorkspaceNotice tone="warning" className="trip-document-reminder">Эта поездка проходит прежний маршрут через кадровую службу.</WorkspaceNotice> : null}
             {selected.hrProcessingRequired && selected.stage === "hr" && !selected.hasResolution ? <WorkspaceNotice tone="warning">Для оформления этой прежней заявки председателю нужно добавить резолюцию.</WorkspaceNotice> : null}
-            {selected.allowedActions.includes("update_order_details") ? <details className="trip-document-panel">
-              <summary>Номер, серия и дата приказа</summary>
-              <TripHrOrderForm key={`${selected.id}:registration:${selected.orderNumber}:${selected.orderSeries}:${selected.orderIssuedAt}`} request={selected} busy={busy} registrationOnly
-                onComplete={fields => commitAction(selected, "update_order_details", undefined, undefined, fields)} />
-            </details> : null}
             {selected.status === "approved" ? <section className="trip-document-panel" aria-label="Переоформление приказа">
               <h3>Переоформление приказа</h3>
               <p>Статус поездки и календарь сохраняются. Новую резолюцию ставит председатель, затем кадровик указывает реквизиты новой версии приказа.</p>
