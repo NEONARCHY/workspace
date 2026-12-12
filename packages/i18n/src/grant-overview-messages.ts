@@ -84,4 +84,13 @@ export const grantOverviewMessages = {
   "Состояние обновлено. Проверьте введённые данные перед сохранением.": { uz_cyrl: "Ҳолат янгиланди. Сақлашдан олдин киритилган маълумотларни текширинг.", uz_latn: "Holat yangilandi. Saqlashdan oldin kiritilgan ma’lumotlarni tekshiring." },
   "Обновлены данные грантового реестра": { uz_cyrl: "Грант реестри маълумотлари янгиланди", uz_latn: "Grant reyestri ma’lumotlari yangilandi" },
   "Загружаем обзор…": { uz_cyrl: "Шарҳ юкланмоқда…", uz_latn: "Sharh yuklanmoqda…" },
+  "Поданные и завершившие подготовку": {uz_cyrl: "Топширилган ва тайёргарлиги якунланган", uz_latn: "Topshirilgan va tayyorgarligi yakunlangan"},
+  "Отправку нужно подтвердить": {uz_cyrl: "Юборилганини тасдиқлаш керак", uz_latn: "Yuborilganini tasdiqlash kerak"},
+  "Отправку нужно подтвердить:": {uz_cyrl: "Юборилганини тасдиқлаш керак:", uz_latn: "Yuborilganini tasdiqlash kerak:"},
+  "Проверить отправку": {uz_cyrl: "Юборилганини текшириш", uz_latn: "Yuborilganini tekshirish"},
+  "Завершённые заявки без этапа у донора учтены в «Поданы» предварительно.": {uz_cyrl: "Донордаги босқичи кўрсатилмаган якунланган аризалар дастлаб «Топширилган»га киритилган.", uz_latn: "Donordagi bosqichi ko‘rsatilmagan yakunlangan arizalar dastlab «Topshirilgan»ga kiritilgan."},
+  "Подготовка и подача": {uz_cyrl: "Тайёрлаш ва топшириш", uz_latn: "Tayyorlash va topshirish"},
+  "Срок подготовки": {uz_cyrl: "Тайёрлаш муддати", uz_latn: "Tayyorlash muddati"},
+  "Открытых сроков подготовки и подачи нет.": {uz_cyrl: "Тайёрлаш ва топшириш бўйича очиқ муддатлар йўқ.", uz_latn: "Tayyorlash va topshirish bo‘yicha ochiq muddatlar yo‘q."},
+  "Подготовка завершена": {uz_cyrl: "Тайёргарлик якунланган", uz_latn: "Tayyorgarlik yakunlangan"},
 } as const;

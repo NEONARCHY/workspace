@@ -12,6 +12,9 @@ it("uses real lifecycle and work states, excludes cancelled work from progress a
   ]}, now);
   expect(portfolio.counts).toEqual({all: 6, active: 4, completed: 2, attention: 2, ending: 2});
   expect(portfolio.rows[0]).toMatchObject({completed: 1, progressTotal: 2, overdue: 1, cancelled: 1});
+  expect(portfolio.rows[0]?.overdueItems.map(item => item.id)).toEqual(["work-overdue"]);
+  expect(portfolio.rows.find(row => row.project.id === "portfolio-project-3")?.overdueItems).toEqual([]);
+  expect(portfolio.rows.find(row => row.project.id === "portfolio-project-5")?.rejectedItems.map(item => item.id)).toEqual(["work-rejected"]);
   expect(portfolio.rows.find(row => row.project.id === "portfolio-project-3")?.overdue).toBe(0);
   expect(portfolio.deadlines.some(item => item.itemId === "stale-closed-work" || item.itemId === "unavailable-work")).toBe(false);
   expect(portfolio.deadlines.some(item => item.itemId === "work-cancelled" || item.itemId === "work-rejected")).toBe(false);

@@ -60,6 +60,19 @@ async function main() {
           return css.borderTopWidth === "0px" && !css.boxShadow.includes("inset");
         })), "No decorative card borders");
         await page.screenshot({path: path.join(output, `overview-${theme}-${width}.png`)});
+        const submitted = page.getByRole("button", {name: /^Поданы/});
+        assert.equal(await submitted.locator("strong").textContent(), "2");
+        assert((await submitted.textContent()).includes("Отправку нужно подтвердить: 1"));
+        await page.getByRole("button", {name: "Проверить отправку · 1"}).click();
+        const confirmations = page.getByRole("region", {name: "Реестр грантовых заявок"});
+        assert.equal(await confirmations.getByRole("article").count(), 1);
+        await page.waitForFunction(() => document.activeElement === document.querySelector('.grant-overview-register h3'));
+        await confirmations.screenshot({path: path.join(output, `confirmation-${theme}-${width}.png`)});
+        await confirmations.getByRole("button", {name: `Открыть заявку: ${titles[4]}`}).click();
+        const legacy = page.getByRole("dialog", {name: titles[4]});
+        await legacy.waitFor();
+        assert((await legacy.locator(".grant-registry-facts").textContent()).includes("Этап не уточнён"), "Overview must not overwrite the factual donor stage");
+        await page.keyboard.press("Escape"); await legacy.waitFor({state: "hidden"});
         // Keyboard selection must drill down just like pointer selection.
         const planned = page.getByRole("button", {name: /^Планируются/});
         await planned.focus(); await page.keyboard.press("Enter");
@@ -84,7 +97,7 @@ async function main() {
         await page.keyboard.press("Escape");
         await dialog.waitFor({state: "hidden"});
         await register.getByText("Синтетический фонд · Узбекистан", {exact: true}).waitFor();
-        report.push(`${theme} ${width}x${height}: axe AA, keyboard, drilldown, save, live update, overflow, borderless metrics`);
+        report.push(`${theme} ${width}x${height}: axe AA, keyboard, provisional submission, factual stage preserved, focused drilldown, save, live update, overflow, borderless metrics`);
       }
     }
     assert.equal(writes, 8);

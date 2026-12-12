@@ -68,4 +68,7 @@ export const projectOverviewMessages = {
   "Проектов пока нет. Создайте первый проект — он появится в обзоре.": {uz_cyrl: "Ҳозирча лойиҳалар йўқ. Биринчи лойиҳани яратинг — у шарҳда пайдо бўлади.", uz_latn: "Hozircha loyihalar yo‘q. Birinchi loyihani yarating — u sharhda paydo bo‘ladi."},
   "Прогресс — выполненные работы из всех, кроме отменённых. Завершение проекта учитывается отдельно. Проекты без даты окончания не считаются просроченными по сроку проекта.": {uz_cyrl: "Бажарилиш — бекор қилинганлардан ташқари барча ишлардан бажарилганлари. Лойиҳа якунланиши алоҳида ҳисобланади. Якунланиш санасисиз лойиҳалар муддати ўтган деб ҳисобланмайди.", uz_latn: "Bajarilish — bekor qilinganlardan tashqari barcha ishlardan bajarilganlari. Loyiha yakunlanishi alohida hisoblanadi. Yakunlanish sanasisiz loyihalar muddati o‘tgan deb hisoblanmaydi."},
   "Загружаем обзор проектов…": {uz_cyrl: "Лойиҳалар шарҳи юкланмоқда…", uz_latn: "Loyihalar sharhi yuklanmoqda…"},
+  "Открыть работу:": {uz_cyrl: "Ишни очиш:", uz_latn: "Ishni ochish:"},
+  "Открыть проект работы:": {uz_cyrl: "Иш лойиҳасини очиш:", uz_latn: "Ish loyihasini ochish:"},
+  "Срок не указан": {uz_cyrl: "Муддат кўрсатилмаган", uz_latn: "Muddat ko‘rsatilmagan"},
 } as const;

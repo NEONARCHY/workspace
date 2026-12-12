@@ -10,7 +10,7 @@ import { formatRussianDateTime } from "./date-time-format";
 import {
   buildProjectPortfolio, initialProjectPortfolioState, matchesProjectSlice,
   projectEndTime, projectPortfolioBudgets, withinProjectDeadline,
-  type ProjectPortfolioSlice, type ProjectPortfolioState,
+  type ProjectPortfolioRow, type ProjectPortfolioSlice, type ProjectPortfolioState,
 } from "./project-portfolio";
 import "./project-overview.css";
 
@@ -49,6 +49,31 @@ function ProjectPerson({person, token, label}: {readonly person?: WorkspacePerso
   return <EmployeeProfileLink userId={person?.id} personName={person?.name ?? "Сотрудник недоступен"} className="project-portfolio-person">
     <TaskPersonAvatar person={person} token={token} size={28} /><span><small>{label}</small><strong>{person?.name ?? "Сотрудник недоступен"}</strong></span>
   </EmployeeProfileLink>;
+}
+
+function ProjectWorkIssues({row, peopleById, onOpen}: {
+  readonly row: ProjectPortfolioRow;
+  readonly peopleById: ReadonlyMap<string, WorkspacePerson>;
+  readonly onOpen: (target: ProjectOverviewTarget) => void;
+}) {
+  return <>{([["Просрочено работ:", row.overdueItems], ["Отклонено работ:", row.rejectedItems]] as const).map(([label, items]) => items.length > 0 &&
+    <details className="project-portfolio-work-issues" key={label}>
+      <summary><span>{label} {items.length}</span></summary>
+      <ul className="project-portfolio-work-list" aria-label={`${label} ${row.project.title}`}>
+        {items.map(item => {
+          const stream = row.workstreams.find(candidate => candidate.id === item.workstreamId);
+          return <li key={item.id}><button type="button" className="project-portfolio-work-link"
+            aria-label={`${stream ? "Открыть работу:" : "Открыть проект работы:"} ${item.title}`} onClick={() => onOpen({projectId: row.project.id,
+              ...(stream ? {workstreamId: stream.id, itemId: item.id} : {})})}>
+            <strong>{item.title}</strong>
+            <span>{item.kind === "event" ? "Мероприятие" : "Задача"}{stream && <> · {stream.title}</>}</span>
+            <span>{item.assigneeUserIds.map(id => peopleById.get(id)?.name ?? "Сотрудник недоступен").join(", ") || "Исполнители не назначены"}</span>
+            <span>{item.dueAt && Number.isFinite(Date.parse(item.dueAt))
+              ? formatRussianDateTime(new Date(item.dueAt), {dateStyle: "medium", timeStyle: "short"}) : "Срок не указан"}</span>
+          </button></li>;
+        })}
+      </ul>
+    </details>)}</>;
 }
 
 export function ProjectOverview({hub, people, token, now, asOf, refreshing, state, onChange, onOpen, onBudget, onBack}: Props) {
@@ -135,7 +160,8 @@ export function ProjectOverview({hub, people, token, now, asOf, refreshing, stat
       <div className="project-portfolio-projects">{visible.map(row => <article key={row.project.id} className="project-portfolio-project" data-attention={row.attention}>
         <div className="project-portfolio-project-title"><div className="project-portfolio-badges"><span>{row.project.code}</span><span data-lifecycle={row.project.lifecycleStatus}>{row.project.lifecycleStatus === "active" ? "Активный проект" : "Завершённый проект"}</span>{row.project.accessStatus === "closed" && <span>Ограниченный доступ</span>}</div>
           <Button className="project-portfolio-title-button" appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>{row.project.title}</Button>
-          {row.attention && <p className="project-portfolio-attention"><Warning20Regular aria-hidden="true" />{row.lateProject && <span>Срок проекта прошёл</span>}{row.overdue > 0 && <span>Просрочено работ: {row.overdue}</span>}{row.rejected > 0 && <span>Отклонено работ: {row.rejected}</span>}</p>}
+          {row.lateProject && <p className="project-portfolio-attention"><Warning20Regular aria-hidden="true" /><span>Срок проекта прошёл</span></p>}
+          <ProjectWorkIssues row={row} peopleById={peopleById} onOpen={onOpen} />
           {row.workstreams.length > 0 ? <details><summary><span>Направления</span> · {row.workstreams.length}</summary><div className="project-portfolio-streams">{row.workstreams.map(stream => <Button appearance="subtle" key={stream.id} onClick={() => onOpen({projectId: row.project.id, workstreamId: stream.id})}>{stream.title}</Button>)}</div></details> : <p className="project-portfolio-note">Направления не добавлены</p>}
         </div>
         <div className="project-portfolio-project-people"><ProjectPerson person={peopleById.get(row.project.managerUserId)} label="Руководитель" token={token} />

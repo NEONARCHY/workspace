@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { GrantRegistry } from "@yuksalish/contracts";
-import { budgetMinorUnits, formatRegistryBudget, registryBudgets, registryStage } from "./grant-registry";
+import { budgetMinorUnits, formatRegistryBudget, grantOverviewStage, needsSubmissionConfirmation, registryBudgets, registryStage } from "./grant-registry";
 
 it("adds large exact budgets independently for each currency and distinguishes zero from unknown", () => {
   const budget = (budgetAmount: string | null, budgetCurrency: string): {registry: GrantRegistry} => ({
@@ -20,4 +20,18 @@ it("does not infer submission, donor approval or refusal from internal status", 
     const grant = {status, registry: null};
     expect(registryStage(grant)).toBe("unclassified");
   }
+});
+it("provisionally groups completed preparation only when the donor stage is unknown without changing the registry", () => {
+  const grant = {status: "completed" as const, registry: null};
+  expect(grantOverviewStage(grant)).toBe("submitted");
+  expect(grantOverviewStage({status: "completed"})).toBe("submitted");
+  expect(needsSubmissionConfirmation(grant)).toBe(true);
+  expect(registryStage(grant)).toBe("unclassified");
+  for (const stage of ["planned", "submitted", "ongoing", "rejected"] as const) {
+    const explicit = {...grant, registry: {stage, donor: "", country: "", budgetAmount: null, budgetCurrency: "USD", submissionDueAt: null}};
+    expect(grantOverviewStage(explicit)).toBe(stage);
+    expect(needsSubmissionConfirmation(explicit)).toBe(false);
+  }
+  expect(grantOverviewStage({...grant, status: "in_progress"})).toBe("unclassified");
+  expect(grantOverviewStage({...grant, status: "launch_rejected"})).toBe("unclassified");
 });

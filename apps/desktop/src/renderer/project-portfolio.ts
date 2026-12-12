@@ -23,6 +23,8 @@ export interface ProjectPortfolioRow {
   readonly progressTotal: number;
   readonly open: number;
   readonly overdue: number;
+  readonly overdueItems: readonly ProjectHubItem[];
+  readonly rejectedItems: readonly ProjectHubItem[];
   readonly rejected: number;
   readonly cancelled: number;
   readonly endTime: number | null;
@@ -83,10 +85,13 @@ export function buildProjectPortfolio(hub: ProjectHubOverview, now: number) {
     const workstreams = streamsByProject.get(project.id) ?? [];
     const active = project.lifecycleStatus === "active";
     const openItems = items.filter(item => item.status === "planned" || item.status === "active");
-    const overdue = active ? openItems.filter(item => item.dueAt && Date.parse(item.dueAt) < now).length : 0;
+    const overdueItems = active ? openItems.filter(item => item.dueAt && Date.parse(item.dueAt) < now)
+      .sort((a, b) => Date.parse(a.dueAt ?? "") - Date.parse(b.dueAt ?? "") || a.title.localeCompare(b.title, "ru")) : [];
+    const overdue = overdueItems.length;
     const endTime = projectEndTime(project.endDate);
     const lateProject = active && endTime !== null && endTime < now;
-    const rejected = items.filter(item => item.status === "rejected").length;
+    const rejectedItems = items.filter(item => item.status === "rejected");
+    const rejected = rejectedItems.length;
     const participantIds = [...new Set([...project.responsibleUserIds, ...items.flatMap(item => item.assigneeUserIds)])]
       .filter(id => id !== project.managerUserId);
     if (active) {
@@ -101,7 +106,7 @@ export function buildProjectPortfolio(hub: ProjectHubOverview, now: number) {
         }
       }
     }
-    return {project, items, workstreams, participantIds, endTime, lateProject, overdue, rejected,
+    return {project, items, workstreams, participantIds, endTime, lateProject, overdue, overdueItems, rejectedItems, rejected,
       completed: items.filter(item => item.status === "completed").length,
       cancelled: items.filter(item => item.status === "cancelled").length,
       progressTotal: items.filter(item => item.status !== "cancelled").length,
