@@ -399,7 +399,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
   const commitAction = async (request: TripRequest, action: TripAction, comment?: string, targetStage?: TripStage, order?: TripOrderInput) => {
     if (busyRef.current || (action === "move" ? !isAdministrator || !targetStage : !request.allowedActions.includes(action))) return false;
     busyRef.current = true; setBusy(true); setError("");
-    const documentAction = ["revise_order", "approve_revision", "complete_revision", "cancel_revision", "update_order_details"].includes(action);
+    const documentAction = ["complete", "revise_order", "approve_revision", "complete_revision", "cancel_revision", "update_order_details"].includes(action);
     try {
       const updated = (action === "complete" || action === "complete_revision" || action === "update_order_details") ? await onAction(request, action, comment, targetStage, order) : action === "move"
         ? await onAction(request, action, comment, targetStage)
@@ -408,7 +408,12 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
       setSelectedSnapshot(updated);
       setArchiveRevision((revision) => revision + 1);
       return true;
-    } catch { setError(documentAction ? "Не удалось сохранить изменения приказа. Введённые данные сохранены." : "Не удалось изменить стадию. Карточка остаётся на прежнем месте."); return false; }
+    } catch (error) {
+      setError(error instanceof Error && error.message.trim() ? error.message : documentAction
+        ? "Не удалось сохранить изменения приказа. Введённые данные сохранены."
+        : "Не удалось изменить стадию. Карточка остаётся на прежнем месте.");
+      return false;
+    }
     finally { busyRef.current = false; setBusy(false); }
   };
   const act = async (request: TripRequest, action: TripAction) => {

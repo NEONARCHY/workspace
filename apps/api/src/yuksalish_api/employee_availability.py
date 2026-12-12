@@ -59,12 +59,18 @@ async def ensure_trip_available(
     ).limit(1))
     if absence is not None:
         raise WorkspaceRepositoryError(409, "Период поездки пересекается с отсутствием участника")
-    trip = await connection.scalar(select(trip_requests.c.id).join(
-        trip_request_employees, trip_request_employees.c.request_id == trip_requests.c.id,
+    travellers = (await connection.execute(select(users.c.full_name).distinct().join(
+        trip_request_employees, trip_request_employees.c.user_id == users.c.id,
+    ).join(
+        trip_requests, trip_requests.c.id == trip_request_employees.c.request_id,
     ).where(
         trip_request_employees.c.user_id.in_(user_ids), trip_requests.c.id != request_id,
         trip_requests.c.status == "approved", trip_requests.c.start_date <= ends_on,
         trip_requests.c.end_date >= starts_on,
-    ).limit(1))
-    if trip is not None:
-        raise WorkspaceRepositoryError(409, "Участник уже направлен в другую поездку на эти даты")
+    ).order_by(users.c.full_name).limit(4))).scalars().all()
+    if travellers:
+        names = ", ".join(travellers[:3]) + (" и другие" if len(travellers) > 3 else "")
+        raise WorkspaceRepositoryError(
+            409, f"На эти даты участники уже направлены в другую поездку: {names}. "
+            "Проверьте даты поездок.",
+        )
