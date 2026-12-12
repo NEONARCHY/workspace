@@ -1754,6 +1754,7 @@ export function App() {
   ): Promise<TripRequest | undefined> => {
     if (session === undefined) return undefined;
     const token = session.accessToken;
+    setBackgroundError("");
     try {
       const updated = await mutation(token);
       if (activeToken.current !== token) return undefined;
@@ -1763,7 +1764,7 @@ export function App() {
       return updated;
     } catch (error) {
       reportError(error);
-      return undefined;
+      throw error;
     }
   };
 

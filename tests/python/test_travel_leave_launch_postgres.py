@@ -46,6 +46,8 @@ from yuksalish_api.tables import (
     positions,
     trip_document_revisions,
     trip_order_counters,
+    trip_order_registrations,
+    trip_request_employees,
     trip_requests,
     users,
     workspace_notifications,
@@ -347,6 +349,46 @@ async def _ready_for_hr(connection, actors, storage, original=None):
     await act_on_trip_request(connection, actors["chair"], request_id,
                               TripActionRequest(action="approve"))
     return request_id
+
+
+async def test_hr_completion_names_conflicting_current_participants_and_preserves_the_draft(
+    launch_db,
+):
+    connection, actors, storage = launch_db
+    request_id = await _ready_for_hr(connection, actors, storage)
+    other_id = uuid4()
+    now = datetime.now(UTC)
+    await connection.execute(insert(trip_requests).values(
+        id=other_id, requester_user_id=actors["other"].id, workflow_version=1,
+        purpose="Private conflicting purpose", destination="Private conflicting destination",
+        start_date=date(2027, 3, 10), end_date=date(2027, 3, 12),
+        stage="approved", status="approved", created_at=now, updated_at=now, finished_at=now,
+    ))
+    await connection.execute(insert(trip_request_employees), [
+        {"request_id": other_id, "user_id": actors["employee"].id},
+        {"request_id": other_id, "user_id": actors["other"].id},
+    ])
+    completion = TripActionRequest(action="complete", order_number="77", order_series="а/ф")
+    with pytest.raises(WorkspaceRepositoryError) as denied:
+        await complete_order(connection, actors["hr"], storage, request_id, completion)
+    assert denied.value.status_code == 409
+    assert actors["employee"].full_name in str(denied.value)
+    assert actors["other"].full_name not in str(denied.value)
+    assert "Private conflicting" not in str(denied.value)
+    row = (await connection.execute(select(trip_requests).where(
+        trip_requests.c.id == request_id,
+    ))).mappings().one()
+    assert row["stage"] == "hr" and row["status"] == "running"
+    assert row["order_pdf_key"] is None and row["resolved_brief_key"]
+    assert await connection.scalar(select(func.count()).select_from(
+        trip_order_registrations,
+    ).where(trip_order_registrations.c.request_id == request_id)) == 0
+    await connection.execute(update(trip_requests).where(trip_requests.c.id == other_id).values(
+        status="annulled",
+    ))
+    await complete_order(connection, actors["hr"], storage, request_id, completion)
+    result = await act_on_trip_request(connection, actors["hr"], request_id, completion)
+    assert result.status == "approved" and result.order_number == "77"
 
 
 async def test_hr_resolution_keeps_the_signed_original_as_unchanged_pages(launch_db):
