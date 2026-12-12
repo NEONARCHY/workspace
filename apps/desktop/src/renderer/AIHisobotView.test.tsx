@@ -6,6 +6,7 @@ import { AIHisobotView } from "./AIHisobotView";
 import {
   loadHisobotHistory, loadHisobotProfile, loadHisobotReports, loadHisobotUnitHistory,
   loadHisobotUnitReports, saveHisobotReport, saveHisobotUnitReport,
+  loadHisobotReportingDay, saveHisobotReportingDay,
 } from "./workspace-api";
 
 vi.mock("./workspace-api", () => ({
@@ -17,6 +18,8 @@ vi.mock("./workspace-api", () => ({
   saveHisobotReport: vi.fn(),
   acknowledgeHisobotActivityDraft: vi.fn().mockResolvedValue(undefined),
   saveHisobotUnitReport: vi.fn(),
+  loadHisobotReportingDay: vi.fn(),
+  saveHisobotReportingDay: vi.fn(),
 }));
 
 const report: HisobotReport = {
@@ -29,6 +32,7 @@ const report: HisobotReport = {
 const profile: HisobotProfile = {
   telegramId: "123456789", fullName: "Пример Сотрудник", position: "Специалист",
   reportScope: "central", regionName: null, reportRequired: true,
+  dayRequired: true, canManageReportingDays: false,
   managementAccess: false, absenceKind: null, today: "2026-09-25", canSubmit: true,
   windowOpensAt: "12:00", windowClosesAt: "21:00", deadlineAt: "18:30",
   isOverdue: false, todayReport: null,
@@ -54,12 +58,35 @@ describe("AI Hisobot", () => {
     vi.mocked(loadHisobotUnitReports).mockResolvedValue([]);
     vi.mocked(saveHisobotReport).mockResolvedValue(report);
     vi.mocked(saveHisobotUnitReport).mockResolvedValue(unitReport);
+    vi.mocked(loadHisobotReportingDay).mockResolvedValue({ reportDate: "2026-09-25", forceRequired: false, required: true });
+    vi.mocked(saveHisobotReportingDay).mockResolvedValue({ reportDate: "2026-09-25", forceRequired: true, required: true });
   });
   afterEach(() => { cleanup(); vi.useRealTimers(); });
 
   it("shows a varied report illustration in the header", () => {
     const { container } = render(<AIHisobotView token="token" />);
     expect(container.querySelectorAll(".ai-hisobot-header-art svg")).toHaveLength(7);
+  });
+
+  it("keeps weekend reporting voluntary and available to employees", async () => {
+    vi.mocked(loadHisobotProfile).mockResolvedValue({ ...profile, today: "2026-09-26", dayRequired: false, reportRequired: false });
+    render(<AIHisobotView token="token" />);
+    expect(await screen.findByText("Сегодня отчёт добровольный")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Опишите выполненные задачи/ })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Отчётные дни" })).not.toBeInTheDocument();
+  });
+
+  it("lets only administrators force a selected reporting day", async () => {
+    vi.mocked(loadHisobotProfile).mockResolvedValue({ ...profile, today: "2026-09-26", dayRequired: false, canManageReportingDays: true });
+    vi.mocked(loadHisobotReportingDay).mockResolvedValue({ reportDate: "2026-09-26", forceRequired: false, required: false });
+    vi.mocked(saveHisobotReportingDay).mockResolvedValue({ reportDate: "2026-09-26", forceRequired: true, required: true });
+    render(<AIHisobotView token="token" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Отчётные дни" }));
+    const control = await screen.findByRole("switch", { name: "Принудительно сделать день отчётным" });
+    expect(control).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(control);
+    await waitFor(() => expect(saveHisobotReportingDay).toHaveBeenCalledWith("token", "2026-09-26", true));
+    expect(control).toHaveAttribute("aria-checked", "true");
   });
 
   it("retries an initial read failure without submitting or waiting for the next poll", async () => {

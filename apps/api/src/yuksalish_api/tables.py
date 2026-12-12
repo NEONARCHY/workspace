@@ -1797,6 +1797,13 @@ hisobot_live_vacations = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
+hisobot_reporting_days = sa.Table(
+    "hisobot_reporting_days", metadata,
+    sa.Column("report_date", sa.Date(), primary_key=True),
+    sa.Column("updated_by_user_id", uuid_type, nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
 ai_referent_operations = sa.Table(
     "ai_referent_operations", metadata,
     sa.Column("operation_id", uuid_type, primary_key=True),

@@ -67,6 +67,7 @@ import type {
   TelegramAccessRegistry,
   TelegramAccessUpdate,
   HisobotProfile,
+  HisobotReportingDay,
   HisobotReport,
   HisobotUnitReport,
   AIReferentRecipientRegistry,
@@ -629,6 +630,15 @@ export function saveTelegramAccess(
 
 export function loadHisobotProfile(token: string, signal?: AbortSignal): Promise<HisobotProfile> {
   return apiRequest<HisobotProfile>("/hisobot/me", { signal }, token);
+}
+
+export function loadHisobotReportingDay(token: string, date: string): Promise<HisobotReportingDay> {
+  return apiRequest<HisobotReportingDay>(`/hisobot/reporting-days/${encodeURIComponent(date)}`, {}, token);
+}
+
+export function saveHisobotReportingDay(token: string, date: string, forceRequired: boolean): Promise<HisobotReportingDay> {
+  return apiRequest<HisobotReportingDay>(`/hisobot/reporting-days/${encodeURIComponent(date)}`,
+    { method: "PUT", body: JSON.stringify({ forceRequired }) }, token);
 }
 
 export function loadHisobotActivityDraft(token: string): Promise<HisobotActivityDraft | null> {
