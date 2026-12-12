@@ -1849,6 +1849,8 @@ export interface HisobotProfile {
   readonly reportScope: "central" | "hudud";
   readonly regionName: string | null;
   readonly reportRequired: boolean;
+  readonly dayRequired: boolean;
+  readonly canManageReportingDays: boolean;
   readonly managementAccess: boolean;
   readonly absenceKind: "vacation" | "sick_leave" | "personal_time" | null;
   readonly today: string;
@@ -1863,6 +1865,12 @@ export interface HisobotProfile {
   readonly todayUnitReport?: HisobotUnitReport | null;
   readonly coveredByReport?: boolean;
   readonly activityDraft?: HisobotActivityDraft | null;
+}
+
+export interface HisobotReportingDay {
+  readonly reportDate: string;
+  readonly forceRequired: boolean;
+  readonly required: boolean;
 }
 
 export interface AIReferentIncomingRegistry {

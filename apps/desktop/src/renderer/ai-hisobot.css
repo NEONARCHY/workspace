@@ -131,4 +131,20 @@ html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.f
 .hisobot-help-content section { padding: 19px 0; border-bottom: 1px solid var(--ws-border, var(--ws-theme-line, #d5e4e3)); }
 .hisobot-help-content h3 { margin: 0 0 9px; font-size: 16px; }
 .hisobot-help-content p { margin: 0 0 10px; color: var(--ws-muted, var(--ws-theme-muted, #566b7c)); font-size: 14px; line-height: 1.6; }
+.hisobot-reporting-days { display: grid; gap: 20px; padding: 28px; border-radius: 22px; background: var(--ws-theme-surface, #fff); }
+.hisobot-reporting-days .hisobot-list-heading p { max-width: 660px; margin: 8px 0 0; color: var(--ws-muted, #617483); line-height: 1.5; }
+.hisobot-reporting-day-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
+.hisobot-reporting-day-shortcuts { display: flex; gap: 6px; padding: 4px; border-radius: 12px; background: var(--ws-theme-surface-soft, #edf3f3); }
+.hisobot-reporting-day-shortcuts button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 9px; background: transparent; color: var(--ws-text, #293a55); cursor: pointer; }
+.hisobot-reporting-day-shortcuts button[aria-pressed="true"] { background: var(--ws-theme-surface, #fff); box-shadow: 0 2px 8px rgb(23 56 70 / 9%); }
+.hisobot-reporting-day-controls label { display: grid; gap: 6px; color: var(--ws-muted, #617483); font-size: 12px; }
+.hisobot-reporting-day-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; border-radius: 15px; background: var(--ws-theme-surface-soft, #f0f5f5); }
+.hisobot-reporting-day-card strong { font-size: 16px; }
+.hisobot-reporting-day-card p { margin: 6px 0; color: var(--ws-muted, #617483); }
+.hisobot-reporting-day-card small { display: block; max-width: 580px; color: var(--ws-muted, #617483); }
+.hisobot-reporting-day-switch { display: inline-flex; align-items: center; gap: 10px; min-width: 130px; padding: 9px 14px; border: 0; border-radius: 999px; background: #dce5e7; color: #294051; font-weight: 700; cursor: pointer; }
+.hisobot-reporting-day-switch.on { background: #d4eee2; color: #145b46; }
+.hisobot-reporting-day-default { padding: 10px 14px; border-radius: 999px; background: #d4eee2; color: #145b46; font-size: 12px; font-weight: 700; }
+.hisobot-reporting-day-switch span { width: 23px; height: 23px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 16%); }
+.hisobot-reporting-day-switch:focus-visible, .hisobot-reporting-day-shortcuts button:focus-visible { outline: 2px solid var(--ws-theme-ink-teal, #006779); outline-offset: 2px; }
 @media (max-width: 900px) { .hisobot-today-layout { grid-template-columns: 1fr; } .ai-hisobot-header-art { opacity: .25; } }
