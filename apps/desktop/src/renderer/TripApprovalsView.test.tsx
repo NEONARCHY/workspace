@@ -45,6 +45,43 @@ const card = () => document.querySelector(".trip-board-card")!;
 async function drop(target: string) { await dropSpatialCard(card(), column(target)); }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("Trip approvals interaction", async () => {
+  it("lets the chair add a missing resolution to an approved trip and then open the signed brief", async () => {
+    const trip: TripRequest = {...request, workflowVersion: 3, stage: "approved", status: "approved",
+      stageLabel: "Утверждено", statusLabel: "Утверждено", hasOrderPdf: true, hasSignedBrief: true,
+      orderNumber: "009-WS", allowedActions: ["approve_revision"]};
+    const updated: TripRequest = {...trip, hasResolution: true, allowedActions: []};
+    const {onAction} = setup(trip, vi.fn(async () => updated));
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    expect(screen.getByText(/Резолюция председателя ещё не добавлена/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Добавить резолюцию председателя"}));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(trip, "approve_revision", undefined));
+    expect(await screen.findByRole("button", {name: "Билдирги с резолюцией председателя"})).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", {name: "Билдирги с резолюцией председателя"})).toHaveFocus());
+    expect(screen.queryByRole("button", {name: "Добавить резолюцию председателя"})).not.toBeInTheDocument();
+    expect(screen.getByText("Приказ № 009-WS")).toBeVisible();
+  });
+
+  it("keeps the existing documents after a refused resolution", async () => {
+    const trip: TripRequest = {...request, workflowVersion: 3, stage: "approved", status: "approved",
+      hasOrderPdf: true, hasSignedBrief: true, orderNumber: "009-WS", allowedActions: ["approve_revision"]};
+    const {onAction} = setup(trip);
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    fireEvent.click(screen.getByRole("button", {name: "Добавить резолюцию председателя"}));
+    await waitFor(() => expect(onAction).toHaveBeenCalledOnce());
+    expect(screen.getByText("Приказ № 009-WS")).toBeVisible();
+    expect(screen.queryByRole("button", {name: "Билдирги с резолюцией председателя"})).not.toBeInTheDocument();
+  });
+
+  it("hides missing-resolution signing without server permission", async () => {
+    setup({...request, workflowVersion: 3, stage: "approved", status: "approved",
+      hasOrderPdf: true, hasSignedBrief: true, allowedActions: []});
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    expect(screen.queryByRole("button", {name: "Добавить резолюцию председателя"})).not.toBeInTheDocument();
+  });
+
   it("lets HR register an approved order without a new resolution and retains failed input", async () => {
     const trip: TripRequest = { ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
       statusLabel: "Утверждено", hasOrderPdf: true, orderNumber: "009-WS", orderRevisionStage: "chair",

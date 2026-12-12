@@ -67,7 +67,8 @@ const dateLabel = (value: string) => {
 };
 const tripParticipantAvatarLimit = 4;
 const tripNonDecisionActions = new Set<TripAction>(["withdraw", "annul", "revise_order", "cancel_revision", "update_order_details"]);
-const tripNeedsDecision = (request: TripRequest) => request.allowedActions.some((action) => !tripNonDecisionActions.has(action));
+const tripNeedsDecision = (request: TripRequest) => request.allowedActions.some((action) => !tripNonDecisionActions.has(action)
+  && (action !== "approve_revision" || Boolean(request.orderRevisionStage)));
 const isFinished = (request: TripRequest) => ["approved", "rejected", "annulled"].includes(request.status) && !request.orderRevisionStage;
 const needsBriefForSubmission = (request: TripRequest) => {
   if ((request.workflowVersion ?? 1) < 2) return false;
@@ -131,6 +132,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
   const restoreFocusTarget = useRestoreFocusTarget();
   const detailSurfaceRef = useRef<HTMLDivElement>(null);
   const detailCloseRef = useRef<HTMLButtonElement>(null);
+  const resolutionBriefRef = useRef<HTMLButtonElement>(null);
   const detailFocusFrame = useRef<number | undefined>(undefined);
   useEffect(() => () => {
     if (detailFocusFrame.current !== undefined) window.cancelAnimationFrame(detailFocusFrame.current);
@@ -417,6 +419,11 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     }
     await commitAction(request, action);
   };
+  const addMissingResolution = async (request: TripRequest) => {
+    if (await commitAction(request, "approve_revision")) {
+      window.requestAnimationFrame(() => resolutionBriefRef.current?.focus());
+    }
+  };
   const deleteRequest = async (request: TripRequest) => {
     if (busyRef.current || !request.canDelete || !onDelete) return;
     busyRef.current = true; setBusy(true); setError("");
@@ -550,12 +557,18 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
               <div className="trip-document-files">
                 {selected.briefAttachmentName ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "attachment")}>Открыть прежний оригинал · {selected.briefAttachmentName}</Button> : null}
                 {selected.stage === "launch" && selected.briefText?.trim() ? <Button type="button" appearance="primary" disabled={busy} onClick={() => openDocument(selected, "brief-preview")}>Предпросмотр билдирги PDF</Button> : null}
-                {(selected.hasResolution || selected.hasSignedBrief || selected.hrProcessingRequired && selected.stage !== "launch") ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "brief")}>{selected.hasResolution ? "Билдирги с резолюцией председателя" : selected.hrProcessingRequired ? "Открыть билдирги PDF" : selected.originalSignatureConfirmed ? "Открыть прежний подписанный оригинал" : "Открыть билдирги PDF"}</Button> : null}
+                {(selected.hasResolution || selected.hasSignedBrief || selected.hrProcessingRequired && selected.stage !== "launch") ? <Button ref={resolutionBriefRef} type="button" disabled={busy} onClick={() => openDocument(selected, "brief")}>{selected.hasResolution ? "Билдирги с резолюцией председателя" : selected.hrProcessingRequired ? "Открыть билдирги PDF" : selected.originalSignatureConfirmed ? "Открыть прежний подписанный оригинал" : "Открыть билдирги PDF"}</Button> : null}
                 {selected.stage === "manager_approval" && !selected.hrProcessingRequired ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "order-preview")}>Предпросмотр приказа</Button> : null}
                 {selected.hasOrderPdf ? <Button type="button" appearance="primary" disabled={busy} onClick={() => openDocument(selected, "order")}>Открыть утверждённый приказ PDF</Button> : null}
               </div>
               {selected.canEdit && needsBriefForSubmission(selected) ? <WorkspaceNotice tone="warning" className="trip-document-reminder">Перед отправкой напишите текст билдирги, сохраните черновик и проверьте PDF. Для старых заявок с прикреплённым оригиналом действуют прежние требования к подписи.</WorkspaceNotice> : null}
               {selected.status === "approved" ? <WorkspaceNotice tone="success" role="status" className="trip-document-approved">{selected.hrProcessingRequired ? "Кадровое оформление завершено. Приказ зарегистрирован; участникам направлены уведомления." : "Приказ зарегистрирован и подписан председателем. Участникам направлены уведомления."}</WorkspaceNotice> : null}
+              {selected.status === "approved" && selected.hasOrderPdf && !selected.hasResolution ? <>
+                <WorkspaceNotice tone="warning" className="trip-document-reminder">Резолюция председателя ещё не добавлена. Её может подписать председатель; действующий приказ и номер сохранятся.</WorkspaceNotice>
+                {!selected.orderRevisionStage && selected.allowedActions.includes("approve_revision") ? <div className="trip-document-files">
+                  <Button type="button" appearance="primary" disabled={busy} onClick={() => void addMissingResolution(selected)}>Добавить резолюцию председателя</Button>
+                </div> : null}
+              </> : null}
               {selected.status === "annulled" ? <WorkspaceNotice tone="warning" role="status" className="trip-document-reminder">Приказ аннулирован. Исходный подписанный документ и история решений сохранены.</WorkspaceNotice> : null}
             </section> : selected.stage === "hr" ? <WorkspaceNotice tone="warning" className="trip-document-reminder">Эта поездка проходит прежний маршрут через кадровую службу.</WorkspaceNotice> : null}
             {selected.hrProcessingRequired && selected.stage === "hr" && !selected.hasResolution ? <WorkspaceNotice tone="warning">Для оформления этой прежней заявки председателю нужно добавить резолюцию.</WorkspaceNotice> : null}
@@ -578,7 +591,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             <div className="bp7-actions">
               {selected.canEdit ? <Button disabled={busy || Boolean(pendingDecision)} icon={<Edit24Regular />} onClick={() => { setDocumentPreview(undefined); setForm({ purpose: selected.purpose, destination: selected.destination, startDate: selected.startDate, endDate: selected.endDate, employeeIds: selected.employeeIds, briefText: selected.briefText ?? "", expenseSource: selected.expenseSource ?? "", briefFormat: selected.briefFormat ?? "manual", briefFontSize: selected.briefFontSize ?? 11, briefFontWeight: selected.briefFontWeight ?? "regular" }); setEmployeeQuery(""); setError(""); setFormMode("edit"); }}>Изменить</Button> : null}
               {selected.canDelete && onDelete ? <Button disabled={busy || Boolean(pendingDecision)} onClick={() => setConfirmDeleteId(selected.id)}>Удалить заявку</Button> : null}
-              {selected.allowedActions.filter(action => action !== "complete" && action !== "complete_revision" && action !== "update_order_details").map((action) => <Button className={`trip-decision-action action-${action}`} disabled={busy || Boolean(pendingDecision) || ((action === "submit" || action === "resubmit") && needsBriefForSubmission(selected))} appearance={action === "approve" || action === "approve_revision" || action === "submit" || action === "resubmit" ? "primary" : "secondary"} key={action} onClick={() => void act(selected, action)}>{action === "approve" && selected.hrProcessingRequired && selected.stage !== "deputy_approval" ? "Поставить резолюцию и передать кадровику" : action === "approve" && (selected.workflowVersion ?? 1) >= 2 && selected.stage === "manager_approval" ? "Утвердить и выпустить приказ" : action === "approve" && selected.stage === "deputy_approval" ? "Согласовать и передать председателю" : action === "submit" && selected.workflowVersion === 3 ? "Отправить первому заместителю" : action === "submit" && selected.workflowVersion === 2 ? "Отправить председателю" : actionLabels[action]}</Button>)}
+              {selected.allowedActions.filter(action => action !== "complete" && action !== "complete_revision" && action !== "update_order_details" && (action !== "approve_revision" || Boolean(selected.orderRevisionStage))).map((action) => <Button className={`trip-decision-action action-${action}`} disabled={busy || Boolean(pendingDecision) || ((action === "submit" || action === "resubmit") && needsBriefForSubmission(selected))} appearance={action === "approve" || action === "approve_revision" || action === "submit" || action === "resubmit" ? "primary" : "secondary"} key={action} onClick={() => void act(selected, action)}>{action === "approve" && selected.hrProcessingRequired && selected.stage !== "deputy_approval" ? "Поставить резолюцию и передать кадровику" : action === "approve" && (selected.workflowVersion ?? 1) >= 2 && selected.stage === "manager_approval" ? "Утвердить и выпустить приказ" : action === "approve" && selected.stage === "deputy_approval" ? "Согласовать и передать председателю" : action === "submit" && selected.workflowVersion === 3 ? "Отправить первому заместителю" : action === "submit" && selected.workflowVersion === 2 ? "Отправить председателю" : actionLabels[action]}</Button>)}
               {isAdministrator && !selected.hrProcessingRequired && (selected.workflowVersion ?? 1) === 1 ? displayTripColumns.filter((column) => column.key !== selected.stage).map((column) => <Button data-stage={column.key} disabled={busy || Boolean(pendingDecision)} key={`move:${column.key}`} onClick={() => void commitAction(selected, "move", `Перенос на этап «${column.label}»`, column.key)}>{column.label}</Button>) : null}
             </div>
             {confirmDeleteId === selected.id ? <div className="trip-delete-confirm" role="group" aria-label="Подтверждение удаления заявки"><p>Удалить заявку из рабочего списка? История и документы останутся в архиве системы.</p><Button appearance="primary" disabled={busy} onClick={() => void deleteRequest(selected)}>Да, удалить</Button><Button disabled={busy} onClick={() => setConfirmDeleteId("")}>Отмена</Button></div> : null}

@@ -128,6 +128,79 @@ async def prepare(fixture):
     await act(fixture, "chair", "approve_revision")
 
 
+async def test_chair_adds_missing_resolution_without_hr_or_changing_approved_trip(revision_trip):
+    connection, actors, storage, request_id, original, _ = revision_trip
+    before = dict(await current(connection, request_id))
+    event = dict((await connection.execute(select(calendar_events).where(
+        calendar_events.c.trip_request_id == request_id,
+    ))).mappings().one())
+    await connection.execute(update(hr_settings).where(hr_settings.c.id == 1).values(
+        hr_user_id=None,
+    ))
+    for actor in ["owner", "hr", "outsider", "admin"]:
+        with pytest.raises(WorkspaceRepositoryError) as denied:
+            await act(revision_trip, actor, "approve_revision")
+        assert denied.value.status_code == 403
+    await act(revision_trip, "chair", "approve_revision")
+    after = dict(await current(connection, request_id))
+    for key in ["status", "stage", "finished_at", "order_pdf_key", "order_pdf_sha256",
+                "order_number", "order_series", "order_issued_at", "order_signer_user_id",
+                "hr_processor_user_id", "hr_processing_required", "purpose", "start_date",
+                "end_date"]:
+        assert after[key] == before[key]
+    assert after["resolution_actor_user_id"] == actors["chair"].id
+    assert after["resolution_at"] > before["finished_at"]
+    assert after["order_revision_stage"] is None
+    content, media, name = await read_document(
+        connection, actors["owner"], storage, request_id, "brief",
+    )
+    assert media == "application/pdf" and name == "bildirgi-resolution.pdf"
+    page = PdfReader(BytesIO(content)).pages[0]
+    assert "Буйруқ учун" in page.extract_text() and len(page.images) == 2
+    assert await storage.get("qa-old-order") == original
+    assert (await connection.execute(select(calendar_events).where(
+        calendar_events.c.id == event["id"],
+    ))).mappings().one() == event
+    action_count = await connection.scalar(select(func.count()).select_from(
+        trip_request_actions,
+    ).where(trip_request_actions.c.request_id == request_id))
+    version_count = await connection.scalar(select(func.count()).select_from(
+        trip_document_revisions,
+    ).where(trip_document_revisions.c.request_id == request_id))
+    await act(revision_trip, "chair", "approve_revision")
+    assert dict(await current(connection, request_id)) == after
+    assert await connection.scalar(select(func.count()).select_from(
+        trip_request_actions,
+    ).where(trip_request_actions.c.request_id == request_id)) == action_count
+    assert await connection.scalar(select(func.count()).select_from(
+        trip_document_revisions,
+    ).where(trip_document_revisions.c.request_id == request_id)) == version_count
+
+
+async def test_missing_signature_does_not_add_a_resolution(revision_trip):
+    connection, actors, _, request_id, *_ = revision_trip
+    before = dict(await current(connection, request_id))
+    await connection.execute(hiring_signatures.delete().where(
+        hiring_signatures.c.user_id == actors["chair"].id,
+    ))
+    with pytest.raises(WorkspaceRepositoryError, match="личную подпись"):
+        async with connection.begin_nested():
+            await act(revision_trip, "chair", "approve_revision")
+    assert dict(await current(connection, request_id)) == before
+
+
+async def test_resolution_storage_failure_keeps_the_original_approved_documents(
+    revision_trip, monkeypatch,
+):
+    connection, _, storage, request_id, *_ = revision_trip
+    before = dict(await current(connection, request_id))
+    monkeypatch.setattr(storage, "put", AsyncMock(side_effect=ObjectStorageError("unavailable")))
+    with pytest.raises(ObjectStorageError):
+        async with connection.begin_nested():
+            await act(revision_trip, "chair", "approve_revision")
+    assert dict(await current(connection, request_id)) == before
+
+
 @pytest.mark.parametrize("pending", [False, True])
 async def test_hr_registers_approved_order_without_new_signature_or_trip_transition(
     revision_trip, pending,
