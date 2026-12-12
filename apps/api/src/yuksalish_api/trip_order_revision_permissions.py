@@ -28,6 +28,9 @@ def order_revision_actions(
     assigned_hr = str(user.id) == data.get("hrUserId") if stage == "hr" else user.id == hr_id
     if assigned_hr and row.get("order_pdf_key") and row.get("order_number"):
         registration.append("update_order_details")
+    if stage is None and user.id == chair_id and row.get("order_pdf_key") \
+            and not row.get("resolved_brief_key"):
+        registration.append("approve_revision")
     if stage is None:
         return [*registration, "revise_order"] if manager or user.id in {chair_id, hr_id} \
             else registration

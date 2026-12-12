@@ -61,11 +61,12 @@ async def _preserve_current_documents(
 
 async def _resolution(
     connection: AsyncConnection, storage: ObjectStorage, row: RowMapping, user: AuthenticatedUser,
+    *, require_hr: bool = True,
 ) -> dict[str, object]:
     hr_id = await connection.scalar(select(hr_settings.c.hr_user_id).where(hr_settings.c.id == 1))
-    if hr_id is None or not await connection.scalar(select(users.c.id).where(
+    if require_hr and (hr_id is None or not await connection.scalar(select(users.c.id).where(
         users.c.id == hr_id, users.c.status == "active",
-    )):
+    ))):
         raise Error(409, "Назначьте активного кадровика в настройках HR")
     signer = (await connection.execute(select(hiring_signatures).where(
         hiring_signatures.c.user_id == user.id,
@@ -93,7 +94,8 @@ async def _resolution(
         content=content, facts=facts.model_dump(mode="json"),
     )
     return {"facts": facts.model_dump(mode="json"), "resolutionKey": key,
-            "resolutionSha256": digest, "hrUserId": str(hr_id), "chairUserId": str(user.id),
+            "resolutionSha256": digest, "hrUserId": str(hr_id) if hr_id is not None else None,
+            "chairUserId": str(user.id),
             "resolutionAt": datetime.now(UTC).isoformat()}
 
 
@@ -128,6 +130,10 @@ async def act_on_order_revision(
     if action == "approve_revision" and stage == "hr" and user.id == chair_id \
             and snapshot.get("chairUserId") == str(user.id):
         return
+    if action == "approve_revision" and stage is None and user.id == chair_id \
+            and snapshot.get("resolutionOnly") is True \
+            and row.get("resolved_brief_key") and row.get("resolution_actor_user_id") == user.id:
+        return
     if action == "complete_revision" and stage is None \
             and snapshot.get("completedBy") == str(user.id):
         if _same_order(row, payload):
@@ -156,9 +162,21 @@ async def act_on_order_revision(
         })
         comment = payload.comment.strip()
     elif action == "approve_revision":
-        snapshot.update(await _resolution(connection, storage, row, user))
-        values.update(order_revision_stage="hr", order_revision_snapshot=snapshot)
-        comment = "Поставлена новая резолюция; приказ передан кадровику"
+        if stage is None:
+            await _preserve_current_documents(connection, storage, row, user.id)
+            resolution = await _resolution(connection, storage, row, user, require_hr=False)
+            values.update(
+                resolved_brief_key=resolution["resolutionKey"],
+                resolved_brief_sha256=resolution["resolutionSha256"],
+                resolution_snapshot=resolution["facts"], resolution_actor_user_id=user.id,
+                resolution_at=datetime.fromisoformat(str(resolution["resolutionAt"])),
+                order_revision_snapshot={"resolutionOnly": True},
+            )
+            comment = "Добавлена резолюция председателя. Приказ сохранён без переоформления"
+        else:
+            snapshot.update(await _resolution(connection, storage, row, user))
+            values.update(order_revision_stage="hr", order_revision_snapshot=snapshot)
+            comment = "Поставлена новая резолюция; приказ передан кадровику"
     elif action == "cancel_revision":
         values.update(order_revision_stage=None, order_revision_snapshot={
             "cancelledBy": str(user.id),

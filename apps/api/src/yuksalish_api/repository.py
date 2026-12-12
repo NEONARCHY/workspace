@@ -2589,6 +2589,7 @@ async def _sync_notifications_for_user(
         if not any(action not in {
             "withdraw", "annul", "revise_order", "cancel_revision", "update_order_details",
         }
+                   and (action != "approve_revision" or trip_row.get("order_revision_stage"))
                    for action in allowed_actions):
             continue
         event_key = (

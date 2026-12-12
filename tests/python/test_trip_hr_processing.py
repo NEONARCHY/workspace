@@ -11,6 +11,7 @@ from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.repository import _trip_allowed_actions
 from yuksalish_api.trip_cyrillic import uzbek_cyrillic
 from yuksalish_api.trip_hr_pdf import TripDocumentSnapshot, hr_brief_pdf, hr_order_pdf
+from yuksalish_api.trip_order_revision_permissions import order_revision_actions
 from yuksalish_api.workspace_schemas import TripActionRequest
 
 
@@ -58,6 +59,21 @@ def test_registration_cannot_change_the_approved_purpose():
     with pytest.raises(ValidationError, match="не изменяют цель"):
         TripActionRequest(action="update_order_details", order_number="29", order_series="a/f",
                           order_purpose="A different purpose")
+
+
+def test_only_chair_can_add_a_missing_resolution_without_reissuing_the_order():
+    chair, hr, owner = uuid4(), uuid4(), uuid4()
+    row = {"status": "approved", "requester_user_id": owner, "order_pdf_key": "order.pdf",
+           "resolved_brief_key": None, "order_revision_stage": None}
+    for actor_id in [hr, owner, uuid4()]:
+        actor = AuthenticatedUser(actor_id, "qa", "QA", None, None, "superadmin")
+        assert "approve_revision" not in order_revision_actions(row, actor, chair, hr)
+    actor = AuthenticatedUser(chair, "chair", "QA chair", None, None, "employee")
+    assert "approve_revision" in order_revision_actions(row, actor, chair, None)
+    row["resolved_brief_key"] = "resolution.pdf"
+    assert "approve_revision" not in order_revision_actions(row, actor, chair, None)
+    row.update(resolved_brief_key=None, status="annulled")
+    assert "approve_revision" not in order_revision_actions(row, actor, chair, None)
 
 
 def test_other_actions_cannot_change_hr_order_fields():
