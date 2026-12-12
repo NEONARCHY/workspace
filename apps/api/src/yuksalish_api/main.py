@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
+import httpx
 import structlog
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -13,6 +14,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from . import __version__
 from .absence_service import materialize_sick_document_notifications
 from .ai_referent_agent_service import expire_jobs
+from .apns import ApplePushClient
 from .birthday_service import materialize_birthdays
 from .context_service import ContextDataService
 from .database import create_database_engine
@@ -25,6 +27,7 @@ from .hisobot_service import materialize_hisobot_reminders
 from .hr_service import materialize_previous_month_register
 from .logging import configure_logging
 from .mail_delivery import process_one as process_mail_delivery
+from .mobile_push import run_mobile_push
 from .monthly_report_service import materialize_monthly_reports
 from .object_storage import InMemoryObjectStorage, MinioObjectStorage, ObjectStorageError
 from .project_hub_service import materialize_project_reminders
@@ -51,6 +54,7 @@ from .routers import (
     mail,
     members,
     messenger,
+    mobile_push,
     modules,
     monthly_reports,
     personal,
@@ -165,10 +169,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.sleep(3)
 
         mail_task = asyncio.create_task(mail_scheduler(), name="workspace-mail-delivery")
+        push_task = None
+        apns_http = None
+        lifespan_app.state.mobile_push_available = False
+        if runtime_settings.mobile_push_configured:
+            apns_http = httpx.AsyncClient(http2=True, http1=False, timeout=8, trust_env=False)
+            try:
+                apns = ApplePushClient(runtime_settings, apns_http)
+            except (ValueError, TypeError):
+                logger.error("mobile_push_invalid_signing_key")
+            else:
+                lifespan_app.state.mobile_push_available = True
+                push_task = asyncio.create_task(
+                    run_mobile_push(engine, apns), name="workspace-mobile-push",
+                )
         logger.info("api_started", environment=runtime_settings.environment, version=__version__)
         try:
             yield
         finally:
+            if push_task is not None:
+                push_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await push_task
+            if apns_http is not None:
+                await apns_http.aclose()
             mail_task.cancel()
             with suppress(asyncio.CancelledError):
                 await mail_task
@@ -248,6 +272,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(surveys.router, prefix=runtime_settings.api_prefix)
     application.include_router(workday.router, prefix=runtime_settings.api_prefix)
     application.include_router(messenger.router, prefix=runtime_settings.api_prefix)
+    application.include_router(mobile_push.router, prefix=runtime_settings.api_prefix)
     application.include_router(administration.router, prefix=runtime_settings.api_prefix)
     application.include_router(ai_referent.router, prefix=runtime_settings.api_prefix)
     application.include_router(ai_referent_shared.router, prefix=runtime_settings.api_prefix)
