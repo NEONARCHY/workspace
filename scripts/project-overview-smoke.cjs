@@ -12,7 +12,13 @@ async function main() {
   const page = await browser.newPage();
   const errors = [], checks = [];
   page.on('pageerror', error => errors.push(error.message));
-  let hub = projectPortfolioFixture(Date.now());
+  const fixture = () => {
+    const data = projectPortfolioFixture(Date.now());
+    return {...data, items: [...data.items, ...Array.from({length: 7}, (_, index) => ({...data.items[0],
+      id: `overdue-extra-${index}`, title: `Просроченная работа ${index + 2}`, dueAt: new Date(Date.now() - (index + 2) * 86400000).toISOString(),
+    }))]};
+  };
+  let hub = fixture();
   let failRead = false;
   let budgetWrites = 0;
   const budget = project => ({projectId: project.id, articles: [], actualByCurrency: [], remainingProjectAmount: String(project.budget),
@@ -49,7 +55,7 @@ async function main() {
   try {
     for (const theme of ['light', 'dark']) {
       for (const [width, height] of [[1440, 1000], [1024, 768], [640, 480], [512, 384]]) {
-        hub = projectPortfolioFixture(Date.now());
+        hub = fixture();
         await page.setViewportSize({width, height});
         await page.goto(`http://127.0.0.1:5181/qa/project-overview/?theme=${theme}`, {waitUntil: 'networkidle'});
         await openOverview();
@@ -74,8 +80,19 @@ async function main() {
         await openOverview();
         assert.equal(await search.inputValue(), 'WS-2');
         await page.getByRole('button', {name: 'Сбросить фильтры'}).click();
-        const dates = page.getByRole('region', {name: 'Контрольные даты проектов и работ'});
-        await dates.getByRole('button', {name: /Согласовать региональный план/}).click();
+        const overdueProject = register.getByRole('article').filter({has: page.getByRole('button', {name: 'Открыть проект: Развитие региональных инициатив'})});
+        const overdueSummary = overdueProject.locator('summary').filter({hasText: 'Просрочено работ: 8'});
+        await overdueSummary.focus(); await page.keyboard.press('Enter');
+        const overdueWork = overdueProject.getByRole('button', {name: 'Открыть работу: Согласовать региональный план'});
+        await overdueWork.waitFor();
+        const overdueList = overdueProject.getByRole('list', {name: 'Просрочено работ: Развитие региональных инициатив'});
+        assert.equal(await overdueList.getByRole('listitem').count(), 8);
+        await overdueWork.focus();
+        assert(await overdueList.evaluate(element => element.scrollHeight > element.clientHeight && element.scrollTop > 0), 'Long overdue lists scroll internally to the focused work');
+        assert((await overdueProject.textContent()).includes('Тестовый Умид'));
+        await overdueProject.screenshot({path: path.join(output, `overdue-${theme}-${width}.png`)});
+        await audit();
+        await overdueWork.click();
         const detail = page.getByRole('complementary', {name: 'Карточка проектной работы'});
         await detail.getByRole('heading', {name: 'Согласовать региональный план', exact: true}).waitFor();
         assert(await detail.evaluate(element => document.activeElement === element), 'Work detail must receive keyboard focus');

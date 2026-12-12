@@ -61,3 +61,21 @@ it("explains empty data without fabricated progress or money", () => {
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   expect(screen.getByText("Бюджеты появятся вместе с проектами.")).toBeInTheDocument();
 });
+it("expands the exact overdue and rejected works in each project and opens the matching work", () => {
+  const {onOpen} = show();
+  const project = screen.getByRole("button", {name: "Открыть проект: Развитие региональных инициатив"}).closest("article")!;
+  const summary = within(project).getByText("Просрочено работ: 1");
+  expect(summary.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(summary);
+  const list = within(project).getByRole("list", {name: "Просрочено работ: Развитие региональных инициатив"});
+  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  expect(list).toHaveTextContent("Тестовый Умид");
+  expect(list).not.toHaveTextContent("Подготовить концепцию");
+  expect(list).not.toHaveTextContent("Отменённая встреча");
+  fireEvent.click(within(list).getByRole("button", {name: "Открыть работу: Согласовать региональный план"}));
+  expect(onOpen).toHaveBeenLastCalledWith({projectId: "portfolio-project-1", workstreamId: "stream-portfolio-project-1", itemId: "work-overdue"});
+  const rejected = screen.getByRole("button", {name: "Открыть проект: Общественный мониторинг"}).closest("article")!;
+  fireEvent.click(within(rejected).getByText("Отклонено работ: 1"));
+  fireEvent.click(within(rejected).getByRole("button", {name: "Открыть работу: Уточнить программу мониторинга"}));
+  expect(onOpen).toHaveBeenLastCalledWith({projectId: "portfolio-project-5", workstreamId: "stream-portfolio-project-5", itemId: "work-rejected"});
+});

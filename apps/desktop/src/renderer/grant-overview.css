@@ -49,6 +49,7 @@
 .grant-overview-project-title { min-width: 0; }
 .grant-overview .grant-overview-project .grant-overview-title-button { display: block; width: 100%; padding: 6px 0; min-height: 0; font-size: 14px; font-weight: 600; line-height: 1.45; text-align: start; justify-content: start; overflow-wrap: anywhere; color: var(--ws-link); background: transparent; }
 .grant-overview-project-title p { font-size: 12px; color: var(--ws-muted); overflow-wrap: anywhere; }
+.grant-overview-project-title .grant-overview-confirmation { color: var(--colorPaletteYellowForeground2); font-weight: 600; }
 .grant-registry-badge { display: inline-flex; padding: 4px 8px; border-radius: 8px; font-size: 12px; background: var(--ws-grant-wash, var(--ws-selected)); color: var(--ws-text); }
 .grant-overview-project-team { min-width: 0; display: grid; gap: 10px; }
 .grant-overview-project-team summary { font-size: 12px; color: var(--ws-link); cursor: pointer; padding: 5px 0; }

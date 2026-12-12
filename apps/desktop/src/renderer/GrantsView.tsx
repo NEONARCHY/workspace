@@ -275,8 +275,8 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
         <div className="grants-dialog-body">
           {detailError && <WorkspaceNotice tone="error" role="alert" actions={<Button onClick={() => void run(async () => { saveDetail(await loadGrant(token, selectedId ?? "")); setDetailError(""); })}>Повторить</Button>}>{detailError}</WorkspaceNotice>}
           {detail && <>
-            <GrantRegistryPanel key={detail.id} detail={detail} busy={busy} onPerform={registryOperation} />
-            <GrantDeadlinePanel key={detail.id} detail={detail} people={people} busy={busy} now={now} onPerform={deadlineOperation} />
+            <GrantRegistryPanel key={`${detail.id}:registry`} detail={detail} busy={busy} onPerform={registryOperation} />
+            <GrantDeadlinePanel key={`${detail.id}:deadlines`} detail={detail} people={people} busy={busy} now={now} onPerform={deadlineOperation} />
             <section className="grant-section grant-result-section"><h3>Результат и проверка</h3><p className="grants-preserve">{detail.resultText || "Результат ещё не передан на проверку."}</p>
               {can("submit") && <div className="grants-result"><label><span>{detail.workflowVersion === 2 ? "Результат работы для заместителя" : "Результат работы для постановщика"}</span><textarea rows={5} maxLength={12000} value={result} onChange={(event) => setResult(event.target.value)} placeholder="Что подготовлено, какие материалы приложены" /></label>
                 <Button appearance="primary" disabled={busy || !result.trim() || detail.checklist.some((item) => !item.completed)} onClick={() => act({ action: "submit", text: result })}>Отправить на проверку</Button>

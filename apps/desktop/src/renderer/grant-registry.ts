@@ -8,6 +8,27 @@ export const registryLabels: Readonly<Record<GrantRegistryStage | "unclassified"
 export function registryStage(grant: Pick<GrantSummary, "registry">): GrantRegistryStage | "unclassified" {
   return grant.registry?.stage ?? "unclassified";
 }
+/** Presentation only: an internal completion is still not proof of delivery to a donor. */
+export function needsSubmissionConfirmation(grant: Pick<GrantSummary, "registry" | "status">): boolean {
+  return grant.status === "completed" && registryStage(grant) === "unclassified";
+}
+export function grantOverviewStage(grant: Pick<GrantSummary, "registry" | "status">): GrantRegistryStage | "unclassified" {
+  return needsSubmissionConfirmation(grant) ? "submitted" : registryStage(grant);
+}
+export function grantOverviewDeadlines(grants: readonly GrantSummary[]) {
+  return grants.flatMap(grant => {
+    const stage = grantOverviewStage(grant);
+    if (stage !== "planned" && stage !== "unclassified") return [];
+    const dates: {grant: GrantSummary; kind: "preparation" | "submission"; due: string; time: number}[] = [];
+    if (grant.status !== "completed" && grant.status !== "launch_rejected") {
+      dates.push({grant, kind: "preparation", due: grant.dueAt, time: Date.parse(grant.dueAt)});
+    }
+    if (grant.registry?.submissionDueAt && grant.status !== "launch_rejected") {
+      dates.push({grant, kind: "submission", due: grant.registry.submissionDueAt, time: Date.parse(grant.registry.submissionDueAt)});
+    }
+    return dates.filter(date => Number.isFinite(date.time));
+  }).sort((a, b) => a.time - b.time || a.grant.title.localeCompare(b.grant.title, "ru") || a.kind.localeCompare(b.kind));
+}
 export function budgetMinorUnits(value: string): bigint {
   const [whole = "0", fraction = ""] = value.split(".");
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));

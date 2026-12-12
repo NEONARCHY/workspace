@@ -65,6 +65,19 @@ it("opens the budget for the selected project and preserves server-controlled ed
   fireEvent.click(close);
   await screen.findByRole("region", {name: "Обзор проектов"});
 });
+it("opens an overdue work from its project dropdown and restores the overview filter on return", async () => {
+  show(); await overview();
+  fireEvent.change(screen.getByRole("searchbox", {name: "Поиск в обзоре проектов"}), {target: {value: "WS-1"}});
+  const register = screen.getByRole("region", {name: "Проекты портфеля"});
+  fireEvent.click(within(register).getByText("Просрочено работ: 1"));
+  fireEvent.click(within(register).getByRole("button", {name: "Открыть работу: Согласовать региональный план"}));
+  const detail = await screen.findByRole("complementary", {name: "Карточка проектной работы"});
+  expect(detail).toHaveTextContent("Согласовать региональный план");
+  await waitFor(() => expect(detail).toHaveFocus());
+  expect(api.status).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", {name: "Обзор проектов"}));
+  expect(await screen.findByRole("searchbox", {name: "Поиск в обзоре проектов"})).toHaveValue("WS-1");
+});
 it("retains data and filter input on refresh failure and offers retry through the header", async () => {
   show(); await overview();
   fireEvent.change(screen.getByRole("searchbox", {name: "Поиск в обзоре проектов"}), {target: {value: "Молодёжное"}});
