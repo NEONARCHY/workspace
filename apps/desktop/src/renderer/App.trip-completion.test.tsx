@@ -45,8 +45,11 @@ it.each([
   await screen.findByRole("heading", {name: "Согласование поездок"}, {timeout: 5000});
   clickWithFocus(await screen.findByRole("button", {name: /Открыть поездку TR-QA/}, {timeout: 5000}));
   const dialog = await screen.findByRole("dialog", {name: "Тестовый Карши"});
-  const form = within(dialog).getByRole("form", {name: "Кадровое оформление приказа"});
-  fireEvent.change(within(form).getByLabelText("Номер приказа *"), {target: {value: "77"}});
+  const form = await within(dialog).findByRole("form", {name: "Кадровое оформление приказа"}, {timeout: 5000});
+  const number = within(form).getByLabelText("Номер приказа *");
+  clickWithFocus(number);
+  await waitFor(() => expect(number).toHaveFocus());
+  fireEvent.change(number, {target: {value: "77"}});
   fireEvent.change(within(form).getByLabelText("Дата приказа (необязательно)"), {target: {value: "2030-11-16"}});
   clickWithFocus(within(form).getByRole("button", {name: "Оформлено"}));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
