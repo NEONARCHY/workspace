@@ -1,6 +1,7 @@
 """Persisted SDK OAuth provider: opaque tokens, PKCE, explicit consent, no business writes."""
 
 import hashlib
+import hmac
 import re
 import secrets
 from contextvars import ContextVar
@@ -14,6 +15,7 @@ from mcp.server.auth.provider import (
     AuthorizationParams,
     AuthorizeError,
     RefreshToken,
+    RegistrationError,
     TokenError,
 )
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -59,7 +61,10 @@ class Provider:
         self.engine, self.settings = engine, settings
 
     async def actor(self, c: AsyncConnection, user_id: UUID) -> AuthenticatedUser | None:
-        if not self.settings.connector_enabled or user_id not in self.settings.allowed_users:
+        if not self.settings.connector_enabled or (
+            self.settings.connector_access_policy != "all_users"
+            and user_id not in self.settings.allowed_users
+        ):
             return None
         user = await load_authenticated_user(c, user_id)
         if user is None or not (await module_permissions_for_user(c, user))["assistant"]["view"]:
@@ -67,16 +72,30 @@ class Provider:
         return user
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
-        if client_id != self.settings.connector_client_id:
+        dynamic = False
+        if self.settings.secure_cookies and re.fullmatch(
+            r"claude\.[A-Za-z0-9_-]{32}\.[a-f0-9]{64}", client_id
+        ):
+            _, nonce, signature = client_id.split(".")
+            dynamic = hmac.compare_digest(signature, self.client_signature(nonce))
+        static = client_id == self.settings.connector_client_id and (
+            not self.settings.secure_cookies
+            or bool(self.settings.connector_client_secret.get_secret_value())
+        )
+        if not dynamic and not static:
             return None
         return OAuthClientInformationFull(
             client_id=client_id,
             client_name="Claude · Yuksalish Workspace",
-            client_secret=self.settings.connector_client_secret.get_secret_value() or None,
+            client_secret=(
+                None
+                if dynamic
+                else self.settings.connector_client_secret.get_secret_value() or None
+            ),
             redirect_uris=[AnyUrl(self.settings.connector_redirect_uri)],
             # Protocol value for a public PKCE client, not a hardcoded password.
             token_endpoint_auth_method=(
-                "client_secret_post" if self.settings.secure_cookies else "none"
+                "none" if dynamic or not self.settings.secure_cookies else "client_secret_post"
             ),
             grant_types=["authorization_code", "refresh_token"],
             response_types=["code"],
@@ -84,7 +103,46 @@ class Provider:
         )
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        raise NotImplementedError("Pilot supports explicitly pre-registered test client only")
+        if (
+            not self.settings.connector_enabled
+            or not self.settings.connector_dynamic_registration
+            or not self.settings.secure_cookies
+            or [str(uri) for uri in (client_info.redirect_uris or [])]
+            != [self.settings.connector_redirect_uri]
+            # OAuth public-client method, not a password.
+            or client_info.token_endpoint_auth_method != "none"  # nosec B105
+            or set(client_info.grant_types) != {"authorization_code", "refresh_token"}
+            or client_info.response_types != ["code"]
+        ):
+            raise RegistrationError(
+                "invalid_client_metadata", "Only the fixed Claude PKCE callback is supported"
+            )
+        # Public client IDs are signed registration receipts, not bearer credentials.
+        # All metadata is fixed, so no unbounded client registry or metadata fetch is needed.
+        nonce = secrets.token_urlsafe(24)
+        client_info.client_id = f"claude.{nonce}.{self.client_signature(nonce)}"
+        client_info.client_secret = None
+        client_info.client_secret_expires_at = None
+        client_info.client_name = "Claude · Yuksalish Workspace"
+        client_info.scope = " ".join(sorted(ALL_SCOPES))
+        client_info.client_uri = None
+        client_info.logo_uri = None
+        client_info.contacts = None
+        client_info.tos_uri = None
+        client_info.policy_uri = None
+        client_info.jwks_uri = None
+        client_info.jwks = None
+        client_info.software_id = None
+        client_info.software_version = None
+
+    def client_signature(self, nonce: str) -> str:
+        # Domain separation from cursor signatures, including the exact deployment origin.
+        payload = f"claude-registration:v1:{self.settings.connector_issuer}:{nonce}"
+        return hmac.new(
+            self.settings.connector_cursor_key.get_secret_value().encode(),
+            payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
 
     async def authorize(
         self, client: OAuthClientInformationFull, params: AuthorizationParams

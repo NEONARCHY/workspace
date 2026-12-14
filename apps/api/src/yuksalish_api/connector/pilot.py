@@ -258,6 +258,8 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
                 TOKEN_RESOURCE.set(fields["resource"][0])
             if request.url.path == "/authorize":
                 limiter.check("authorize:" + client_host, maximum=60)
+            if request.url.path == "/register":
+                limiter.check("register:" + client_host, maximum=30)
             if kind == "mcp":
                 raw = bearer(request)
                 token = await access(raw, kind)
@@ -416,7 +418,11 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
             await manager.handle_request(scope, receive, send)
 
     app.router.routes.append(Route("/mcp", MCPApp()))
-    registration = ClientRegistrationOptions(enabled=False, valid_scopes=sorted(ALL_SCOPES))
+    registration = ClientRegistrationOptions(
+        enabled=settings.connector_dynamic_registration,
+        valid_scopes=sorted(ALL_SCOPES),
+        default_scopes=sorted(ALL_SCOPES),
+    )
     revocation = RevocationOptions(enabled=True)
     metadata = build_metadata(
         AnyHttpUrl(settings.connector_issuer),
@@ -425,9 +431,9 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
         revocation,
     ).model_dump(mode="json", exclude_none=True)
     # Advertise exactly the method registered for this client, not SDK defaults.
-    metadata["token_endpoint_auth_methods_supported"] = [
-        "client_secret_post" if settings.secure_cookies else "none"
-    ]
+    metadata["token_endpoint_auth_methods_supported"] = ["none"]
+    if settings.secure_cookies and settings.connector_client_secret.get_secret_value():
+        metadata["token_endpoint_auth_methods_supported"].append("client_secret_post")
 
     @app.get("/.well-known/oauth-authorization-server")
     async def authorization_metadata() -> JSONResponse:

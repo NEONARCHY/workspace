@@ -1,5 +1,5 @@
 import re
-from typing import ClassVar
+from typing import ClassVar, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -20,6 +20,8 @@ class ConnectorSettings(Settings):
     connector_client_secret: SecretStr = SecretStr("")
     connector_redirect_uri: str = "https://claude.ai/api/mcp/auth_callback"
     connector_allowed_users: tuple[UUID, ...] = ()
+    connector_access_policy: Literal["selected_users", "all_users"] = "selected_users"
+    connector_dynamic_registration: bool = True
     connector_cursor_key: SecretStr = SecretStr("")
 
     @property
@@ -39,7 +41,6 @@ class ConnectorSettings(Settings):
         issuer = urlsplit(self.connector_issuer)
         database = make_url(self.database_url)
         secrets = (
-            self.connector_client_secret.get_secret_value(),
             self.connector_cursor_key.get_secret_value(),
             self.auth_signing_key.get_secret_value(),
             self.auth_encryption_key.get_secret_value(),
@@ -58,11 +59,22 @@ class ConnectorSettings(Settings):
             or issuer.port not in {None, 443}
             or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", self.connector_client_id)
             or self.connector_redirect_uri != "https://claude.ai/api/mcp/auth_callback"
-            or not self.allowed_users
+            or (self.connector_access_policy == "selected_users" and not self.allowed_users)
             or any(len(secret) < 32 or secret.startswith("replace-with-") for secret in secrets)
+            or (
+                not self.connector_dynamic_registration
+                and len(self.connector_client_secret.get_secret_value()) < 32
+            )
+            or (
+                bool(self.connector_client_secret.get_secret_value())
+                and (
+                    len(self.connector_client_secret.get_secret_value()) < 32
+                    or self.connector_client_secret.get_secret_value().startswith("replace-with-")
+                )
+            )
         ):
             raise ValueError(
-                "Connector requires HTTPS, Claude client credentials and allowed users"
+                "Connector requires HTTPS, secure keys and an explicit user access policy"
             )
 
     def resource(self, kind: str) -> str:
@@ -86,6 +98,7 @@ class PilotSettings(ConnectorSettings):
     connector_redirect_uri: str = "http://127.0.0.1:5192/callback"
     connector_pilot_users: tuple[UUID, ...] = ()
     connector_cursor_key: SecretStr = SecretStr("")
+    connector_dynamic_registration: bool = False
 
     @property
     def allowed_users(self) -> tuple[UUID, ...]:
@@ -116,6 +129,7 @@ class PilotSettings(ConnectorSettings):
             or redirect.username
             or not redirect.port
             or not self.connector_pilot_users
+            or self.connector_access_policy != "selected_users"
             or len(self.connector_cursor_key.get_secret_value()) < 32
         ):
             raise ValueError("Connector pilot requires isolated test DB, loopback and pilot users")

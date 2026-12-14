@@ -769,7 +769,7 @@ def artifacts() -> dict[str, str]:
             "access denied without waiting for token expiry."
         ),
         "registration": (
-            "Pre-registered confidential Claude client; client_secret_post; DCR disabled. "
+            "Constrained Claude public-client DCR; PKCE; per-user consent; no shared secret. "
             "Exact redirects; no arbitrary URLs or metadata fetches into private networks."
         ),
         "transport": (

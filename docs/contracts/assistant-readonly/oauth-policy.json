@@ -34,7 +34,7 @@
     "revokeFamilyOnConfirmedReuse": true
   },
   "revocation": "Every request checks grant and active user; access denied without waiting for token expiry.",
-  "registration": "Pre-registered confidential Claude client; client_secret_post; DCR disabled. Exact redirects; no arbitrary URLs or metadata fetches into private networks.",
+  "registration": "Constrained Claude public-client DCR; PKCE; per-user consent; no shared secret. Exact redirects; no arbitrary URLs or metadata fetches into private networks.",
   "transport": "HTTPS; bearer headers only; validate issuer/resource/expiry/grant on every call.",
   "mcpChallenge": "401 plus resource_metadata; offline_access is not a required protected-resource scope.",
   "oauthErrors": "Standard OAuth JSON, not Assistant ErrorResponse. Authorization errors are not MCP tool success results.",

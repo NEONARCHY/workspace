@@ -58,7 +58,7 @@ PASSWORD = "Fictional-test-password-not-production"
 
 
 @asynccontextmanager
-async def scenario(*, remote=False):
+async def scenario(*, remote=False, self_service=False):
     url = os.environ.get("YUKSALISH_CONNECTOR_TEST_DATABASE_URL")
     if not url:
         pytest.skip("Dedicated YUKSALISH_CONNECTOR_TEST_DATABASE_URL is not configured")
@@ -86,8 +86,12 @@ async def scenario(*, remote=False):
                 **settings.model_dump(),
                 "connector_issuer": "https://workspace-connector.example.invalid",
                 "connector_redirect_uri": "https://claude.ai/api/mcp/auth_callback",
-                "connector_client_secret": SecretStr(secrets.token_urlsafe(40)),
-                "connector_allowed_users": tuple(people.values()),
+                "connector_client_secret": SecretStr(
+                    "" if self_service else secrets.token_urlsafe(40)
+                ),
+                "connector_allowed_users": () if self_service else tuple(people.values()),
+                "connector_access_policy": "all_users" if self_service else "selected_users",
+                "connector_dynamic_registration": True,
             }
         )
     usernames = {key: f"connector-{user_id.hex}" for key, user_id in people.items()}
@@ -255,16 +259,25 @@ async def scenario(*, remote=False):
             yield app, client, settings, people, usernames, task_ids, event_ids, engine
     finally:
         async with engine.begin() as c:
-            owned_grants = select(grants.c.id).where(
-                grants.c.client_id == settings.connector_client_id
+            owned_grants = select(grants.c.id).where(grants.c.user_id.in_(people.values()))
+            owned_clients = (
+                (
+                    await c.execute(
+                        select(grants.c.client_id).where(
+                            grants.c.user_id.in_(people.values()),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
             )
             await c.execute(delete(tokens).where(tokens.c.grant_id.in_(owned_grants)))
             await c.execute(delete(codes).where(codes.c.grant_id.in_(owned_grants)))
+            await c.execute(delete(grants).where(grants.c.user_id.in_(people.values())))
             await c.execute(
-                delete(grants).where(grants.c.client_id == settings.connector_client_id)
-            )
-            await c.execute(
-                delete(requests).where(requests.c.client_id == settings.connector_client_id)
+                delete(requests).where(
+                    requests.c.client_id.in_([*owned_clients, settings.connector_client_id])
+                )
             )
             await c.execute(
                 delete(audit_events).where(audit_events.c.actor_user_id.in_(people.values()))
@@ -366,7 +379,7 @@ async def authorize(client, settings, username, scopes, kind="rest"):
 
 async def grant(client, settings, username, scopes, kind="rest"):
     request = await authorize(client, settings, username, scopes, kind)
-    if settings.secure_cookies:
+    if settings.secure_cookies and settings.connector_client_secret.get_secret_value():
         request["client_secret"] = settings.connector_client_secret.get_secret_value()
     response = await client.post("/token", data=request)
     assert response.status_code == 200
@@ -995,7 +1008,7 @@ def test_remote_configuration_rejects_unsafe_or_incomplete_settings():
         {"connector_issuer": "https://user@workspace.example.invalid"},
         {"connector_redirect_uri": "https://attacker.example.invalid/callback"},
         {"connector_allowed_users": ()},
-        {"connector_client_secret": SecretStr("")},
+        {"connector_client_secret": SecretStr(""), "connector_dynamic_registration": False},
         {"connector_client_secret": SecretStr("replace-with-random-secret-at-least-32-characters")},
         {"connector_cursor_key": SecretStr("short")},
         {"auth_signing_key": SecretStr("development-only-change-me")},
@@ -1025,10 +1038,10 @@ def test_claude_https_oauth_mcp_refresh_and_owner_revocation():
             assert metadata["authorization_servers"] == [settings.oauth_issuer]
             auth = (await client.get("/.well-known/oauth-authorization-server")).json()
             assert auth["issuer"] == settings.oauth_issuer
-            assert auth["token_endpoint_auth_methods_supported"] == ["client_secret_post"]
+            assert auth["token_endpoint_auth_methods_supported"] == ["none", "client_secret_post"]
             assert "offline_access" in auth["scopes_supported"]
             assert auth["code_challenge_methods_supported"] == ["S256"]
-            assert "registration_endpoint" not in auth
+            assert auth["registration_endpoint"] == settings.connector_issuer + "/register"
 
             request = await authorize(
                 client,
@@ -1122,5 +1135,146 @@ def test_claude_https_oauth_mcp_refresh_and_owner_revocation():
             ).status_code == 303
             assert not client.cookies
             assert before == await snapshot(engine)
+
+    asyncio.run(run())
+
+
+def test_every_employee_can_self_connect_without_shared_secret_and_remains_isolated():
+    async def run():
+        async with scenario(remote=True, self_service=True) as (
+            app,
+            client,
+            settings,
+            people,
+            names,
+            task_ids,
+            _,
+            engine,
+        ):
+            assert not settings.allowed_users
+            assert not settings.connector_client_secret.get_secret_value()
+            metadata = (await client.get("/.well-known/oauth-authorization-server")).json()
+            assert metadata["token_endpoint_auth_methods_supported"] == ["none"]
+            registration = {
+                "client_name": "Untrusted client label",
+                "redirect_uris": [settings.connector_redirect_uri],
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "logo_uri": "http://127.0.0.1/private-metadata",
+            }
+            for invalid in [
+                {"redirect_uris": ["https://attacker.example.invalid/callback"]},
+                {"redirect_uris": ["https://claude.ai/api/mcp/auth_callback/extra"]},
+                {"redirect_uris": [settings.connector_redirect_uri, "http://localhost/callback"]},
+                {"token_endpoint_auth_method": "client_secret_post"},
+                {"scope": "workspace.tasks.write"},
+            ]:
+                assert (
+                    await client.post("/register", json={**registration, **invalid})
+                ).status_code == 400
+            registered = await client.post("/register", json=registration)
+            assert registered.status_code == 201
+            info = registered.json()
+            assert not info.get("client_secret")
+            assert not info.get("logo_uri")
+            assert info["client_name"] == "Claude · Yuksalish Workspace"
+            first_id = info["client_id"]
+            assert len(first_id) <= 120
+            # Registration is durable across process restarts without storing untrusted metadata.
+            from yuksalish_api.connector.oauth import Provider
+
+            assert await Provider(engine, settings).get_client(first_id) is not None
+            assert (
+                await app.state.provider.get_client(
+                    first_id[:-1] + ("a" if first_id[-1] != "a" else "b")
+                )
+                is None
+            )
+            other_origin = settings.model_copy(
+                update={"connector_issuer": "https://other.example.invalid"}
+            )
+            assert await Provider(engine, other_origin).get_client(first_id) is None
+            settings.connector_client_id = first_id
+            token1, _ = await grant(
+                client,
+                settings,
+                names["employee"],
+                ["workspace.tasks.read", "offline_access"],
+                "mcp",
+            )
+            second = (await client.post("/register", json=registration)).json()["client_id"]
+            assert second != first_id
+            settings.connector_client_id = second
+            token2, _ = await grant(
+                client, settings, names["other"], ["workspace.tasks.read"], "mcp"
+            )
+            # Resource audience remains strict even for independently registered public clients.
+            assert (
+                await client.get(
+                    PREFIX + "/tasks",
+                    headers={
+                        "Authorization": "Bearer " + token1["access_token"],
+                    },
+                )
+            ).status_code == 401
+
+            async def task_read(access, task_id):
+                client.headers["Authorization"] = "Bearer " + access
+                async with (
+                    streamable_http_client(settings.resource("mcp"), http_client=client) as (
+                        r,
+                        w,
+                        _,
+                    ),
+                    ClientSession(r, w) as session,
+                ):
+                    await session.initialize()
+                    result = await session.call_tool("get_task", {"taskId": str(task_id)})
+                client.headers.pop("Authorization")
+                return result
+
+            assert not (await task_read(token1["access_token"], task_ids[0])).isError
+            assert (await task_read(token1["access_token"], task_ids[2])).isError
+            assert not (await task_read(token2["access_token"], task_ids[2])).isError
+            assert (await task_read(token2["access_token"], task_ids[0])).isError
+            async with engine.connect() as c:
+                own_grant = await c.scalar(
+                    select(tokens.c.grant_id).where(
+                        tokens.c.hash == digest(token1["access_token"]),
+                    )
+                )
+            assert (
+                await client.post(
+                    f"/connector/grants/{own_grant}/revoke",
+                    data={
+                        "csrf": client.cookies.get(CSRF),
+                    },
+                    headers={"Origin": settings.connector_issuer},
+                )
+            ).status_code == 404
+            refresh = await client.post(
+                "/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "client_id": first_id,
+                    "refresh_token": token1["refresh_token"],
+                    "resource": settings.resource("mcp"),
+                },
+            )
+            assert refresh.status_code == 200
+            # Organisation can still restrict or disable access immediately for existing grants.
+            settings.connector_access_policy = "selected_users"
+            settings.connector_allowed_users = (people["employee"],)
+            assert (
+                await client.post(
+                    "/mcp",
+                    json={},
+                    headers={
+                        "Authorization": "Bearer " + token2["access_token"],
+                    },
+                )
+            ).status_code == 401
+            assert not (await task_read(token1["access_token"], task_ids[0])).isError
 
     asyncio.run(run())
