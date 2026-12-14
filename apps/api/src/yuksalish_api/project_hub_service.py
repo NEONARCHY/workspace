@@ -4,10 +4,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import func, insert, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from .auth import AuthenticatedUser
 from .payment_routes import is_payment_deputy
@@ -127,16 +128,25 @@ def _can_view_all_projects(user: AuthenticatedUser) -> bool:
     )
 
 
+def project_portfolio_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
+    if _can_view_all_projects(user):
+        return true()
+    responsible = select(project_hub_people.c.user_id).where(
+        project_hub_people.c.project_id == project_hub_projects.c.id,
+        project_hub_people.c.user_id == user.id,
+        project_hub_people.c.kind == "responsible",
+    ).correlate(project_hub_projects).exists()
+    return or_(project_hub_projects.c.manager_user_id == user.id, responsible)
+
+
 async def _can_view_project_portfolio(
     connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping
 ) -> bool:
     if _can_view_all_projects(user) or user.id == row["manager_user_id"]:
         return True
-    return bool(await connection.scalar(select(project_hub_people.c.user_id).where(
-        project_hub_people.c.project_id == row["id"],
-        project_hub_people.c.user_id == user.id,
-        project_hub_people.c.kind == "responsible",
-    )))
+    return await connection.scalar(select(project_hub_projects.c.id).where(
+        project_hub_projects.c.id == row["id"], project_portfolio_condition(user)
+    )) is not None
 
 
 async def _can_view_project(
@@ -1441,12 +1451,10 @@ async def load_hub(
     connection: AsyncConnection,
     user: AuthenticatedUser,
 ) -> ProjectHubOverview:
-    project_rows = (await connection.execute(
-        select(project_hub_projects).order_by(project_hub_projects.c.updated_at.desc())
+    visible = (await connection.execute(
+        select(project_hub_projects).where(project_portfolio_condition(user))
+        .order_by(project_hub_projects.c.updated_at.desc())
     )).mappings().all()
-    visible = [
-        row for row in project_rows if await _can_view_project_portfolio(connection, user, row)
-    ]
     if not visible:
         return ProjectHubOverview(projects=[], workstreams=[], items=[], requests=[])
     project_ids = [row["id"] for row in visible]

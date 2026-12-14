@@ -6,10 +6,11 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import func, insert, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from . import grant_deadlines
 from .access_control import ModuleAction, ensure_module_action, module_permissions_for_user
@@ -164,23 +165,27 @@ async def _summary(
     )
 
 
+def grant_visibility_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
+    if user.role in {"admin", "superadmin"}:
+        return true()
+    return or_(
+        grant_requests.c.author_user_id == user.id,
+        grant_requests.c.initiator_user_id == user.id,
+        grant_requests.c.assignee_id == user.id,
+        grant_requests.c.leader_user_id == user.id,
+        grant_requests.c.chair_user_id == user.id,
+        grant_requests.c.co_assignee_ids.contains([str(user.id)]),
+    )
+
+
 async def list_grants(
     connection: AsyncConnection,
     user: AuthenticatedUser,
 ) -> list[GrantSummary]:
     await ensure_module_action(connection, user, "grants", "view")
-    statement = select(grant_requests).order_by(grant_requests.c.updated_at.desc())
-    if user.role not in {"admin", "superadmin"}:
-        statement = statement.where(
-            or_(
-                grant_requests.c.author_user_id == user.id,
-                grant_requests.c.initiator_user_id == user.id,
-                grant_requests.c.assignee_id == user.id,
-                grant_requests.c.leader_user_id == user.id,
-                grant_requests.c.chair_user_id == user.id,
-                grant_requests.c.co_assignee_ids.contains([str(user.id)]),
-            )
-        )
+    statement = select(grant_requests).where(grant_visibility_condition(user)).order_by(
+        grant_requests.c.updated_at.desc()
+    )
     rows = (await connection.execute(statement)).mappings().all()
     rights = (await module_permissions_for_user(connection, user))["grants"]
     pending_rows = (await connection.execute(select(grant_deadline_requests).where(

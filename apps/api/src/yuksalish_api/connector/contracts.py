@@ -10,6 +10,16 @@ from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import JsonValue, TypeAdapter
 
 JsonDict = dict[str, JsonValue]
+MODULE_READ_SCOPES = {
+    "workspace.payments.read": "Заявки на оплату, суммы и статусы в пределах моих прав",
+    "workspace.projects.read": "Доступные мне проекты и направления",
+    "workspace.referent.read": "Доступные мне входящие и исходящие письма AI Referent",
+    "workspace.messenger.read": "Доступные мне чаты Workspace и текст сообщений",
+    "workspace.trips.read": "Доступные мне командировки и их статусы",
+    "workspace.leaves.read": "Доступные мне заявки на отпуск и даты",
+    "workspace.grants.read": "Доступные мне заявки на гранты и их статусы",
+    "workspace.calendar.events.read": "Доступные мне события общего календаря",
+}
 SCOPES = frozenset(
     {
         "workspace.identity.read",
@@ -17,6 +27,7 @@ SCOPES = frozenset(
         "workspace.decisions.read",
         "workspace.overview.read",
         "workspace.calendar.read",
+        *MODULE_READ_SCOPES,
     }
 )
 ALL_SCOPES = SCOPES | {"offline_access"}
@@ -27,6 +38,20 @@ SCOPE_LABELS = {
     "workspace.overview.read": "Сводка доступных задач и сроков",
     "workspace.calendar.read": "Встречи, где я организатор или участник",
     "offline_access": "Сохранять подключение до 30 дней без повторного входа",
+    **MODULE_READ_SCOPES,
+}
+MODULE_TOOLS = {
+    "payments": ("workspace.payments.read", "payment_requests"),
+    "projects": ("workspace.projects.read", "project_hub"),
+    "project_workstreams": ("workspace.projects.read", "project_hub"),
+    "referent_letters": ("workspace.referent.read", "ai_referent"),
+    "referent_incoming": ("workspace.referent.read", "ai_referent"),
+    "chats": ("workspace.messenger.read", "messenger"),
+    "chat_messages": ("workspace.messenger.read", "messenger"),
+    "trips": ("workspace.trips.read", "trip_approvals"),
+    "leaves": ("workspace.leaves.read", "leave_approvals"),
+    "grants": ("workspace.grants.read", "grants"),
+    "calendar_history": ("workspace.calendar.events.read", "calendar"),
 }
 TOOL_SPECS = (
     ("get_overview", "OverviewResponse", "EmptyInput", "overview"),
@@ -34,6 +59,25 @@ TOOL_SPECS = (
     ("list_tasks", "TaskListResponse", "TaskListInput", "tasks"),
     ("get_task", "TaskResponse", "TaskInput", "task"),
     ("get_upcoming_meetings", "CalendarListResponse", "CalendarListInput", "calendar"),
+    ("list_calendar_events", "CalendarListResponse", "CalendarListInput", "calendar_history"),
+    ("list_payment_requests", "PaymentListResponse", "ModuleListInput", "payments"),
+    ("list_projects", "ProjectListResponse", "ModuleListInput", "projects"),
+    (
+        "list_project_workstreams", "WorkstreamListResponse", "ProjectWorkstreamInput",
+        "project_workstreams",
+    ),
+    ("list_referent_letters", "ReferentLetterListResponse", "ModuleListInput", "referent_letters"),
+    (
+        "list_referent_incoming",
+        "IncomingLetterListResponse",
+        "ModuleListInput",
+        "referent_incoming",
+    ),
+    ("list_chats", "ChatListResponse", "ModuleListInput", "chats"),
+    ("list_chat_messages", "ChatMessageListResponse", "ChatMessageInput", "chat_messages"),
+    ("list_trips", "TripListResponse", "ModuleListInput", "trips"),
+    ("list_leaves", "LeaveListResponse", "ModuleListInput", "leaves"),
+    ("list_grants", "GrantListResponse", "ModuleListInput", "grants"),
 )
 
 

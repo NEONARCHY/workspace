@@ -18,37 +18,58 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
 from sqlalchemy import delete, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from yuksalish_api.ai_referent_incoming_access import rules as incoming_rules
 from yuksalish_api.auth import load_authenticated_user
 from yuksalish_api.auth_service import encrypt_totp_secret, generate_totp, hash_password
 from yuksalish_api.connector.app import create_connector_app
 from yuksalish_api.connector.config import ConnectorSettings, PilotSettings
-from yuksalish_api.connector.contracts import ALL_SCOPES, validator
+from yuksalish_api.connector.contracts import (
+    ALL_SCOPES,
+    MODULE_READ_SCOPES,
+    MODULE_TOOLS,
+    TOOL_SPECS,
+    validator,
+)
 from yuksalish_api.connector.oauth import digest
 from yuksalish_api.connector.pilot import CSRF, PREFIX, Limiter, create_pilot_app
 from yuksalish_api.connector.read_model import ConnectorError, excerpt
 from yuksalish_api.connector.tables import codes, grants, requests, tokens
+from yuksalish_api.grant_tables import grant_requests
 from yuksalish_api.repository import _task_access_row
 from yuksalish_api.tables import (
+    ai_referent_agents,
+    ai_referent_incoming_letters,
+    ai_referent_letters,
+    approval_requests,
+    approval_templates,
     audit_events,
     auth_sessions,
     auth_totp_factors,
     calendar_event_attendees,
     calendar_events,
+    chat_members,
     chats,
     employee_efficiency_methodologies,
+    hr_settings,
+    leave_requests,
     message_receipts,
     messages,
     module_access_rules,
     personal_preferences,
+    positions,
+    project_hub_projects,
+    project_hub_workstreams,
     task_checklist_items,
     task_deadline_requests,
     task_efficiency_events,
     task_participants,
     task_proposals,
     tasks,
+    trip_requests,
     users,
     workspace_notification_preferences,
     workspace_notifications,
@@ -415,6 +436,9 @@ async def authorize(client, settings, username, scopes, kind="rest"):
         assert response.status_code == 303
         page = await client.get(response.headers["location"])
     assert "Согласие на чтение" in page.text
+    for scope in MODULE_READ_SCOPES.keys() & set(scopes):
+        checkbox = re.search(r'<input[^>]+value="' + re.escape(scope) + r'"[^>]*>', page.text)
+        assert checkbox and "checked" not in checkbox[0]
     response = await client.post(
         "/connector/approve/" + consent_url.rsplit("/", 1)[1],
         data={"csrf": client.cookies.get(CSRF), "scope": scopes},
@@ -444,7 +468,7 @@ async def grant(client, settings, username, scopes, kind="rest"):
     return response.json(), request
 
 
-async def snapshot(engine):
+async def snapshot(engine, *extra):
     result = {}
     async with engine.connect() as c:
         for table in [
@@ -461,6 +485,7 @@ async def snapshot(engine):
             personal_preferences,
             messages,
             message_receipts,
+            *extra,
         ]:
             rows = (await c.execute(select(table))).mappings().all()
             encoded = json.dumps(
@@ -731,7 +756,8 @@ def test_mcp_sdk_tools_and_audience():
             _event_ids,
             _engine,
         ):
-            token, _ = await grant(client, settings, names["manager"], sorted(ALL_SCOPES), "mcp")
+            legacy_scopes = ALL_SCOPES - MODULE_READ_SCOPES.keys()
+            token, _ = await grant(client, settings, names["manager"], sorted(legacy_scopes), "mcp")
             assert (
                 await client.get(
                     PREFIX + "/tasks", headers={"Authorization": "Bearer " + token["access_token"]}
@@ -771,6 +797,237 @@ def test_mcp_sdk_tools_and_audience():
                 validator("TaskResponse").validate(response.structuredContent)
                 denied = await session.call_tool("approve_payment", {})
                 assert denied.isError
+                no_consent = await session.call_tool("list_payment_requests", {})
+                assert no_consent.isError and "insufficient_scope" in str(no_consent.content)
+
+    asyncio.run(run())
+
+
+@asynccontextmanager
+async def module_records(engine, people):
+    now = datetime.now(UTC)
+    day = now.date() + timedelta(days=2)
+    cleanup = []
+    hr_row = None
+    employee, manager, admin = (people[key] for key in ("employee", "manager", "admin"))
+    tag = uuid4().hex[:12]
+    marker = "NEVER_EXPORT_connector_fixture"
+    records = {name: [] for name in (
+        "payments", "projects", "project_workstreams", "referent_letters", "referent_incoming",
+        "chats", "chat_messages", "trips", "leaves", "grants",
+    )}
+    try:
+        async with engine.begin() as c:
+            async def seed(table, **fields):
+                await c.execute(insert(table).values(**fields))
+                cleanup.append(delete(table).where(*(
+                    key == fields[key.name] for key in table.primary_key.columns
+                )))
+
+            async def record(tool, table, **fields):
+                record_id = uuid4()
+                await seed(table, id=record_id, **fields)
+                records[tool].append(str(record_id))
+                return record_id
+
+            for module in sorted({module for _, module in MODULE_TOOLS.values()}):
+                await seed(
+                    module_access_rules, id=uuid4(), subject_type="user", subject_key=str(employee),
+                    module_key=module, permissions={"view": True}, created_by_user_id=admin,
+                    created_at=now, updated_at=now,
+                )
+            position = uuid4()
+            await seed(positions, id=position, name=f"Rais birinchi QA {tag}", is_active=True,
+                       created_at=now, updated_at=now)
+            await c.execute(update(users).where(users.c.id == manager).values(position_id=position))
+            hr_row = (await c.execute(select(hr_settings).where(hr_settings.c.id == 1))).mappings(
+            ).one_or_none()
+            hr = pg_insert(hr_settings).values(id=1, hr_user_id=admin, updated_at=now)
+            await c.execute(hr.on_conflict_do_update(
+                index_elements=[hr_settings.c.id], set_={"hr_user_id": admin, "updated_at": now},
+            ))
+            await seed(
+                ai_referent_agents, agent_id=tag, display_name="QA", last_seen_at=now,
+                created_at=now, updated_at=now,
+            )
+            await seed(
+                incoming_rules, user_id=employee, mode="assigned", updated_at=now,
+                responsibles=[{"agentId": tag, "externalId": "seen"}],
+                updated_by_user_id=admin,
+            )
+            template = uuid4()
+            await seed(
+                approval_templates, id=template, template_key=f"fixture-{tag}", name="QA",
+                request_kind="payment", version=1, status="draft", form_schema={},
+                created_by_user_id=admin, created_at=now,
+            )
+            dates = {"created_at": now, "updated_at": now}
+            for owner, key in ((employee, "seen"), (people["other"], "hidden")):
+                title = f"Connector {tag} {key}"
+                await record(
+                    "payments", approval_requests, title=title, template_id=template,
+                    requester_user_id=owner, responsible_user_id=owner, status="approved",
+                    active_node_keys=[], actor_overrides={}, **dates,
+                    payload={"number": f"101{key}", "amount": 12500, "source_account": marker},
+                )
+                project_id = await record(
+                    "projects", project_hub_projects, code=f"{tag}-{key}", title=title,
+                    manager_user_id=owner, created_by_user_id=owner, **dates,
+                )
+                await record(
+                    "project_workstreams", project_hub_workstreams, project_id=project_id,
+                    title=title, created_by_user_id=owner, **dates,
+                )
+                await record(
+                    "referent_letters", ai_referent_letters, subject=title,
+                    recipient_organization="QA", recipient_address=marker, status="draft",
+                    source="workspace", route="exat", created_by_user_id=owner, **dates,
+                )
+                await record(
+                    "referent_incoming", ai_referent_incoming_letters, agent_id=tag,
+                    external_id=key,
+                    sequence_number=key, responsible_external_id=key, responsible_user_id=employee,
+                    subject=title, source="exat", status="platform_submitted", revision=1,
+                    payload_sha256="a" * 64, **dates,
+                )
+                chat_id = await record(
+                    "chats", chats, kind="group", title=title, created_by_user_id=owner, **dates,
+                )
+                await seed(
+                    chat_members, chat_id=chat_id, user_id=owner, joined_at=now,
+                    history_visible_from=now - timedelta(hours=1), member_role="owner",
+                )
+                await record(
+                    "chat_messages", messages, chat_id=chat_id, author_user_id=owner, body=title,
+                    created_at=now,
+                )
+                if owner == employee:
+                    for sent, deleted_at in ((now - timedelta(hours=2), None), (now, now)):
+                        await seed(messages, id=uuid4(), chat_id=chat_id, author_user_id=owner,
+                                   body=marker, created_at=sent, deleted_at=deleted_at)
+                trip_id = await record(
+                    "trips", trip_requests, requester_user_id=owner, workflow_version=3,
+                    purpose=marker, destination=title, start_date=day, end_date=day,
+                    stage="approved", status="approved", **dates,
+                )
+                if key == "hidden":
+                    hidden_event = uuid4()
+                    await seed(
+                        calendar_events, id=hidden_event, organizer_user_id=owner, title=marker,
+                        event_type="trip", status="scheduled", all_day=True,
+                        trip_request_id=trip_id,
+                        starts_at=now + timedelta(days=2), ends_at=now + timedelta(days=3), **dates,
+                    )
+                await record(
+                    "leaves", leave_requests, requester_user_id=owner, application_text=marker,
+                    application_key=f"{tag}/{key}", application_sha256="b" * 64,
+                    requested_starts_on=day, requested_ends_on=day, status="pending_hr", **dates,
+                )
+                await record(
+                    "grants", grant_requests, creation_hash=uuid4().hex * 2, title=title,
+                    description="QA", author_user_id=owner, initiator_user_id=owner,
+                    assignee_id=owner, co_assignee_ids=[], leader_user_id=manager,
+                    chair_user_id=admin, due_at=now + timedelta(days=5), status="in_progress",
+                    revision=1, checklist=[], result_text=marker, **dates,
+                )
+            await record(
+                "payments", approval_requests, title=f"Connector {tag} another",
+                template_id=template,
+                requester_user_id=employee, responsible_user_id=employee, status="approved",
+                active_node_keys=[], actor_overrides={}, payload={"amount": 8750}, **dates,
+            )
+        yield records, str(hidden_event), tag, marker
+    finally:
+        async with engine.begin() as c:
+            await c.execute(update(users).where(users.c.id == manager).values(position_id=None))
+            if hr_row is None:
+                await c.execute(delete(hr_settings).where(hr_settings.c.id == 1))
+            else:
+                await c.execute(update(hr_settings).where(hr_settings.c.id == 1).values(**hr_row))
+            for statement in reversed(cleanup):
+                await c.execute(statement)
+
+
+def test_mcp_opt_in_modules_share_live_workspace_visibility():
+    async def run():
+        async with (
+            scenario() as (_, client, settings, people, names, _, event_ids, engine),
+            module_records(engine, people) as (records, hidden_event, tag, marker),
+        ):
+            token, _ = await grant(client, settings, names["employee"], sorted(ALL_SCOPES), "mcp")
+            client.headers["Authorization"] = "Bearer " + token["access_token"]
+            business = (
+                approval_requests, project_hub_projects, project_hub_workstreams,
+                ai_referent_letters, ai_referent_incoming_letters, chats, chat_members,
+                trip_requests, leave_requests, grant_requests,
+            )
+            before = await snapshot(engine, *business)
+            async with (
+                streamable_http_client(settings.resource("mcp"), http_client=client) as (
+                    reader, writer, _,
+                ),
+                ClientSession(reader, writer) as session,
+            ):
+                await session.initialize()
+                new_tools = {name for name, _, _, method in TOOL_SPECS if method in MODULE_TOOLS}
+                tools = (await session.list_tools()).tools
+                assert new_tools <= {tool.name for tool in tools}
+                assert all(tool.annotations.readOnlyHint for tool in tools)
+                for tool, schema, _, method in TOOL_SPECS:
+                    if tool not in new_tools:
+                        continue
+                    arguments = {
+                        "chat_messages": {"chatId": records["chats"][0]},
+                        "project_workstreams": {"projectId": records["projects"][0]},
+                    }.get(method, {})
+                    answer = await session.call_tool(tool, arguments)
+                    assert not answer.isError, (tool, answer.content)
+                    body = answer.structuredContent
+                    validator(schema).validate(body)
+                    assert marker not in json.dumps(body)
+                    if method == "calendar_history":
+                        expected = {str(event_id) for event_id in event_ids}
+                        assert expected <= {item["id"] for item in body["data"]}
+                        assert hidden_event not in {item["id"] for item in body["data"]}
+                        continue
+                    expected = {records[method][0]}
+                    if method == "payments":
+                        expected.add(records[method][2])
+                        payment = next(
+                            item for item in body["data"] if item["id"] == records[method][0]
+                        )
+                        assert payment["amount"] == "12500" and payment["number"] == "101seen"
+                    assert {item["id"] for item in body["data"]} == expected, tool
+
+                for tool, arguments in (
+                    ("list_chat_messages", {"chatId": records["chats"][1]}),
+                    ("list_project_workstreams", {"projectId": records["projects"][1]}),
+                ):
+                    denied = await session.call_tool(tool, arguments)
+                    assert denied.isError and "not_found" in str(denied.content)
+                args = {"q": tag, "limit": 1}
+                first = (await session.call_tool("list_payment_requests", args)).structuredContent
+                assert first["page"]["hasMore"]
+                args["cursor"] = first["page"]["nextCursor"]
+                second = (await session.call_tool("list_payment_requests", args)).structuredContent
+                assert {first["data"][0]["id"], second["data"][0]["id"]} == {
+                    records["payments"][0], records["payments"][2],
+                }
+                invalid = await session.call_tool("list_projects", args)
+                assert invalid.isError and "invalid_cursor" in str(invalid.content)
+                assert await snapshot(engine, *business) == before
+                async with engine.begin() as c:
+                    await c.execute(
+                        update(module_access_rules).where(
+                            module_access_rules.c.subject_key == str(people["employee"]),
+                            module_access_rules.c.module_key == "payment_requests",
+                        ).values(permissions={"view": False})
+                    )
+                assert "list_payment_requests" not in {
+                    tool.name for tool in (await session.list_tools()).tools
+                }
+                denied = await session.call_tool("list_payment_requests", {})
+                assert denied.isError and "permission_denied" in str(denied.content)
 
     asyncio.run(run())
 
