@@ -1,0 +1,2035 @@
+{
+  "status": "opt_in_read_only",
+  "tools": [
+    {
+      "name": "get_overview",
+      "description": "Read permitted task counters, deadlines and attention items. No financial data.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/EmptyInput",
+        "$defs": {
+          "EmptyInput": {
+            "type": "object",
+            "additionalProperties": false
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/OverviewResponse",
+        "$defs": {
+          "Availability": {
+            "enum": [
+              "available",
+              "scope_missing",
+              "permission_denied",
+              "excluded"
+            ]
+          },
+          "Counter": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "state",
+              "value"
+            ],
+            "properties": {
+              "state": {
+                "$ref": "#/$defs/Availability"
+              },
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "state": {
+                      "const": "available"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "value": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "value": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "ExcludedCoverage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "payments",
+              "grants",
+              "messenger",
+              "hr",
+              "attendance",
+              "attachments",
+              "correspondence"
+            ],
+            "properties": {
+              "payments": {
+                "const": "excluded"
+              },
+              "grants": {
+                "const": "excluded"
+              },
+              "messenger": {
+                "const": "excluded"
+              },
+              "hr": {
+                "const": "excluded"
+              },
+              "attendance": {
+                "const": "excluded"
+              },
+              "attachments": {
+                "const": "excluded"
+              },
+              "correspondence": {
+                "const": "excluded"
+              }
+            }
+          },
+          "LocalTimestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "T.*\\+05:00$"
+          },
+          "Meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaVersion",
+              "requestId",
+              "generatedAt",
+              "timezone",
+              "readOnly"
+            ],
+            "properties": {
+              "schemaVersion": {
+                "const": "1.0"
+              },
+              "requestId": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "generatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "timezone": {
+                "const": "Asia/Tashkent"
+              },
+              "readOnly": {
+                "const": true
+              }
+            }
+          },
+          "NullableTimestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "OverviewData": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "taskCounters",
+              "decisionCounters",
+              "attentionItems",
+              "coverage"
+            ],
+            "properties": {
+              "taskCounters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "active",
+                  "overdue",
+                  "dueToday",
+                  "dueNextSevenDays",
+                  "awaitingReviewInTeam"
+                ],
+                "properties": {
+                  "active": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "overdue": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "dueToday": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "dueNextSevenDays": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "awaitingReviewInTeam": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "decisionCounters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "task_result_review",
+                  "task_deadline_request",
+                  "task_creation_request",
+                  "calendar_invitation"
+                ],
+                "properties": {
+                  "task_result_review": {
+                    "$ref": "#/$defs/Counter"
+                  },
+                  "task_deadline_request": {
+                    "$ref": "#/$defs/Counter"
+                  },
+                  "task_creation_request": {
+                    "$ref": "#/$defs/Counter"
+                  },
+                  "calendar_invitation": {
+                    "$ref": "#/$defs/Counter"
+                  }
+                }
+              },
+              "attentionItems": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "taskId",
+                    "title",
+                    "reason",
+                    "dueAt",
+                    "webUrl"
+                  ],
+                  "properties": {
+                    "taskId": {
+                      "$ref": "#/$defs/Uuid"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "reason": {
+                      "enum": [
+                        "overdue",
+                        "due_today",
+                        "due_soon",
+                        "awaiting_my_review",
+                        "urgent_priority",
+                        "high_priority"
+                      ]
+                    },
+                    "dueAt": {
+                      "$ref": "#/$defs/NullableTimestamp"
+                    },
+                    "webUrl": {
+                      "$ref": "#/$defs/WebUrl"
+                    }
+                  }
+                }
+              },
+              "coverage": {
+                "$ref": "#/$defs/ExcludedCoverage"
+              }
+            }
+          },
+          "OverviewResponse": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "data",
+              "meta"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/OverviewData"
+              },
+              "meta": {
+                "$ref": "#/$defs/Meta"
+              }
+            }
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "WebUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://workspace\\.opinions\\.uz/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-scopeAlternatives": [
+        [
+          "workspace.overview.read",
+          "workspace.tasks.read"
+        ]
+      ]
+    },
+    {
+      "name": "get_decision_queue",
+      "description": "List my pending task reviews, deadline requests and meeting invitations. Read only: possibleDecisions are labels, never permission to perform actions.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/DecisionListInput",
+        "$defs": {
+          "DecisionListInput": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/PageInput"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/DecisionType"
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "DecisionType": {
+            "enum": [
+              "task_result_review",
+              "task_deadline_request",
+              "task_creation_request",
+              "calendar_invitation"
+            ]
+          },
+          "PageInput": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 20
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/DecisionListResponse",
+        "$defs": {
+          "Availability": {
+            "enum": [
+              "available",
+              "scope_missing",
+              "permission_denied",
+              "excluded"
+            ]
+          },
+          "CreationDecision": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DecisionFields"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "task_creation_request"
+                  },
+                  "target": {
+                    "properties": {
+                      "type": {
+                        "const": "task_proposal"
+                      }
+                    }
+                  },
+                  "summary": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "proposedDueAt",
+                      "proposedAssignee"
+                    ],
+                    "properties": {
+                      "proposedDueAt": {
+                        "$ref": "#/$defs/NullableTimestamp"
+                      },
+                      "proposedAssignee": {
+                        "$ref": "#/$defs/PersonRef"
+                      }
+                    }
+                  },
+                  "possibleDecisions": {
+                    "items": {
+                      "enum": [
+                        "approve",
+                        "reject"
+                      ]
+                    },
+                    "contains": {
+                      "const": "reject"
+                    },
+                    "minItems": 1,
+                    "maxItems": 2
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "DeadlineDecision": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DecisionFields"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "task_deadline_request"
+                  },
+                  "target": {
+                    "properties": {
+                      "type": {
+                        "const": "task"
+                      }
+                    }
+                  },
+                  "summary": {
+                    "$ref": "#/$defs/DeadlineSummary"
+                  },
+                  "possibleDecisions": {
+                    "items": {
+                      "enum": [
+                        "approve",
+                        "reject"
+                      ]
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "DeadlineFields": {
+            "type": "object",
+            "required": [
+              "currentDueAt",
+              "proposedDueAt",
+              "reason"
+            ],
+            "properties": {
+              "currentDueAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "proposedDueAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "reason": {
+                "$ref": "#/$defs/ShortExcerpt"
+              }
+            }
+          },
+          "DeadlineSummary": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DeadlineFields"
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "Decision": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/ReviewDecision"
+              },
+              {
+                "$ref": "#/$defs/DeadlineDecision"
+              },
+              {
+                "$ref": "#/$defs/CreationDecision"
+              },
+              {
+                "$ref": "#/$defs/InvitationDecision"
+              }
+            ]
+          },
+          "DecisionCoverage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "task_result_review",
+              "task_deadline_request",
+              "task_creation_request",
+              "calendar_invitation"
+            ],
+            "properties": {
+              "task_result_review": {
+                "$ref": "#/$defs/Availability"
+              },
+              "task_deadline_request": {
+                "$ref": "#/$defs/Availability"
+              },
+              "task_creation_request": {
+                "$ref": "#/$defs/Availability"
+              },
+              "calendar_invitation": {
+                "$ref": "#/$defs/Availability"
+              }
+            }
+          },
+          "DecisionFields": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "target",
+              "title",
+              "initiator",
+              "assignee",
+              "deadline",
+              "waitingSince",
+              "summary",
+              "possibleDecisions",
+              "executionAllowed",
+              "webUrl"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "type": {
+                "$ref": "#/$defs/DecisionType"
+              },
+              "target": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "type",
+                  "id"
+                ],
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "task",
+                      "task_proposal",
+                      "calendar_event"
+                    ]
+                  },
+                  "id": {
+                    "$ref": "#/$defs/Uuid"
+                  }
+                }
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "initiator": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "assignee": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PersonRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deadline": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "waitingSince": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "summary": {
+                "type": "object"
+              },
+              "possibleDecisions": {
+                "type": "array",
+                "uniqueItems": true
+              },
+              "executionAllowed": {
+                "const": false
+              },
+              "webUrl": {
+                "$ref": "#/$defs/WebUrl"
+              }
+            }
+          },
+          "DecisionListResponse": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "data",
+              "meta",
+              "page"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "items",
+                  "coverage"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "$ref": "#/$defs/Decision"
+                    }
+                  },
+                  "coverage": {
+                    "$ref": "#/$defs/DecisionCoverage"
+                  }
+                }
+              },
+              "meta": {
+                "$ref": "#/$defs/Meta"
+              },
+              "page": {
+                "$ref": "#/$defs/Page"
+              }
+            }
+          },
+          "DecisionType": {
+            "enum": [
+              "task_result_review",
+              "task_deadline_request",
+              "task_creation_request",
+              "calendar_invitation"
+            ]
+          },
+          "InvitationDecision": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DecisionFields"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "calendar_invitation"
+                  },
+                  "target": {
+                    "properties": {
+                      "type": {
+                        "const": "calendar_event"
+                      }
+                    }
+                  },
+                  "summary": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "startsAt",
+                      "endsAt",
+                      "myAttendanceStatus"
+                    ],
+                    "properties": {
+                      "startsAt": {
+                        "$ref": "#/$defs/LocalTimestamp"
+                      },
+                      "endsAt": {
+                        "$ref": "#/$defs/LocalTimestamp"
+                      },
+                      "myAttendanceStatus": {
+                        "const": "pending"
+                      }
+                    }
+                  },
+                  "possibleDecisions": {
+                    "items": {
+                      "enum": [
+                        "accepted",
+                        "declined"
+                      ]
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "LocalTimestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "T.*\\+05:00$"
+          },
+          "Meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaVersion",
+              "requestId",
+              "generatedAt",
+              "timezone",
+              "readOnly"
+            ],
+            "properties": {
+              "schemaVersion": {
+                "const": "1.0"
+              },
+              "requestId": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "generatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "timezone": {
+                "const": "Asia/Tashkent"
+              },
+              "readOnly": {
+                "const": true
+              }
+            }
+          },
+          "NullableTimestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Page": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "limit",
+              "nextCursor",
+              "hasMore"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "hasMore": {
+                "type": "boolean"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": false
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "PersonRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "ReviewDecision": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DecisionFields"
+              },
+              {
+                "properties": {
+                  "type": {
+                    "const": "task_result_review"
+                  },
+                  "target": {
+                    "properties": {
+                      "type": {
+                        "const": "task"
+                      }
+                    }
+                  },
+                  "summary": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "taskStatus",
+                      "hasResult"
+                    ],
+                    "properties": {
+                      "taskStatus": {
+                        "const": "awaiting_review"
+                      },
+                      "hasResult": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "possibleDecisions": {
+                    "items": {
+                      "enum": [
+                        "accept",
+                        "return"
+                      ]
+                    },
+                    "minItems": 2,
+                    "maxItems": 2
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "ShortExcerpt": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/TextExcerpt"
+              },
+              {
+                "properties": {
+                  "text": {
+                    "maxLength": 800
+                  }
+                }
+              }
+            ]
+          },
+          "TextExcerpt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "truncated",
+              "totalChars"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "totalChars": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "WebUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://workspace\\.opinions\\.uz/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-scopeAlternatives": [
+        [
+          "workspace.decisions.read",
+          "workspace.tasks.read"
+        ],
+        [
+          "workspace.decisions.read",
+          "workspace.calendar.read"
+        ]
+      ]
+    },
+    {
+      "name": "list_tasks",
+      "description": "Search permitted tasks; paginate and filter by status, priority and deadline.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/TaskListInput",
+        "$defs": {
+          "PageInput": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 20
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          },
+          "TaskListInput": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/PageInput"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "q": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "status": {
+                    "$ref": "#/$defs/TaskStatus"
+                  },
+                  "assigneeId": {
+                    "$ref": "#/$defs/Uuid"
+                  },
+                  "authorId": {
+                    "$ref": "#/$defs/Uuid"
+                  },
+                  "overdue": {
+                    "type": "boolean"
+                  },
+                  "dueBefore": {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  "dueAfter": {
+                    "$ref": "#/$defs/Timestamp"
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "TaskStatus": {
+            "enum": [
+              "new",
+              "in_progress",
+              "awaiting_review",
+              "completed",
+              "overdue",
+              "cancelled"
+            ]
+          },
+          "Timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "[Tt].*(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/TaskListResponse",
+        "$defs": {
+          "LocalTimestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "T.*\\+05:00$"
+          },
+          "Meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaVersion",
+              "requestId",
+              "generatedAt",
+              "timezone",
+              "readOnly"
+            ],
+            "properties": {
+              "schemaVersion": {
+                "const": "1.0"
+              },
+              "requestId": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "generatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "timezone": {
+                "const": "Asia/Tashkent"
+              },
+              "readOnly": {
+                "const": true
+              }
+            }
+          },
+          "NullableTimestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Page": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "limit",
+              "nextCursor",
+              "hasMore"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "hasMore": {
+                "type": "boolean"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": false
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "PersonRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "TaskFields": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "status",
+              "priority",
+              "author",
+              "assignee",
+              "startsAt",
+              "dueAt",
+              "isOverdue",
+              "checklistDone",
+              "checklistTotal",
+              "updatedAt",
+              "webUrl"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "status": {
+                "$ref": "#/$defs/TaskStatus"
+              },
+              "priority": {
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
+              "author": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "assignee": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "startsAt": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "dueAt": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "isOverdue": {
+                "type": "boolean"
+              },
+              "checklistDone": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "checklistTotal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "updatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "webUrl": {
+                "$ref": "#/$defs/WebUrl"
+              }
+            }
+          },
+          "TaskListResponse": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "data",
+              "meta",
+              "page"
+            ],
+            "properties": {
+              "data": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "$ref": "#/$defs/TaskSummary"
+                }
+              },
+              "meta": {
+                "$ref": "#/$defs/Meta"
+              },
+              "page": {
+                "$ref": "#/$defs/Page"
+              }
+            }
+          },
+          "TaskStatus": {
+            "enum": [
+              "new",
+              "in_progress",
+              "awaiting_review",
+              "completed",
+              "overdue",
+              "cancelled"
+            ]
+          },
+          "TaskSummary": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/TaskFields"
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "WebUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://workspace\\.opinions\\.uz/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-scopeAlternatives": [
+        [
+          "workspace.tasks.read"
+        ]
+      ]
+    },
+    {
+      "name": "get_task",
+      "description": "Read one permitted task, with bounded description, result, checklist and participants.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/TaskInput",
+        "$defs": {
+          "TaskInput": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "taskId"
+            ],
+            "properties": {
+              "taskId": {
+                "$ref": "#/$defs/Uuid"
+              }
+            }
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/TaskResponse",
+        "$defs": {
+          "ChecklistCollection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "items",
+              "totalCount",
+              "truncated"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "title",
+                    "isCompleted"
+                  ],
+                  "properties": {
+                    "id": {
+                      "$ref": "#/$defs/Uuid"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "isCompleted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            }
+          },
+          "DeadlineFields": {
+            "type": "object",
+            "required": [
+              "currentDueAt",
+              "proposedDueAt",
+              "reason"
+            ],
+            "properties": {
+              "currentDueAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "proposedDueAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "reason": {
+                "$ref": "#/$defs/ShortExcerpt"
+              }
+            }
+          },
+          "LocalTimestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "T.*\\+05:00$"
+          },
+          "Meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaVersion",
+              "requestId",
+              "generatedAt",
+              "timezone",
+              "readOnly"
+            ],
+            "properties": {
+              "schemaVersion": {
+                "const": "1.0"
+              },
+              "requestId": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "generatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "timezone": {
+                "const": "Asia/Tashkent"
+              },
+              "readOnly": {
+                "const": true
+              }
+            }
+          },
+          "NullableResult": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ResultExcerpt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "NullableTimestamp": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "Participant": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "user",
+              "role"
+            ],
+            "properties": {
+              "user": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "role": {
+                "enum": [
+                  "co_assignee",
+                  "observer"
+                ]
+              }
+            }
+          },
+          "ParticipantCollection": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "items",
+              "totalCount",
+              "truncated"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "$ref": "#/$defs/Participant"
+                }
+              },
+              "totalCount": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            }
+          },
+          "PendingDeadlineRequest": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/DeadlineFields"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "requestedAt"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/Uuid"
+                  },
+                  "requestedAt": {
+                    "$ref": "#/$defs/LocalTimestamp"
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "PersonRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "ResultExcerpt": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/TextExcerpt"
+              },
+              {
+                "properties": {
+                  "text": {
+                    "maxLength": 3000
+                  }
+                }
+              }
+            ]
+          },
+          "ShortExcerpt": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/TextExcerpt"
+              },
+              {
+                "properties": {
+                  "text": {
+                    "maxLength": 800
+                  }
+                }
+              }
+            ]
+          },
+          "TaskDetail": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/TaskFields"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "description",
+                  "participants",
+                  "checklist",
+                  "resultText",
+                  "pendingDeadlineRequest"
+                ],
+                "properties": {
+                  "description": {
+                    "$ref": "#/$defs/TextExcerpt"
+                  },
+                  "participants": {
+                    "$ref": "#/$defs/ParticipantCollection"
+                  },
+                  "checklist": {
+                    "$ref": "#/$defs/ChecklistCollection"
+                  },
+                  "resultText": {
+                    "$ref": "#/$defs/NullableResult"
+                  },
+                  "pendingDeadlineRequest": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/PendingDeadlineRequest"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "TaskFields": {
+            "type": "object",
+            "required": [
+              "id",
+              "title",
+              "status",
+              "priority",
+              "author",
+              "assignee",
+              "startsAt",
+              "dueAt",
+              "isOverdue",
+              "checklistDone",
+              "checklistTotal",
+              "updatedAt",
+              "webUrl"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500
+              },
+              "status": {
+                "$ref": "#/$defs/TaskStatus"
+              },
+              "priority": {
+                "enum": [
+                  "low",
+                  "normal",
+                  "high",
+                  "urgent"
+                ]
+              },
+              "author": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "assignee": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "startsAt": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "dueAt": {
+                "$ref": "#/$defs/NullableTimestamp"
+              },
+              "isOverdue": {
+                "type": "boolean"
+              },
+              "checklistDone": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "checklistTotal": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "updatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "webUrl": {
+                "$ref": "#/$defs/WebUrl"
+              }
+            }
+          },
+          "TaskResponse": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "data",
+              "meta"
+            ],
+            "properties": {
+              "data": {
+                "$ref": "#/$defs/TaskDetail"
+              },
+              "meta": {
+                "$ref": "#/$defs/Meta"
+              }
+            }
+          },
+          "TaskStatus": {
+            "enum": [
+              "new",
+              "in_progress",
+              "awaiting_review",
+              "completed",
+              "overdue",
+              "cancelled"
+            ]
+          },
+          "TextExcerpt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "truncated",
+              "totalChars"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "totalChars": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "WebUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://workspace\\.opinions\\.uz/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-scopeAlternatives": [
+        [
+          "workspace.tasks.read"
+        ]
+      ]
+    },
+    {
+      "name": "get_upcoming_meetings",
+      "description": "List my upcoming meetings within at most 31 days. Only events I organize or attend; no other calendars.",
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/CalendarListInput",
+        "$defs": {
+          "CalendarListInput": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/PageInput"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/Timestamp"
+                  },
+                  "attendanceStatus": {
+                    "enum": [
+                      "accepted",
+                      "pending",
+                      "declined"
+                    ]
+                  }
+                }
+              }
+            ],
+            "unevaluatedProperties": false
+          },
+          "PageInput": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "default": 20
+              },
+              "cursor": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              }
+            }
+          },
+          "Timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "[Tt].*(?:[Zz]|[+-][0-9]{2}:[0-9]{2})$"
+          }
+        }
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "$ref": "#/$defs/CalendarListResponse",
+        "$defs": {
+          "CalendarItem": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "organizer",
+              "startsAt",
+              "endsAt",
+              "allDay",
+              "location",
+              "myAttendanceStatus",
+              "webUrl"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "organizer": {
+                "$ref": "#/$defs/PersonRef"
+              },
+              "startsAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "endsAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "allDay": {
+                "type": "boolean"
+              },
+              "location": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "myAttendanceStatus": {
+                "enum": [
+                  "accepted",
+                  "pending",
+                  "declined",
+                  null
+                ]
+              },
+              "webUrl": {
+                "$ref": "#/$defs/WebUrl"
+              }
+            }
+          },
+          "CalendarListResponse": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "data",
+              "meta",
+              "page"
+            ],
+            "properties": {
+              "data": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "$ref": "#/$defs/CalendarItem"
+                }
+              },
+              "meta": {
+                "$ref": "#/$defs/Meta"
+              },
+              "page": {
+                "$ref": "#/$defs/Page"
+              }
+            }
+          },
+          "LocalTimestamp": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "T.*\\+05:00$"
+          },
+          "Meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "schemaVersion",
+              "requestId",
+              "generatedAt",
+              "timezone",
+              "readOnly"
+            ],
+            "properties": {
+              "schemaVersion": {
+                "const": "1.0"
+              },
+              "requestId": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "generatedAt": {
+                "$ref": "#/$defs/LocalTimestamp"
+              },
+              "timezone": {
+                "const": "Asia/Tashkent"
+              },
+              "readOnly": {
+                "const": true
+              }
+            }
+          },
+          "Page": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "limit",
+              "nextCursor",
+              "hasMore"
+            ],
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "hasMore": {
+                "type": "boolean"
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": true
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "hasMore": {
+                      "const": false
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "nextCursor": {
+                      "type": "null"
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "PersonRef": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Uuid"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            }
+          },
+          "Uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "WebUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri",
+                "maxLength": 2048,
+                "pattern": "^https://workspace\\.opinions\\.uz/"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "x-scopeAlternatives": [
+        [
+          "workspace.calendar.read"
+        ]
+      ]
+    }
+  ]
+}

@@ -80,7 +80,8 @@ jobs:
       - run: alembic -c apps/api/alembic.ini upgrade head
       - run: ruff check .
       - run: mypy apps modules
-      - run: pytest
+      - name: Verify OAuth and read-only MCP on an isolated database
+        run: python scripts/check_connector_pilot.py --full-suite
       - name: Verify personal development database isolation guards
         run: python -m unittest discover -s scripts/dev -p "test_bootstrap_local.py"
       # Applied Alembic migrations are immutable and contain reviewed, trusted SQL literals.
