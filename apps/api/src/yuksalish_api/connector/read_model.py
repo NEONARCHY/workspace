@@ -21,7 +21,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..access_control import module_permissions_for_user
 from ..auth import AuthenticatedUser
-from ..repository import _task_access_row
+from ..repository import _task_access_row, _trip_visibility_condition, _trip_visibility_people
 from ..tables import (
     calendar_event_attendees as attendees,
 )
@@ -31,6 +31,7 @@ from ..tables import (
 from ..tables import (
     departments,
     tasks,
+    trip_requests,
     users,
 )
 from ..tables import (
@@ -50,7 +51,7 @@ from ..tables import (
 )
 from ..task_visibility import task_visibility_condition
 from .config import ConnectorSettings
-from .contracts import TOOL_SPECS, JsonDict, obj, validator
+from .contracts import MODULE_TOOLS, TOOL_SPECS, JsonDict, obj, validator
 from .oauth import ReadToken
 
 LOCAL = ZoneInfo("Asia/Tashkent")
@@ -183,6 +184,12 @@ class ReadModel:
             result.append("get_upcoming_meetings")
         if any(self.category(kind) == "available" for kind in KINDS):
             result.append("get_decision_queue")
+        result.extend(
+            name for name, _, _, method in TOOL_SPECS
+            if method in MODULE_TOOLS
+            and MODULE_TOOLS[method][0] in self.scopes
+            and self.can(MODULE_TOOLS[method][1])
+        )
         return sorted(result)
 
     def cursor_context(self, method: str, query: Mapping[str, object]) -> str:
@@ -467,10 +474,14 @@ class ReadModel:
         item.update(obj(extra_fields))
         return obj({"data": item})
 
-    async def personal_events(self, query: Mapping[str, object]) -> JsonDict:
-        self.demand(["workspace.calendar.read"], "calendar")
+    async def calendar_events(
+        self, query: Mapping[str, object], *, shared: bool = False
+    ) -> JsonDict:
+        method = "calendar_history" if shared else "calendar"
+        scope = "workspace.calendar.events.read" if shared else "workspace.calendar.read"
+        self.demand([scope], "calendar")
         # Anchor the default time window to the first page, carried inside its signed key.
-        cursor = self.decode_cursor("calendar", query)
+        cursor = self.decode_cursor(method, query)
         start = parse_timestamp(query["from"]) if "from" in query else self.anchor
         end = parse_timestamp(query["to"]) if "to" in query else start + timedelta(days=7)
         if not timedelta(0) < end - start <= timedelta(days=31):
@@ -485,11 +496,24 @@ class ReadModel:
         )
         statement = select(events, my_status.label("my_status")).where(
             events.c.status == "scheduled",
-            events.c.ends_at > self.now,
             events.c.starts_at < end,
             events.c.ends_at > start,
-            or_(events.c.organizer_user_id == self.user.id, my_status.is_not(None)),
         )
+        if shared:
+            trip_scope: ColumnElement[bool] = events.c.trip_request_id.is_(None)
+            if self.can("trip_approvals"):
+                trip_people = await _trip_visibility_people(self.c)
+                trip_scope = or_(
+                    trip_scope, events.c.trip_request_id.in_(select(trip_requests.c.id).where(
+                        _trip_visibility_condition(self.user, *trip_people)
+                    )),
+                )
+            statement = statement.where(trip_scope)
+        else:
+            statement = statement.where(
+                events.c.ends_at > self.now,
+                or_(events.c.organizer_user_id == self.user.id, my_status.is_not(None)),
+            )
         if "attendanceStatus" in query:
             statement = statement.where(my_status == query["attendanceStatus"])
         else:
@@ -518,6 +542,7 @@ class ReadModel:
                 {
                     "id": str(r["id"]),
                     "title": r["title"],
+                    "eventType": r["event_type"],
                     "organizer": people[r["organizer_user_id"]],
                     "startsAt": stamp(r["starts_at"]),
                     "endsAt": stamp(r["ends_at"]),
@@ -533,7 +558,7 @@ class ReadModel:
             {
                 "data": items,
                 "page": self.page(
-                    "calendar",
+                    method,
                     query,
                     len(rows) > limit,
                     [rows[limit - 1]["starts_at"].isoformat(), str(rows[limit - 1]["id"])]
@@ -889,9 +914,15 @@ class ReadModel:
         elif method == "task":
             result = await self.task_detail(UUID(str(query["taskId"])))
         elif method == "calendar":
-            result = await self.personal_events(query)
+            result = await self.calendar_events(query)
+        elif method == "calendar_history":
+            result = await self.calendar_events(query, shared=True)
         elif method == "decisions":
             result = await self.decisions(query)
+        elif method in MODULE_TOOLS:
+            from .module_reads import query_module
+
+            result = await query_module(self, method, query)
         else:
             result = await self.overview()
         result["meta"] = obj(

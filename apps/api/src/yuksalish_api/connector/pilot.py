@@ -43,6 +43,7 @@ from ..web_security import token_hash
 from .config import ConnectorSettings, PilotSettings
 from .contracts import (
     ALL_SCOPES,
+    MODULE_READ_SCOPES,
     SCOPE_LABELS,
     SCOPES,
     TOOL_SPECS,
@@ -554,13 +555,15 @@ small{font-size:12px}h1{font-size:26px}label{overflow-wrap:anywhere}
                 f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
             )
             for scope in scopes:
+                checked = "" if scope in MODULE_READ_SCOPES else " checked"
                 body += (
-                    f'<label><input type="checkbox" name="scope" value="{escape(scope)}" '
-                    f"checked> {escape(SCOPE_LABELS[scope])}</label>"
+                    f'<label><input type="checkbox" name="scope" value="{escape(scope)}"'
+                    f"{checked}> {escape(SCOPE_LABELS[scope])}</label>"
                 )
             body += (
-                "<p>Разрешения не повышают роль. Подписание, оплаты, письма и изменение "
-                "задач недоступны.</p><button>Разрешить выбранное чтение</button></form>"
+                "<p>Выбранные данные передаются в Claude в пределах ваших прав. "
+                "Подключение предназначено для чтения.</p>"
+                "<button>Разрешить выбранное чтение</button></form>"
                 '<p><a href="/connector/account">Не подключать · мои подключения</a></p>'
             )
             return html(body)

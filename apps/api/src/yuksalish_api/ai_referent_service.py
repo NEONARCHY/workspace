@@ -8,10 +8,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, and_, cast, delete, false, func, insert, or_, select, update
+from sqlalchemy import String, and_, cast, delete, false, func, insert, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 
 from .access_control import ensure_module_action, module_permissions_for_user
 from .ai_referent_audio import audio_response, decision_audio
@@ -615,6 +616,33 @@ async def create_letter(
     return await _response(connection, await _letter_row(connection, letter_id), current_user)
 
 
+def outgoing_visibility_condition(
+    current_user: AuthenticatedUser, *, may_operate: bool
+) -> ColumnElement[bool]:
+    if may_view_all_workspace_letters(current_user):
+        return true()
+    participants = or_(
+        ai_referent_letters.c.created_by_user_id == current_user.id,
+        ai_referent_letters.c.reviewer_user_id == current_user.id,
+        ai_referent_letters.c.final_reviewer_user_id == current_user.id,
+        ai_referent_letters.c.initial_reviewer_user_id == current_user.id,
+    )
+    non_sent = and_(ai_referent_letters.c.status != "sent", participants)
+    if may_operate:
+        non_sent = or_(
+            non_sent,
+            ai_referent_letters.c.status.in_(OPERATOR_VISIBLE_STATUSES),
+            and_(
+                ai_referent_letters.c.is_mailing.is_(True),
+                ai_referent_letters.c.status.in_(MAILING_OPERATOR_STATUSES),
+            ),
+        )
+    sent = ai_referent_letters.c.status == "sent"
+    if not _may_view_all_sent(current_user) and not may_operate:
+        sent = and_(sent, ai_referent_letters.c.created_by_user_id == current_user.id)
+    return or_(sent, non_sent)
+
+
 async def load_letters(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
@@ -678,30 +706,10 @@ async def load_letters(
             statement = statement.where(
                 ai_referent_letters.c.created_by_user_id == current_user.id
             )
-    elif not may_view_all_workspace_letters(current_user):
-        participants = or_(
-            ai_referent_letters.c.created_by_user_id == current_user.id,
-            ai_referent_letters.c.reviewer_user_id == current_user.id,
-            ai_referent_letters.c.final_reviewer_user_id == current_user.id,
-            ai_referent_letters.c.initial_reviewer_user_id == current_user.id,
-        )
-        may_operate = permissions.get("ai_referent", {}).get("admin", False)
-        non_sent = and_(ai_referent_letters.c.status != "sent", participants)
-        if may_operate:
-            non_sent = or_(
-                non_sent,
-                ai_referent_letters.c.status.in_(OPERATOR_VISIBLE_STATUSES),
-                and_(
-                    ai_referent_letters.c.is_mailing.is_(True),
-                    ai_referent_letters.c.status.in_(MAILING_OPERATOR_STATUSES),
-                ),
-            )
-        sent = ai_referent_letters.c.status == "sent"
-        if not _may_view_all_sent(current_user) and not may_operate:
-            sent = and_(sent, ai_referent_letters.c.created_by_user_id == current_user.id)
-        statement = statement.where(
-            or_(sent, non_sent)
-        )
+    else:
+        statement = statement.where(outgoing_visibility_condition(
+            current_user, may_operate=permissions.get("ai_referent", {}).get("admin", False)
+        ))
     if status:
         statement = statement.where(ai_referent_letters.c.status == status)
     if active_only:
