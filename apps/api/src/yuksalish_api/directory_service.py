@@ -34,6 +34,8 @@ from .position_policy import (
     is_executive_leader,
     is_human_resources_position,
 )
+from .saas_access import ensure_licensed_module, settings_from_connection
+from .saas_policy import tenant_module_enabled
 from .tables import (
     audit_events,
     auth_invitations,
@@ -335,6 +337,8 @@ async def load_directory(
                 status=module.status,
             )
             for module in MODULE_CATALOG
+            if (runtime := settings_from_connection(connection)) is None
+            or tenant_module_enabled(runtime, module.key)
         ],
         access_rules=[_module_access_rule(row) for row in access_rule_rows],
     )
@@ -676,6 +680,7 @@ async def set_module_access_rule(
         raise DirectoryServiceError(422, "Access subject type is invalid")
     if module_key not in MODULE_KEYS:
         raise DirectoryServiceError(422, "Module is invalid")
+    ensure_licensed_module(connection, module_key, "view")
     await _validate_access_subject(connection, subject_type, subject_key)
     now = datetime.now(UTC)
     values = {

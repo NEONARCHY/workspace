@@ -1,4 +1,5 @@
 import type { MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
+import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
 import type { IncomingDocumentAssign, IncomingDocumentDetail, IncomingDocumentFilter, IncomingDocumentPage } from "@yuksalish/contracts";
 import type { OfficePreviewResult } from "./file-viewer-kind";
 import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
@@ -200,10 +201,16 @@ export function loadPersonalReactions(token: string, signal?: AbortSignal): Prom
 }
 
 export class ApiHttpError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly code?: string) {
     super(message);
     this.name = "ApiHttpError";
   }
+}
+
+/** Subscription and entitlement refusals do not invalidate an employee's session. */
+export function isAuthenticationRejection(error: unknown): boolean {
+  return error instanceof ApiHttpError && [401, 403].includes(error.status)
+    && !["subscription_read_only", "feature_disabled"].includes(error.code ?? "");
 }
 
 export async function switchWorkspaceOrigin(): Promise<string> {
@@ -918,6 +925,7 @@ async function boundedRequest<T>(url: string, options: RequestInit, read: (respo
     throw new Error("Удалённая загрузка ограничена 90 МБ. Для крупного файла подключитесь из офиса.");
   }
   const method = (options.method ?? "GET").toUpperCase();
+  assertRuntimeMutationAllowed(url, method);
   const isMutation = !["GET", "HEAD", "OPTIONS"].includes(method);
   const headers = new Headers(options.headers);
   if (workspacePlatform.kind === "web" && isMutation) {
@@ -942,8 +950,12 @@ async function boundedRequest<T>(url: string, options: RequestInit, read: (respo
           signal: controller.signal,
         });
         if (!response.ok) {
-          const payload = await response.json().catch(() => null) as { detail?: unknown } | null;
-          throw new ApiHttpError(response.status, typeof payload?.detail === "string" ? payload.detail : `Сервер вернул ошибку ${response.status}`);
+          const payload = await response.json().catch(() => null) as { detail?: unknown; code?: unknown; message?: unknown } | null;
+          const detail = payload?.detail && typeof payload.detail === "object" ? payload.detail as { code?: unknown; message?: unknown } : payload;
+          const code = typeof detail?.code === "string" ? detail.code : undefined;
+          const message = typeof payload?.detail === "string" ? payload.detail : typeof detail?.message === "string" ? detail.message : `Сервер вернул ошибку ${response.status}`;
+          if (code === "subscription_read_only") markRuntimeReadOnly();
+          throw new ApiHttpError(response.status, message, code);
         }
         // Keep cancellation and timeout alive until the response body is read.
         return await read(response);
@@ -1009,6 +1021,21 @@ async function apiRequest<T>(
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return boundedRequest(`${getApiBaseUrl()}/api/v1${path}`, { ...options, headers }, readResponse ?? (async (response) =>
     response.status === 204 ? undefined as T : await response.json() as T), timeout);
+}
+
+export function updateOrganizationBranding(token: string, companyName: string): Promise<unknown> {
+  return apiRequest("/runtime/branding", { method: "PUT", body: JSON.stringify({ companyName }) }, token);
+}
+export function uploadOrganizationLogo(token: string, file: File): Promise<void> {
+  const form = new FormData();
+  form.append("file", file);
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  if (workspacePlatform.kind === "electron") headers.set("X-Desktop-Version", workspacePlatform.version);
+  return boundedRequest(`${getApiBaseUrl()}/api/v1/runtime/branding/logo`, { method: "PUT", body: form,
+    headers }, async () => undefined);
+}
+export function deleteOrganizationLogo(token: string): Promise<unknown> {
+  return apiRequest("/runtime/branding/logo", { method: "DELETE" }, token);
 }
 
 export function loadExchangeRates(token: string, signal?: AbortSignal): Promise<ExchangeSnapshot> {
@@ -1116,11 +1143,11 @@ export function transcribeAssistantVoice(token: string, audio: Blob): Promise<{ 
 }
 
 export function loadBirthdayPreference(token: string): Promise<BirthdayPreference> {
-  return apiRequest<BirthdayPreference>("/assistant/birthday", {}, token);
+  return apiRequest<BirthdayPreference>(isSaasBuild() ? "/profile/birthday" : "/assistant/birthday", {}, token);
 }
 
 export function saveBirthdayPreference(token: string, value: BirthdayPreference): Promise<BirthdayPreference> {
-  return apiRequest<BirthdayPreference>("/assistant/birthday", {
+  return apiRequest<BirthdayPreference>(isSaasBuild() ? "/profile/birthday" : "/assistant/birthday", {
     method: "PUT", body: JSON.stringify(value),
   }, token);
 }

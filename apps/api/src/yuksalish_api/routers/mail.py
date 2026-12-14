@@ -43,6 +43,11 @@ async def mail_connection(request: Request) -> AsyncIterator[AsyncConnection]:
     # connection supports multiple explicit transactions without an engine.begin context.
     engine: AsyncEngine = request.app.state.database_engine
     async with engine.connect() as connection:
+        if request.app.state.settings.saas_enabled:
+            request.state.saas_connection = connection
+            connection.info["saas_read_only"] = bool(
+                getattr(request.state, "saas_read_only", False)
+            )
         try:
             yield connection
             await connection.commit()

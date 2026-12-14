@@ -111,6 +111,10 @@ import { NotificationBell } from "./NotificationBell";
 import { SectionJump } from "./SectionJump";
 import { ConnectionIndicator, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { CompanyLogo } from "./CompanyLogo";
+import { WorkspaceSubscriptionNotice } from "./WorkspaceSubscriptionNotice";
+import { effectiveRuntimeModules, isSaasBuild, runtimeReadOnly, workspaceDisplayName } from "./workspace-runtime";
+import { useWorkspaceRuntime } from "./workspace-runtime-provider";
+import { isAuthenticationRejection } from "./workspace-api";
 import { useSidebarTheme } from "./sidebar-theme";
 import { NavigationEditor } from "./NavigationEditor";
 import { defaultPersonalPreferences, latestPreferences, visibleNavigation } from "./personal-organization";
@@ -241,7 +245,6 @@ import {
   addWorkspaceFeedComment,
   deleteWorkspaceFeedComment,
   type PaymentRequestInput,
-  ApiHttpError,
   apiConnectionLabel,
   getApiBaseUrl,
   initializeApiOrigin,
@@ -467,7 +470,18 @@ export function App() {
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [activeApiOrigin, setActiveApiOrigin] = useState<string>();
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
-  const [workspace, setWorkspace] = useState<WorkspaceState>(initialWorkspace);
+  const runtimeState = useWorkspaceRuntime();
+  const readOnly = runtimeReadOnly(runtimeState);
+  const [workspaceData, setWorkspace] = useState<WorkspaceState>(initialWorkspace);
+  const workspace = useMemo(() => isSaasBuild() ? { ...workspaceData,
+    moduleAccess: effectiveRuntimeModules(workspaceData.moduleAccess, runtimeState),
+    canCreatePaymentRequests: !readOnly && workspaceData.canCreatePaymentRequests,
+    canInviteCalendarAudience: !readOnly && workspaceData.canInviteCalendarAudience,
+    canReopenCompletedTasks: !readOnly && workspaceData.canReopenCompletedTasks,
+    chats: readOnly ? workspaceData.chats.map(chat => ({ ...chat, canDelete: false, canLeave: false, canEditAvatar: false,
+      permissions: { sendMessages: false, uploadFiles: false, inviteMembers: false, manageMembers: false, editInfo: false, manageMessages: false } })) : workspaceData.chats,
+    messages: readOnly ? workspaceData.messages.map(message => ({ ...message, canEdit: false, canDelete: false, canPin: false })) : workspaceData.messages,
+  } : workspaceData, [workspaceData, runtimeState, readOnly]);
   const linkedPaymentReferences = useMemo<readonly ApprovalRequestLink[]>(() =>
     [...workspace.requests, ...(workspace.linkedArchivedPayments ?? [])],
   [workspace.requests, workspace.linkedArchivedPayments]);
@@ -729,6 +743,18 @@ export function App() {
     setBackgroundError(error instanceof Error ? error.message : "Ошибка операции");
   }, []);
 
+  const runtimeAccessKey = isSaasBuild() && runtimeState.runtime
+    ? `${runtimeState.runtime.tenant?.id}:${runtimeState.runtime.revision}:${readOnly}` : "";
+  const previousRuntimeAccessKey = useRef(runtimeAccessKey);
+  useEffect(() => {
+    const changed = previousRuntimeAccessKey.current !== runtimeAccessKey;
+    previousRuntimeAccessKey.current = runtimeAccessKey;
+    if (!changed || !runtimeAccessKey || !session) return;
+    // A login during expiry contains read-only server permissions. Re-fetch them
+    // after renewal or a module change instead of retaining that clipped matrix.
+    void refreshWorkspace(session.accessToken).catch(reportError);
+  }, [runtimeAccessKey, session, refreshWorkspace, reportError]);
+
   useEffect(() => {
     if (!session || workspacePlatform.kind !== "web") return;
     let active = true;
@@ -829,7 +855,7 @@ export function App() {
           if (active) await establishSession(renewed);
         } catch (error) {
           if (!active) return;
-          if (!renewedSession && error instanceof ApiHttpError && [401, 403].includes(error.status)) {
+          if (!renewedSession && isAuthenticationRejection(error)) {
             await workspacePlatform.clearRefreshSession().catch(() => undefined);
             return;
           }
@@ -889,7 +915,7 @@ export function App() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          if (error instanceof ApiHttpError && [401, 403].includes(error.status)) {
+          if (isAuthenticationRejection(error)) {
             activeToken.current = undefined;
             setSession(undefined);
             setUpdatePolicy(undefined);
@@ -940,7 +966,7 @@ export function App() {
       if (notification.desktopDeliveredAt || notification.readAt || notification.resolvedAt || isObsoleteHisobotNotification(notification)) continue;
       void deliverNotificationOnce(session.user.id, notification.id, () => workspacePlatform.showNotification({
         id: notification.id,
-        title: "Yuksalish Workspace",
+        title: workspaceDisplayName(),
         body: `${notification.title}\n${notification.body}`,
         section: notification.section,
         entityId: notification.entityId ?? undefined,
@@ -2070,7 +2096,7 @@ export function App() {
   useEffect(() => {
     if (!preloadToken || workspace.currentUser.id !== preloadUserId) return;
     const allowed = new Set(preloadAllowedKeys.split("|"));
-    if (["admin", "superadmin"].includes(workspace.currentUser.role)) allowed.add("telegram_access");
+    if (!isSaasBuild() && ["admin", "superadmin"].includes(workspace.currentUser.role)) allowed.add("telegram_access");
     let cancelled = false;
     const artworkStops = new Set<() => void>();
     const stopPreloading = preloadWorkspaceModules(allowed, () => prepareEmployeeProfile(preloadToken, preloadUserId).then((stop) => {
@@ -2334,7 +2360,7 @@ export function App() {
       <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}${embeddedWorkspace ? " embedded-workspace" : ""}`}>
         {!embeddedWorkspace && <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
         <aside className="app-rail sidebar-palette" data-sidebar-theme={sidebarTheme} aria-label="Основная навигация">
-          <div className="workspace-logo" aria-label="Yuksalish Workspace">
+          <div className="workspace-logo" aria-label={isSaasBuild() ? runtimeState.runtime?.branding.companyName : "Yuksalish Workspace"}>
             <button type="button" className="rail-toggle" disabled={!browserCompact && navigationEditing} aria-label={browserCompact ? "Закрыть меню" : railCollapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={browserCompact ? browserMenuOpen : !railCollapsed} onClick={() => browserCompact ? closeBrowserMenu() : setRailPreference(!railCollapsed)}><Navigation24Regular /></button>
             <button type="button" className="rail-home" aria-label="Перейти на Главную" title="Главная"
               aria-current={displayedSection === "home" ? "page" : undefined} disabled={navigationEditing || !canView("home")}
@@ -2401,7 +2427,7 @@ export function App() {
         </aside>
         </BrowserNavigation>}
 
-        <div className={`app-stage ${backgroundError ? "has-feedback" : ""}`}>
+        <div className={`app-stage ${backgroundError || readOnly ? "has-feedback" : ""}`}>
           {!embeddedWorkspace && <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
@@ -2453,9 +2479,12 @@ export function App() {
               open={monthlyWindow.open} onClose={monthlyWindow.hide} onAfterClose={monthlyWindow.afterClose} />
           </>}
 
+          {backgroundError || readOnly ? <div className="workspace-feedback-stack">
+          <WorkspaceSubscriptionNotice />
           {backgroundError ? <WorkspaceNotice tone="warning" className="workspace-feedback" role="alert" actions={<><Button size="small" onClick={() => void refreshWorkspace(session.accessToken).catch(reportError)}>Обновить данные</Button><Button size="small" appearance="subtle" aria-label="Закрыть сообщение об ошибке" onClick={() => setBackgroundError("")}>×</Button></>}>
             <span>{backgroundError}</span>
           </WorkspaceNotice> : null}
+          </div> : null}
 
           <WorkspaceSectionContent authorityKey={JSON.stringify([session.user.id, session.user.role, workspace.moduleAccess])} section={displayedSection}>
             <RecoveryBoundary key={`${session.user.id}:${displayedSection}`} onHome={() => setActiveSection(chairmanHome ? "team_overview" : "home")}>
@@ -2499,7 +2528,7 @@ export function App() {
                   if (!allowed) throw new Error("Разрешите уведомления для этого сайта в браузере и Windows.");
                   const shown = await workspacePlatform.showNotification({
                     id: `workspace-test-${Date.now()}`,
-                    title: "Yuksalish Workspace",
+                    title: workspaceDisplayName(),
                     body: "Проверка системных уведомлений",
                     section: "notifications",
                     testOnly: true,
@@ -2534,6 +2563,7 @@ export function App() {
               <WorkingUserIdsContext.Provider value={workspace.workingUserIds ?? []}>
               <TeamDecisionFrame active={teamDecision?.section === "tasks"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.tasks.some((item) => item.id === teamDecision?.entityId)}>
               <TasksView
+                canCreate={modulePermissions.tasks?.create ?? false}
                 canViewIncomingLetters={canView("incoming_letters")}
                 dialogOnly={teamDecision?.section === "tasks"}
                 onDialogClose={teamDecision?.section === "tasks" ? closeTeamDecision : undefined}
@@ -2713,7 +2743,7 @@ export function App() {
                 departments={workspace.departments}
                 currentUserId={workspace.currentUser.id}
                 canEdit={modulePermissions.incoming_letters?.edit ?? false}
-                canManageAccess={isAdmin}
+                canManageAccess={isAdmin && !readOnly}
                 onOpenTask={async (taskId) => {
                   await refreshWorkspace(session.accessToken);
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .catalog import MODULE_CATALOG
+from .saas_access import ensure_licensed_module, license_permissions
 from .tables import ai_referent_reviewers, departments, module_access_rules, positions
 
 ModuleAction = Literal["view", "create", "edit", "approve", "admin"]
@@ -77,7 +78,9 @@ async def module_permissions_for_user(
     user: AccessUser,
 ) -> dict[str, dict[ModuleAction, bool]]:
     if user.role == "superadmin":
-        return {module_key: default_permissions(user.role) for module_key in MODULE_KEYS}
+        return license_permissions(connection, {
+            module_key: default_permissions(user.role) for module_key in MODULE_KEYS
+        })
     department_keys = await _department_ancestry(connection, user.department_id)
     position_subjects = (
         [("position", str(user.position_id))] if user.position_id is not None else []
@@ -149,7 +152,7 @@ async def module_permissions_for_user(
         result["telegram_access"] = {action: False for action in MODULE_ACTIONS}
         result["ai_hisobot"]["approve"] = False
         result["ai_hisobot"]["admin"] = False
-    return result
+    return license_permissions(connection, result)
 
 
 async def can_reopen_completed_tasks(connection: AsyncConnection, user: AccessUser) -> bool:
@@ -165,6 +168,9 @@ async def can_reopen_completed_tasks(connection: AsyncConnection, user: AccessUs
 
 def request_module_action(path: str, method: str) -> tuple[str, ModuleAction] | None:
     normalized = path.removeprefix("/api/v1")
+    # The current collection URL reuses the established messenger collection actions.
+    if normalized == "/chats":
+        normalized = "/messenger/chats"
     upper_method = method.upper()
     if normalized == "/chairman-memos" or normalized.startswith("/chairman-memos/"):
         if upper_method in {"GET", "HEAD", "OPTIONS"}:
@@ -334,6 +340,8 @@ async def ensure_request_module_access(
     method: str,
 ) -> None:
     required = request_module_action(path, method)
+    if required is not None:
+        ensure_licensed_module(connection, *required)
     if required is None or user.role == "superadmin":
         return
     module_key, action = required
@@ -346,6 +354,7 @@ async def ensure_module_action(
     module_key: str,
     action: ModuleAction,
 ) -> None:
+    ensure_licensed_module(connection, module_key, action)
     if user.role == "superadmin":
         return
     permissions = await module_permissions_for_user(connection, user)

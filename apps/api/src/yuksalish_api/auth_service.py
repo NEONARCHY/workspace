@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .auth import AuthenticatedUser, issue_access_token, session_parent_is_active
 from .auth_schemas import InvitationCreateRequest, PasswordResetCreateRequest
+from .saas_bootstrap import bootstrap_initial_workspace, sanitize_initial_company_positions
 from .settings import Settings
 from .tables import (
     audit_events,
@@ -95,6 +96,7 @@ async def bootstrap_initial_admin(
     password: str,
     *,
     now: datetime | None = None,
+    settings: Settings | None = None,
 ) -> UUID:
     """Create the first administrator only while the user table is empty."""
     normalized_username = username.strip().lower()
@@ -113,6 +115,9 @@ async def bootstrap_initial_admin(
             409, "Initial administrator can only be created in an empty database"
         )
 
+    saas_enabled = (settings if settings is not None else Settings()).saas_enabled
+    if saas_enabled:
+        await sanitize_initial_company_positions(connection)
     created_at = datetime.now(UTC) if now is None else now
     user_id = uuid4()
     await connection.execute(
@@ -132,6 +137,11 @@ async def bootstrap_initial_admin(
             password_changed_at=created_at,
         )
     )
+    if saas_enabled:
+        await bootstrap_initial_workspace(connection, AuthenticatedUser(
+            id=user_id, username=normalized_username, full_name=normalized_full_name,
+            role="admin", position_id=None, job_title="Tizim administratori",
+        ), now=created_at)
     return user_id
 
 
