@@ -57,6 +57,63 @@ from yuksalish_api.tables import (
 PASSWORD = "Fictional-test-password-not-production"
 
 
+def test_browser_form_login_preserves_origin_and_rejects_null_or_foreign_origins():
+    async def run():
+        async with scenario(remote=True, self_service=True) as (
+            _,
+            client,
+            settings,
+            _,
+            names,
+            _,
+            _,
+            engine,
+        ):
+            before = await snapshot(engine)
+            page = await client.get("/connector/account")
+            nonce = re.search(r'name="csrf" value="([^"]+)"', page.text).group(1)
+            data = {"csrf": nonce, "username": names["employee"], "password": PASSWORD}
+            # HTML form POSTs (unlike fetch CORS mode) send Origin:null under no-referrer.
+            # https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy
+            form_origin = (
+                "null"
+                if page.headers.get("referrer-policy") == "no-referrer"
+                else settings.connector_issuer
+            )
+            for origin in (None, "null", "https://untrusted.example.invalid"):
+                denied = await client.post(
+                    "/connector/login",
+                    data=data,
+                    headers={"Origin": origin} if origin else {},
+                )
+                assert denied.status_code == 403
+            accepted = await client.post(
+                "/connector/login",
+                data=data,
+                headers={"Origin": form_origin},
+            )
+            assert accepted.status_code == 303
+            account = await client.get(accepted.headers["location"])
+            assert account.headers["referrer-policy"] == "same-origin"
+            # The same policy applies to authenticated consent/revocation/logout forms.
+            csrf = client.cookies.get(CSRF)
+            denied = await client.post(
+                "/connector/logout",
+                data={"csrf": csrf},
+                headers={"Origin": "null"},
+            )
+            assert denied.status_code == 403
+            logged_out = await client.post(
+                "/connector/logout",
+                data={"csrf": csrf},
+                headers={"Origin": settings.connector_issuer},
+            )
+            assert logged_out.status_code == 303
+            assert before == await snapshot(engine)
+
+    asyncio.run(run())
+
+
 @asynccontextmanager
 async def scenario(*, remote=False, self_service=False):
     url = os.environ.get("YUKSALISH_CONNECTOR_TEST_DATABASE_URL")
@@ -699,6 +756,16 @@ def test_mcp_sdk_tools_and_audience():
                     "get_task",
                     "get_upcoming_meetings",
                 }
+                task_tool = next(tool for tool in tools.tools if tool.name == "list_tasks")
+                # Claude needs visible root properties to infer numeric parameters reliably.
+                assert task_tool.inputSchema["properties"]["limit"]["type"] == "integer"
+                assert task_tool.inputSchema["additionalProperties"] is False
+                page = await session.call_tool("list_tasks", {"limit": 1})
+                assert not page.isError
+                validator("TaskListResponse").validate(page.structuredContent)
+                for invalid in ({"limit": "1"}, {"limit": 51}, {"unknown": True}):
+                    rejected = await session.call_tool("list_tasks", invalid)
+                    assert rejected.isError
                 response = await session.call_tool("get_task", {"taskId": str(task_ids[0])})
                 assert not response.isError
                 validator("TaskResponse").validate(response.structuredContent)

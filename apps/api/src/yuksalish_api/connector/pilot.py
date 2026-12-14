@@ -284,7 +284,9 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
         response.headers.update(
             {
                 "Cache-Control": "private, no-store",
-                "Referrer-Policy": "no-referrer",
+                # HTML form POSTs must retain Origin for the exact-origin CSRF check.
+                # Cross-origin OAuth redirects still receive no Referer.
+                "Referrer-Policy": "same-origin",
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
                 "Content-Security-Policy": (

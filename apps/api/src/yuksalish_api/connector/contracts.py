@@ -82,8 +82,7 @@ def bundled(name: str) -> JsonDict:
         visit(definitions[key])
     return obj(
         {
-            "type": "object",
-            "$ref": f"#/$defs/{name}",
+            **definitions[name],
             "$defs": {key: definitions[key] for key in sorted(found)},
         }
     )
