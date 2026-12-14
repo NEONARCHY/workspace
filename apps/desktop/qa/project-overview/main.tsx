@@ -8,6 +8,13 @@ import { installProjectHubUnslopFixture } from "../../src/renderer/test-fixtures
 import { loadRendererStyles } from "../load-renderer-styles";
 
 await loadRendererStyles();
+// This sheet is the complete height-only delta from 65d938a2. Disabling it
+// reproduces that version without changing sources or any other styling.
+if (new URLSearchParams(location.search).get("heightPhase") === "before") {
+  const boardLayout = document.querySelector<HTMLStyleElement>('style[data-vite-dev-id$="/project-hub-board-layout.css"]');
+  if (!boardLayout) throw new Error("QA board layout stylesheet missing");
+  boardLayout.disabled = true;
+}
 if (new URLSearchParams(location.search).get("fixture") === "unslop") {
   installProjectHubUnslopFixture();
 }

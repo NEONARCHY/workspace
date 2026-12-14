@@ -7,7 +7,7 @@ import { projectPortfolioFixture, portfolioPeople } from "./project-portfolio";
 export const projectHubUnslopNow = Date.parse("2026-12-14T04:00:00.000Z");
 
 /** Synthetic only. The same immutable source records drive both screenshot phases. */
-export function projectHubUnslopFixture(): ProjectHubOverview {
+export function projectHubUnslopFixture(workCount = 11): ProjectHubOverview {
   const base = projectPortfolioFixture(projectHubUnslopNow);
   const description = [
     "Исследование местных инициатив, обсуждение предложений с участниками и подготовка рекомендаций для следующего этапа программы.",
@@ -39,7 +39,7 @@ export function projectHubUnslopFixture(): ProjectHubOverview {
   ];
   const statuses = ["planned", "active", "completed", "rejected", "cancelled"] as const;
   const items = projects.flatMap((project, projectIndex) => Array.from({
-    length: projectIndex === 0 ? 11 : 3,
+    length: projectIndex === 0 ? workCount : 3,
   }, (_, itemIndex) => ({
     ...base.items[0]!, id: `unslop-work-${projectIndex + 1}-${itemIndex + 1}`,
     projectId: project.id, workstreamId: workstreams[projectIndex]!.id,
@@ -111,7 +111,8 @@ export function projectHubUnslopPage(hub: ProjectHubOverview, query: URLSearchPa
 
 /** All API destinations, including configured external bases, stay inside this fixture. */
 export function installProjectHubUnslopFixture(): void {
-  const source = projectHubUnslopFixture();
+  const density = new URLSearchParams(location.search).get("density");
+  const source = projectHubUnslopFixture(density === "sparse" ? 3 : density === "dense" ? 100 : 11);
   const originalFetch = window.fetch.bind(window);
   Date.now = () => projectHubUnslopNow;
   window.fetch = async (input, init) => {

@@ -1,0 +1,34 @@
+/* Let the desktop work area use the space left below project context. */
+@container project-space (min-width: 851px) {
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-canvas:has(.project-hub-workspace) {
+    display: flex;
+    flex-direction: column;
+  }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-canvas > * { flex-shrink: 0; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-work:has(> .project-hub-workspace) {
+    display: grid;
+    grid-template-rows: auto auto auto auto minmax(240px, 1fr);
+    flex: 1 0 0;
+    min-height: min-content;
+  }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue :is(.project-hub-workspace, .project-hub-workspace.has-selection) {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow: hidden;
+  }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace:not(.has-selection) > .project-hub-item-detail { display: none; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-board {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow-y: hidden;
+  }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-lane { min-height: 0; max-height: none; overflow: hidden; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-stack { flex: 1 1 0; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection > .project-hub-item-detail {
+    position: static;
+    min-height: 0;
+    align-self: stretch;
+  }
+}

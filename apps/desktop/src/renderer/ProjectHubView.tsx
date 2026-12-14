@@ -35,6 +35,7 @@ import { ProjectOverview, type ProjectOverviewTarget } from "./ProjectOverview";
 import { initialProjectPortfolioState } from "./project-portfolio";
 import { ProjectPageNavigation } from "./ProjectPageNavigation";
 import "./project-hub-refinement.css";
+import "./project-hub-board-layout.css";
 
 type ViewMode = "projects" | "funding";
 type FormMode = "project" | "workstream" | "item" | "request" | "status" | null;
