@@ -1,0 +1,140 @@
+[
+  {
+    "name": "invalid_cursor",
+    "schema": "ErrorResponse",
+    "status": 400,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "invalid_cursor",
+        "message": "Тестовый ответ: invalid_cursor.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "invalid_token",
+    "schema": "ErrorResponse",
+    "status": 401,
+    "headers": {
+      "Cache-Control": "private, no-store",
+      "WWW-Authenticate": "Bearer resource_metadata=\"https://workspace.example.invalid/.well-known/oauth-protected-resource/api/v1/assistant\""
+    },
+    "value": {
+      "error": {
+        "code": "invalid_token",
+        "message": "Тестовый ответ: invalid_token.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "insufficient_scope",
+    "schema": "ErrorResponse",
+    "status": 403,
+    "headers": {
+      "Cache-Control": "private, no-store",
+      "WWW-Authenticate": "Bearer error=\"insufficient_scope\", scope=\"workspace.calendar.read\", resource_metadata=\"https://workspace.example.invalid/.well-known/oauth-protected-resource/api/v1/assistant\""
+    },
+    "value": {
+      "error": {
+        "code": "insufficient_scope",
+        "message": "Тестовый ответ: insufficient_scope.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "permission_denied",
+    "schema": "ErrorResponse",
+    "status": 403,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "permission_denied",
+        "message": "Тестовый ответ: permission_denied.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "connector_disabled",
+    "schema": "ErrorResponse",
+    "status": 403,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "connector_disabled",
+        "message": "Тестовый ответ: connector_disabled.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "not_found",
+    "schema": "ErrorResponse",
+    "status": 404,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "not_found",
+        "message": "Тестовый ответ: not_found.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "validation_error",
+    "schema": "ErrorResponse",
+    "status": 422,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "validation_error",
+        "message": "Тестовый ответ: validation_error.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "rate_limited",
+    "schema": "ErrorResponse",
+    "status": 429,
+    "headers": {
+      "Cache-Control": "private, no-store",
+      "Retry-After": "30"
+    },
+    "value": {
+      "error": {
+        "code": "rate_limited",
+        "message": "Тестовый ответ: rate_limited.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  },
+  {
+    "name": "temporarily_unavailable",
+    "schema": "ErrorResponse",
+    "status": 503,
+    "headers": {
+      "Cache-Control": "private, no-store"
+    },
+    "value": {
+      "error": {
+        "code": "temporarily_unavailable",
+        "message": "Тестовый ответ: temporarily_unavailable.",
+        "requestId": "00000000-0000-4000-8000-000000000010"
+      }
+    }
+  }
+]

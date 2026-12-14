@@ -1,0 +1,4 @@
+# Offline documentation tooling only. NOT application/runtime dependencies.
+jsonschema==4.26.0
+PyYAML==6.0.3
+openapi-spec-validator==0.9.0

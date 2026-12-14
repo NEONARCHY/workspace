@@ -1,0 +1,141 @@
+[
+  {
+    "name": "empty-input",
+    "schema": "EmptyInput",
+    "valid": true,
+    "value": {}
+  },
+  {
+    "name": "task-input",
+    "schema": "TaskInput",
+    "valid": true,
+    "value": {
+      "taskId": "00000000-0000-4000-8000-000000000003"
+    }
+  },
+  {
+    "name": "task-filters",
+    "schema": "TaskListInput",
+    "valid": true,
+    "value": {
+      "q": "sinov",
+      "limit": 20,
+      "overdue": false,
+      "dueAfter": "2026-11-01T00:00:00Z"
+    }
+  },
+  {
+    "name": "decision-filter",
+    "schema": "DecisionListInput",
+    "valid": true,
+    "value": {
+      "type": "task_deadline_request"
+    }
+  },
+  {
+    "name": "calendar-range",
+    "schema": "CalendarListInput",
+    "valid": true,
+    "value": {
+      "from": "2026-11-02T00:00:00+05:00",
+      "to": "2026-11-09T00:00:00+05:00"
+    }
+  },
+  {
+    "name": "calendar-defaults",
+    "schema": "CalendarListInput",
+    "valid": true,
+    "value": {}
+  },
+  {
+    "name": "limit-overflow",
+    "schema": "TaskListInput",
+    "valid": false,
+    "value": {
+      "limit": 51
+    }
+  },
+  {
+    "name": "unknown-filter",
+    "schema": "TaskListInput",
+    "valid": false,
+    "value": {
+      "includePrivateChats": true
+    }
+  },
+  {
+    "name": "invalid-task-id",
+    "schema": "TaskInput",
+    "valid": false,
+    "value": {
+      "taskId": "bad"
+    }
+  },
+  {
+    "name": "missing-task-id",
+    "schema": "TaskInput",
+    "valid": false,
+    "value": {}
+  },
+  {
+    "name": "timezone-required",
+    "schema": "CalendarListInput",
+    "valid": false,
+    "value": {
+      "from": "2026-11-02T00:00:00"
+    }
+  },
+  {
+    "name": "write-parameter",
+    "schema": "EmptyInput",
+    "valid": false,
+    "value": {
+      "approve": true
+    }
+  },
+  {
+    "name": "unknown-decision",
+    "schema": "DecisionListInput",
+    "valid": false,
+    "value": {
+      "type": "payment_approval"
+    }
+  },
+  {
+    "name": "empty-search",
+    "schema": "TaskListInput",
+    "valid": false,
+    "value": {
+      "q": ""
+    }
+  },
+  {
+    "name": "blank-search",
+    "schema": "TaskListInput",
+    "valid": false,
+    "level": "semantic",
+    "value": {
+      "q": "   "
+    }
+  },
+  {
+    "name": "backwards-calendar",
+    "schema": "CalendarListInput",
+    "valid": false,
+    "level": "semantic",
+    "value": {
+      "from": "2026-11-09T00:00:00Z",
+      "to": "2026-11-02T00:00:00Z"
+    }
+  },
+  {
+    "name": "calendar-too-long",
+    "schema": "CalendarListInput",
+    "valid": false,
+    "level": "semantic",
+    "value": {
+      "from": "2026-11-01T00:00:00Z",
+      "to": "2026-12-03T00:00:00Z"
+    }
+  }
+]
