@@ -62,6 +62,7 @@ import "./context-motion.css";
 import "./presence-summary-dialog.css";
 import "./assistant-chat.css";
 import "./account-settings.css";
+import "./claude-connection-guide.css";
 import "./profile-header.css";
 import "./project-workspace.css";
 import "./sidebar-visibility.css";
