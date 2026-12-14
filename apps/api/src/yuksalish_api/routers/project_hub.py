@@ -3,10 +3,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from yuksalish_api.access_control import ensure_module_action
+from yuksalish_api.access_control import ensure_module_action, module_permissions_for_user
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
 from yuksalish_api.project_budget_schemas import (
@@ -15,6 +15,8 @@ from yuksalish_api.project_budget_schemas import (
     ProjectBudgetResponse,
 )
 from yuksalish_api.project_budget_service import add_article, load_budget, update_budget_plan
+from yuksalish_api.project_hub_paging import load_project_page
+from yuksalish_api.project_hub_paging_schemas import ProjectHubPageQuery, ProjectHubPageResponse
 from yuksalish_api.project_hub_schemas import (
     BudgetArticleResponse,
     PaymentProjectTargets,
@@ -56,6 +58,27 @@ Connection = Annotated[AsyncConnection, Depends(get_connection)]
 
 def _error(error: WorkspaceRepositoryError) -> HTTPException:
     return HTTPException(error.status_code, error.detail)
+
+
+@router.get("/page", response_model=ProjectHubPageResponse)
+async def get_page(
+    query: Annotated[ProjectHubPageQuery, Query()],
+    user: User, connection: Connection, request: Request,
+) -> ProjectHubPageResponse:
+    await ensure_module_action(connection, user, "project_hub", "view")
+    try:
+        page = await load_project_page(connection, user, query)
+        permissions = (await module_permissions_for_user(connection, user))["project_hub"]
+        page.can_create = permissions["create"]
+        page.can_admin = permissions["admin"]
+        for project in page.projects:
+            project.can_edit = project.can_edit and permissions["edit"]
+        page.can_import_documents = not bool(
+            getattr(request.app.state.settings, "saas_enabled", False),
+        )
+        return page
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
 
 
 @router.get("/projects/{project_id}/budget", response_model=ProjectBudgetResponse)

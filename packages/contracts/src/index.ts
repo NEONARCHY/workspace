@@ -2429,10 +2429,23 @@ export interface ProjectHubRequest {
 
 export interface ProjectHubOverview {
   readonly projects: readonly ProjectHubProject[];
+  readonly pagination?: import("./project-hub-page").ProjectHubPagination;
+  readonly portfolio?: import("./project-hub-page").ProjectHubPortfolioSummary;
+  readonly summaries?: readonly import("./project-hub-page").ProjectHubProjectSummary[];
+  readonly detailProjectId?: string | null;
+  readonly canImportDocuments?: boolean;
+  readonly canCreate?: boolean;
+  readonly canAdmin?: boolean;
   readonly workstreams: readonly ProjectHubWorkstream[];
   readonly items: readonly ProjectHubItem[];
   readonly requests: readonly ProjectHubRequest[];
 }
+
+export type {
+  ProjectHubPageOptions, ProjectHubPagination, ProjectHubPortfolioBudget,
+  ProjectHubPortfolioCounts, ProjectHubPortfolioDeadline, ProjectHubPortfolioMember,
+  ProjectHubPortfolioSummary,
+} from "./project-hub-page";
 
 export type TripStage = "launch" | "deputy_approval" | "manager_approval" | "hr" | "approved" | "rejected";
 export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected" | "annulled";

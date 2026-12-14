@@ -123,6 +123,7 @@ import type {
   PaymentProjectTargets,
   ProjectInput,
   ProjectHubOverview,
+  ProjectHubPageOptions,
   ProjectHubProject,
   ProjectHubProjectInput,
   ProjectHubWorkstream,
@@ -2358,8 +2359,11 @@ export function changeWorkspaceProjectStage(
   );
 }
 
-export function loadProjectHub(token: string, signal?: AbortSignal): Promise<ProjectHubOverview> {
-  return apiRequest<ProjectHubOverview>("/project-hub", { signal }, token);
+export function loadProjectHub(token: string, signal?: AbortSignal, page?: ProjectHubPageOptions): Promise<ProjectHubOverview> {
+  const query = page && new URLSearchParams(Object.entries(page)
+    .filter(([, value]) => value !== undefined && value !== "")
+    .map(([key, value]) => [key, String(value)]));
+  return apiRequest<ProjectHubOverview>(query ? `/project-hub/page?${query}` : "/project-hub", { signal }, token);
 }
 
 export function loadMailConnection(token: string): Promise<MailConnection> {

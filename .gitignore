@@ -63,3 +63,5 @@ node_modules/
 .vscode/
 .DS_Store
 Thumbs.db
+# Generated original UI for synthetic before/after comparisons.
+/apps/desktop/qa/project-overview/baseline/

@@ -7,6 +7,29 @@ import { initialProjectPortfolioState } from "./project-portfolio";
 import { portfolioPeople, projectPortfolioFixture } from "./test-fixtures/project-portfolio";
 
 const now = Date.parse("2026-12-11T09:00:00Z");
+it("uses complete server aggregates while retaining only the current project page", () => {
+  const source = projectPortfolioFixture(now);
+  const project = source.projects[0]!;
+  const onPage = vi.fn();
+  render(<FluentProvider theme={webLightTheme}><ProjectOverview hub={{projects: [project], workstreams: [], items: [], requests: [],
+    pagination: {offset: 0, limit: 15, total: 46, hasMore: true}, detailProjectId: null,
+    summaries: [{projectId: project.id, open: 4, overdue: 2, rejected: 1, completed: 9, cancelled: 0, progressTotal: 14, workstreamCount: 3, participantIds: []}],
+    portfolio: {counts: {all: 46, active: 40, completed: 6, attention: 12, ending: 8},
+      budgets: [{currency: "UZS", amount: "18014398509481982", activeAmount: "9007199254740991", count: 46}],
+      people: [{id: project.managerUserId, managing: 40, participating: 6, openWorks: 17, overdueWorks: 2}],
+      deadlines: [], deadlineCounts: {all: 90, overdue: 30, week: 20, month: 50},
+      deadlinePagination: {offset: 0, limit: 15, total: 90, hasMore: true}, asOf: new Date(now).toISOString()}}}
+    token="test" people={portfolioPeople} now={now} asOf={now} refreshing={false} state={initialProjectPortfolioState}
+    onChange={vi.fn()} onOpen={vi.fn()} onBudget={vi.fn()} onBack={vi.fn()} onPage={onPage} /></FluentProvider>);
+  expect(screen.getByRole("button", {name: /^Всего проектов/})).toHaveTextContent("46");
+  expect(screen.getByRole("region", {name: "Проекты портфеля"})).toHaveTextContent("Найдено: 46");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("button", {name: /^UZS/})).toHaveTextContent("18 014 398 509 481 982");
+  expect(screen.getByText("Выполнено работ: 9 / 14")).toBeInTheDocument();
+  expect(screen.getByRole("button", {name: "Направления · 3"})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name: "Проекты портфеля: следующие 15"}));
+  expect(onPage).toHaveBeenCalledWith(15);
+});
 const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
 beforeAll(() => { Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {configurable: true, value: vi.fn()}); });
 afterAll(() => { if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scroll); else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); });

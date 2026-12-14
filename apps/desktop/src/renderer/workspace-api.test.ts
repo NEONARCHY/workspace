@@ -3,6 +3,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 describe("web API addresses and session restore", () => {
   const defaultBridge = window.yuksalish;
   const cookieDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+  it("requests bounded project pages with exact filters and an abort signal", async () => {
+    window.yuksalish = undefined;
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({projects: [], items: [], workstreams: [], requests: []}));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = await import("./workspace-api");
+    const controller = new AbortController();
+    await api.loadProjectHub("page-token", controller.signal, {offset: 30, query: "тест & проект", currency: "USD", personId: "person/one", personRole: "participant", timezoneOffset: -300, includeDetail: false});
+    const [url, request] = fetchMock.mock.calls[0]! as [string, RequestInit];
+    const parsed = new URL(url);
+    expect(parsed.pathname).toContain("/project-hub/page");
+    expect(parsed.searchParams.get("offset")).toBe("30");
+    expect(parsed.searchParams.get("query")).toBe("тест & проект");
+    expect(parsed.searchParams.get("personId")).toBe("person/one");
+    expect(parsed.searchParams.get("timezoneOffset")).toBe("-300");
+    expect(parsed.searchParams.get("includeDetail")).toBe("false");
+    expect(parsed.searchParams.has("limit")).toBe(false);
+    expect(request.signal).toBeInstanceOf(AbortSignal);
+    expect(request.signal?.aborted).toBe(false);
+    expect(new Headers(request.headers).get("Authorization")).toBe("Bearer page-token");
+  });
   it("opts into both workspace windows and caps cursor requests at fifteen messages", async () => {
     window.yuksalish = undefined;
     const fetchMock = vi.fn().mockImplementation(async () => Response.json({ messages: [], attachments: [], hasOlder: false, hasNewer: false, pins: [], replyPreviews: [] }));

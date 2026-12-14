@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FluentProvider } from "@fluentui/react-components";
 import type { ApprovalRequestSummary, ProjectHubOverview, ProjectHubRequest } from "@yuksalish/contracts";
@@ -103,19 +103,57 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("standalone project hub", () => {
-  it("keeps every project accessible without mounting the entire index", async () => {
+  it("hides private document imports when the server disables that capability", async () => {
+    vi.mocked(loadProjectHub).mockResolvedValue({projects: [project], workstreams: [], items: [], requests: [], canImportDocuments: false});
+    setup(); await screen.findByRole("heading", {name: project.title});
+    expect(screen.queryByRole("button", {name: "Из документов с ИИ"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Документы проекта"})).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Новый проект"})).toBeInTheDocument();
+  });
+  it("ignores an old page response after the lifecycle filter changes", async () => {
+    const first = {...project, id: "first", title: "Первый проект"};
+    const stale = {...project, id: "stale", title: "Устаревшая страница"};
+    const completed = {...project, id: "done", title: "Завершённый проект", lifecycleStatus: "completed" as const};
+    let resolveOld!: (value: ProjectHubOverview) => void;
+    const old = new Promise<ProjectHubOverview>(resolve => { resolveOld = resolve; });
+    const page = (row: typeof project, offset = 0): ProjectHubOverview => ({projects: [row], workstreams: [], items: [], requests: [], detailProjectId: row.id,
+      pagination: {offset, limit: 15, total: 30, hasMore: offset === 0}});
+    vi.mocked(loadProjectHub).mockResolvedValueOnce(page(first)).mockReturnValueOnce(old).mockResolvedValue(page(completed));
+    setup(); await screen.findByRole("heading", {name: first.title});
+    fireEvent.click(screen.getByRole("button", {name: "Список проектов: следующие 15"}));
+    await waitFor(() => expect(loadProjectHub).toHaveBeenCalledTimes(2));
+    const staleSignal = vi.mocked(loadProjectHub).mock.calls[1]![1];
+    fireEvent.change(screen.getByRole("combobox", {name: "Фильтр проектов"}), {target: {value: "completed"}});
+    await screen.findByRole("heading", {name: completed.title});
+    expect(staleSignal?.aborted).toBe(true);
+    await act(async () => { resolveOld(page(stale, 15)); });
+    expect(screen.getByRole("heading", {name: completed.title})).toBeInTheDocument();
+    expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
+  });
+  it("replaces project pages of 15 and keeps the last project accessible", async () => {
     const projects = Array.from({ length: 100 }, (_, index) => ({ ...project, id: `hub-${index}`, code: `PR-${String(index).padStart(3, "0")}`, title: `Проект очереди ${index}` }));
-    vi.mocked(loadProjectHub).mockResolvedValue({ projects, workstreams: [], items: [], requests: [] });
+    vi.mocked(loadProjectHub).mockImplementation(async (_token, _signal, page) => {
+      const offset = page?.offset ?? 0;
+      const rows = projects.slice(offset, offset + 15);
+      return {projects: rows, workstreams: [], items: [], requests: [], detailProjectId: rows.find(row => row.id === page?.detailId)?.id ?? rows[0]?.id,
+        pagination: {offset, limit: 15, total: 100, hasMore: offset + 15 < 100}};
+    });
     setup();
     await screen.findByRole("heading", { name: projects[0]!.title });
     const list = screen.getByLabelText("Доступные проекты");
     expect(list.querySelectorAll(".project-hub-project")).toHaveLength(15);
-    expect(list).toHaveTextContent("Показано 15 из 100");
+    const pager = screen.getByRole("navigation", {name: "Список проектов"});
+    expect(pager).toHaveTextContent("1–15 из 100");
     for (let count = 15; count < 100; count += 15) {
-      fireEvent.click(within(list).getByRole("button", { name: /Показать ещё/ }));
+      const next = within(pager).getByRole("button", {name: "Список проектов: следующие 15"});
+      await waitFor(() => expect(next).toBeEnabled()); fireEvent.click(next);
+      await waitFor(() => expect(pager).toHaveTextContent(`${count + 1}–${Math.min(count + 15, 100)} из 100`));
+      expect(list.querySelectorAll(".project-hub-project").length).toBeLessThanOrEqual(15);
+      expect(within(list).queryByRole("button", {name: /PR-000/})).not.toBeInTheDocument();
     }
     fireEvent.click(within(list).getByRole("button", { name: /PR-099/ }));
-    expect(screen.getByRole("heading", { name: projects[99]!.title })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: projects[99]!.title })).toBeInTheDocument();
+    expect(within(pager).getByRole("button", {name: "Список проектов: следующие 15"})).toBeDisabled();
   });
 
   it("batches directions and workstream tasks, keeping complete lane counts and details", async () => {
