@@ -6,6 +6,7 @@ import structlog
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import RequestResponseEndpoint
@@ -54,10 +55,12 @@ from .routers import (
     modules,
     monthly_reports,
     personal,
+    profile,
     project_hub,
     project_imports,
     recognition,
     reference,
+    runtime,
     support,
     surveys,
     task_plans,
@@ -70,6 +73,15 @@ from .routers import (
     workspace,
     zoom,
 )
+from .saas_middleware import TenantRuntimeMiddleware
+from .saas_policy import (
+    TenantPolicyError,
+    TenantWriteDisabled,
+    current_tenant_policy,
+    tenant_can_write,
+    tenant_is_saas,
+    validate_tenant_deployment,
+)
 from .seed import seed_demo_data
 from .settings import Settings, get_settings
 from .workday_service import close_overdue_sessions
@@ -80,6 +92,7 @@ from .zoom_service import materialize_zoom_reminders, recover_zoom_meetings
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     runtime_settings = settings or get_settings()
+    validate_tenant_deployment(runtime_settings)
     configure_logging()
 
     @asynccontextmanager
@@ -110,22 +123,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def notification_scheduler() -> None:
             while True:
                 try:
+                    if not tenant_can_write(runtime_settings):
+                        await asyncio.sleep(20)
+                        continue
                     async with engine.begin() as connection:
-                        created = await materialize_due_notifications(connection)
-                        created += await materialize_efficiency_digest_notifications(connection)
-                        created += await materialize_sick_document_notifications(connection)
-                        created += await materialize_previous_month_register(connection)
-                        created += await materialize_zoom_reminders(connection, runtime_settings)
-                        zoom_invitations = await deliver_zoom_invitations(connection)
-                        created += zoom_invitations
-                        created += await materialize_project_reminders(connection)
-                        created += await materialize_hisobot_reminders(connection)
-                        created += await materialize_monthly_reports(connection)
-                        created += await materialize_birthdays(connection)
-                        await close_overdue_sessions(connection)
-                    async with engine.begin() as connection:
-                        created += await expire_jobs(connection)
-                    if runtime_settings.zoom_configured:
+                        created = zoom_invitations = 0
+                        if tenant_can_write(runtime_settings, "tasks"):
+                            created += await materialize_due_notifications(connection)
+                            created += await materialize_efficiency_digest_notifications(connection)
+                        if tenant_can_write(runtime_settings, "hr"):
+                            created += await materialize_sick_document_notifications(connection)
+                            created += await materialize_previous_month_register(connection)
+                        if tenant_can_write(runtime_settings, "zoom_meetings"):
+                            created += await materialize_zoom_reminders(
+                                connection, runtime_settings,
+                            )
+                            zoom_invitations = await deliver_zoom_invitations(connection)
+                            created += zoom_invitations
+                        if tenant_can_write(runtime_settings, "project_hub"):
+                            created += await materialize_project_reminders(connection)
+                        if not tenant_is_saas(runtime_settings):
+                            created += await materialize_hisobot_reminders(connection)
+                            created += await materialize_monthly_reports(connection)
+                        if tenant_can_write(runtime_settings, "employees"):
+                            created += await materialize_birthdays(connection)
+                        if tenant_can_write(runtime_settings, "absences"):
+                            await close_overdue_sessions(connection)
+                        if not tenant_can_write(runtime_settings):
+                            await connection.rollback()
+                            created = zoom_invitations = 0
+                    if not tenant_is_saas(runtime_settings):
+                        async with engine.begin() as connection:
+                            created += await expire_jobs(connection)
+                    if runtime_settings.zoom_configured and tenant_can_write(
+                        runtime_settings, "zoom_meetings",
+                    ):
                         # Bookings a crash or a Zoom outage left half-finished.
                         await recover_zoom_meetings(engine, zoom_client)
                     if created:
@@ -145,7 +177,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def employee_sync_scheduler() -> None:
             while True:
                 try:
-                    await run_employee_sync_cycle(engine, runtime_settings)
+                    if not tenant_is_saas(runtime_settings):
+                        await run_employee_sync_cycle(engine, runtime_settings)
                 except (SQLAlchemyError, ValidationError) as error:
                     logger.error("edo_employee_sync_failed", error_type=type(error).__name__)
                 await asyncio.sleep(20)
@@ -192,7 +225,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     application.state.settings = runtime_settings
+    application.add_middleware(TenantRuntimeMiddleware, settings=runtime_settings)
+    @application.exception_handler(TenantWriteDisabled)
+    async def tenant_write_disabled(_request: Request, _error: TenantWriteDisabled) -> JSONResponse:
+        return JSONResponse({"detail": {"code": "subscription_read_only",
+            "message": "Подписка закончилась. Изменения не сохранены."}}, status_code=403)
+
+    @application.exception_handler(TenantPolicyError)
+    async def tenant_policy_unavailable(
+        _request: Request, _error: TenantPolicyError,
+    ) -> JSONResponse:
+        return JSONResponse({"detail": {"code": "tenant_policy_unavailable",
+            "message": "Настройки организации временно недоступны."}}, status_code=503)
+
     cors_origins = list(runtime_settings.cors_origins)
+    tenant_policy = current_tenant_policy(runtime_settings)
+    if tenant_policy is not None and tenant_policy.origin not in cors_origins:
+        cors_origins.append(tenant_policy.origin)
     if runtime_settings.environment == "development" and "null" not in cors_origins:
         cors_origins.append("null")
     application.add_middleware(
@@ -225,6 +274,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     application.include_router(health.router, prefix=runtime_settings.api_prefix)
+    application.include_router(runtime.router, prefix=runtime_settings.api_prefix)
+    application.include_router(profile.router, prefix=runtime_settings.api_prefix)
     application.include_router(context.router, prefix=runtime_settings.api_prefix)
     application.include_router(home.router, prefix=runtime_settings.api_prefix)
     application.include_router(members.router, prefix=runtime_settings.api_prefix)

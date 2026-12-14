@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 import structlog
 
+from .saas_policy import tenant_can_write
 from .settings import Settings
 
 logger = structlog.get_logger(__name__)
@@ -32,10 +33,13 @@ _UPCOMING_PAGE_SIZE = 300
 class ZoomError(RuntimeError):
     """Zoom refused an operation or is unreachable; carries a user-facing reason."""
 
-    def __init__(self, status_code: int, detail: str) -> None:
+    def __init__(
+        self, status_code: int, detail: str, *, mutation_attempted: bool = False,
+    ) -> None:
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+        self.mutation_attempted = mutation_attempted
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,12 +80,23 @@ class ZoomClient:
         if self._owns_client:
             await self._client.aclose()
 
+    def can_write(self) -> bool:
+        return tenant_can_write(self._settings, "zoom_meetings")
+
+    def require_writable(self, *, mutation_attempted: bool = False) -> None:
+        if not self.can_write():
+            raise ZoomError(
+                403, "Подписка закончилась. Изменения в Zoom недоступны.",
+                mutation_attempted=mutation_attempted,
+            )
+
     async def _token(self, *, force: bool = False) -> str:
         if not force and self._access_token and time.monotonic() < self._token_expires_at:
             return self._access_token
         async with self._token_lock:
             if not force and self._access_token and time.monotonic() < self._token_expires_at:
                 return self._access_token
+            self.require_writable()
             try:
                 response = await self._client.post(
                     self._settings.zoom_oauth_url,
@@ -114,9 +129,21 @@ class ZoomClient:
         allowed_statuses: frozenset[int] = frozenset(),
         **kwargs: Any,
     ) -> httpx.Response:
+        mutation_attempted = False
         for attempt in range(_MAX_ATTEMPTS):
-            token = await self._token(force=attempt == 1)
+            mutating = method.upper() not in {"GET", "HEAD", "OPTIONS"}
+            if mutating:
+                self.require_writable(mutation_attempted=mutation_attempted)
             try:
+                token = await self._token(force=attempt == 1)
+            except ZoomError as error:
+                error.mutation_attempted = error.mutation_attempted or mutation_attempted
+                raise
+            # Token acquisition and retry delays can cross subscription expiry.
+            if mutating:
+                self.require_writable(mutation_attempted=mutation_attempted)
+            try:
+                mutation_attempted = mutation_attempted or mutating
                 response = await self._client.request(
                     method,
                     f"{self._settings.zoom_api_base_url}{path}",
@@ -128,7 +155,9 @@ class ZoomClient:
                     await asyncio.sleep(0.5 * (2**attempt))
                     continue
                 logger.warning("zoom_transport_failed", path=path, error=type(error).__name__)
-                raise ZoomError(502, "Zoom временно недоступен.") from error
+                raise ZoomError(
+                    502, "Zoom временно недоступен.", mutation_attempted=mutation_attempted,
+                ) from error
             retryable = response.status_code == 429 or response.status_code >= 500
             if response.status_code == 401 and attempt == 0:
                 continue
@@ -137,9 +166,11 @@ class ZoomClient:
                 continue
             if response.is_error and response.status_code not in allowed_statuses:
                 logger.warning("zoom_api_error", status=response.status_code, path=path)
-                raise ZoomError(502, "Zoom отклонил операцию.")
+                raise ZoomError(
+                    502, "Zoom отклонил операцию.", mutation_attempted=mutation_attempted,
+                )
             return response
-        raise ZoomError(502, "Zoom временно недоступен.")
+        raise ZoomError(502, "Zoom временно недоступен.", mutation_attempted=mutation_attempted)
 
     async def create_meeting(
         self,
@@ -168,13 +199,15 @@ class ZoomClient:
         response = await self._request(
             "POST", f"/users/{self._settings.zoom_host_user_id}/meetings", json=payload
         )
-        data = response.json()
         try:
+            data = response.json()
             meeting_id = str(data["id"])
             join_url = str(data["join_url"])
-        except (KeyError, TypeError) as error:
+        except (KeyError, TypeError, ValueError) as error:
             logger.warning("zoom_create_response_invalid")
-            raise ZoomError(502, "Zoom вернул неполный ответ о конференции.") from error
+            raise ZoomError(
+                502, "Zoom вернул неполный ответ о конференции.", mutation_attempted=True,
+            ) from error
         passcode = data.get("password")
         return ZoomMeeting(meeting_id, join_url, str(passcode) if passcode else None)
 

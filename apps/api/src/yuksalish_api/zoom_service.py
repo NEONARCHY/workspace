@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from .access_control import ensure_module_action
 from .auth import AuthenticatedUser
 from .errors import WorkspaceRepositoryError
+from .saas_policy import mark_tenant_receipt_transaction, tenant_can_write
 from .settings import Settings
 from .tables import users, workspace_notifications, zoom_meeting_participants, zoom_meetings
 from .zoom_client import ZoomClient, ZoomError, ZoomHostBooking
@@ -84,6 +85,11 @@ def _require_configured(settings: Settings) -> None:
         raise ZoomServiceError(
             503, "Интеграция с Zoom не настроена. Обратитесь к администратору сервера."
         )
+
+
+def _require_writable(settings: Settings) -> None:
+    if not tenant_can_write(settings, "zoom_meetings"):
+        raise ZoomServiceError(403, "Подписка закончилась. Изменения в Zoom недоступны.")
 
 
 def _is_privileged(current_user: AuthenticatedUser) -> bool:
@@ -408,6 +414,7 @@ async def create_zoom_meeting(
     payload: ZoomMeetingWriteRequest,
 ) -> ZoomMeetingResponse:
     _require_configured(settings)
+    _require_writable(settings)
     now = datetime.now(UTC)
     starts_at = payload.starts_at.astimezone(UTC)
     ends_at = starts_at + timedelta(minutes=payload.duration_minutes)
@@ -463,6 +470,7 @@ async def create_zoom_meeting(
 
     reset_host_calendar_cache()
     async with engine.begin() as connection:
+        mark_tenant_receipt_transaction(connection)
         await connection.execute(
             update(zoom_meetings)
             .where(zoom_meetings.c.id == meeting_id)
@@ -476,16 +484,26 @@ async def create_zoom_meeting(
             )
         )
         result = await _read_meeting(connection, current_user, meeting_id)
-    await _deliver_pending_invitations(engine, meeting_id)
+    await _deliver_pending_invitations(engine, meeting_id, settings)
     return result
 
 
-async def _deliver_pending_invitations(engine: AsyncEngine, meeting_id: UUID) -> None:
+async def _deliver_pending_invitations(
+    engine: AsyncEngine, meeting_id: UUID, settings: Settings,
+) -> None:
     # Persist the Zoom result/outbox before attempting messenger delivery. A
     # temporary messenger failure must not lose an already-created Zoom call.
+    if not tenant_can_write(settings, "zoom_meetings") or not tenant_can_write(
+        settings, "messenger",
+    ):
+        return
     try:
         async with engine.begin() as connection:
             await deliver_zoom_invitations(connection, meeting_id)
+            if not tenant_can_write(settings, "zoom_meetings") or not tenant_can_write(
+                settings, "messenger",
+            ):
+                await connection.rollback()
     except (WorkspaceRepositoryError, SQLAlchemyError) as error:
         logger.warning("zoom_invitation_delivery_pending", meeting_id=str(meeting_id),
                        error_type=type(error).__name__)
@@ -493,7 +511,11 @@ async def _deliver_pending_invitations(engine: AsyncEngine, meeting_id: UUID) ->
 
 async def _mark_failed(engine: AsyncEngine, meeting_id: UUID, error: Exception) -> None:
     """Release the held slot so a failed Zoom call never blocks the calendar."""
+    if isinstance(error, ZoomError) and error.status_code == 403 and not error.mutation_attempted:
+        return
     async with engine.begin() as connection:
+        if isinstance(error, ZoomError) and error.mutation_attempted:
+            mark_tenant_receipt_transaction(connection)
         await connection.execute(
             update(zoom_meetings)
             .where(zoom_meetings.c.id == meeting_id)
@@ -544,6 +566,7 @@ async def update_zoom_meeting(
     payload: ZoomMeetingWriteRequest,
 ) -> ZoomMeetingResponse:
     _require_configured(settings)
+    _require_writable(settings)
     now = datetime.now(UTC)
     starts_at = payload.starts_at.astimezone(UTC)
     ends_at = starts_at + timedelta(minutes=payload.duration_minutes)
@@ -596,9 +619,20 @@ async def update_zoom_meeting(
     except ZoomError as error:
         # Zoom stays the source of truth: undo our move so the two never diverge.
         async with engine.begin() as connection:
+            # A denied pre-send PATCH must also release its known local
+            # reservation; only restore the exact reservation this call made.
+            mark_tenant_receipt_transaction(connection)
             await connection.execute(
                 update(zoom_meetings)
-                .where(zoom_meetings.c.id == meeting_id)
+                .where(
+                    zoom_meetings.c.id == meeting_id,
+                    zoom_meetings.c.status == "scheduled",
+                    zoom_meetings.c.starts_at == starts_at,
+                    zoom_meetings.c.ends_at == ends_at,
+                    zoom_meetings.c.topic == payload.topic,
+                    zoom_meetings.c.description == (payload.description or None),
+                    zoom_meetings.c.duration_minutes == payload.duration_minutes,
+                )
                 .values(
                     topic=row["topic"],
                     description=row["description"],
@@ -612,9 +646,10 @@ async def update_zoom_meeting(
 
     reset_host_calendar_cache()
     async with engine.begin() as connection:
-        await _replace_participants(connection, meeting_id, participant_ids)
+        if tenant_can_write(settings, "zoom_meetings"):
+            await _replace_participants(connection, meeting_id, participant_ids)
         result = await _read_meeting(connection, current_user, meeting_id)
-    await _deliver_pending_invitations(engine, meeting_id)
+    await _deliver_pending_invitations(engine, meeting_id, settings)
     return result
 
 
@@ -626,6 +661,7 @@ async def cancel_zoom_meeting(
     meeting_id: UUID,
 ) -> ZoomMeetingResponse:
     _require_configured(settings)
+    _require_writable(settings)
     async with engine.begin() as connection:
         row = await _load_manageable(connection, current_user, meeting_id)
         zoom_meeting_id = row["zoom_meeting_id"]
@@ -644,6 +680,7 @@ async def cancel_zoom_meeting(
 
     reset_host_calendar_cache()
     async with engine.begin() as connection:
+        mark_tenant_receipt_transaction(connection)
         await connection.execute(
             update(zoom_meetings)
             .where(zoom_meetings.c.id == meeting_id)
@@ -654,6 +691,8 @@ async def cancel_zoom_meeting(
 
 async def recover_zoom_meetings(engine: AsyncEngine, client: ZoomClient) -> int:
     """Resolve bookings a crash or a Zoom outage left half-finished."""
+    if not client.can_write():
+        return 0
     resolved = 0
     cutoff = datetime.now(UTC) - _PROVISIONING_TIMEOUT
     async with engine.begin() as connection:
@@ -677,7 +716,12 @@ async def recover_zoom_meetings(engine: AsyncEngine, client: ZoomClient) -> int:
             .mappings()
             .all()
         )
+        if not client.can_write():
+            await connection.rollback()
+            return 0
     for row in pending:
+        if not client.can_write():
+            break
         if row["zoom_meeting_id"]:
             try:
                 await client.delete_meeting(row["zoom_meeting_id"])
@@ -685,6 +729,8 @@ async def recover_zoom_meetings(engine: AsyncEngine, client: ZoomClient) -> int:
                 logger.warning("zoom_cancel_retry_failed", meeting_id=str(row["id"]))
                 continue
         async with engine.begin() as connection:
+            if row["zoom_meeting_id"]:
+                mark_tenant_receipt_transaction(connection)
             await connection.execute(
                 update(zoom_meetings)
                 .where(zoom_meetings.c.id == row["id"])

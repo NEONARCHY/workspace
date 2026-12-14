@@ -41,6 +41,7 @@ import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { useContextMotion } from "./useContextMotion";
 import { SidebarAppearanceSettings } from "./SidebarAppearanceSettings";
 import { ColorThemeSettings } from "./ColorThemeSettings";
+import { OrganizationBrandingSettings } from "./OrganizationBrandingSettings";
 
 import {
   changeOwnPassword,
@@ -470,7 +471,8 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
         <div id="account-page-appearance" className="account-settings-page" hidden={activeSection !== "appearance"}>
           <div className="account-page-heading"><Color24Regular /><div><h3>Оформление</h3><p>Тема пространства и цвет меню под ваш вкус.</p></div></div>
           {visitedSections.has("appearance") && <><ColorThemeSettings userId={user.id} />
-          <SidebarAppearanceSettings userId={user.id} /></>}
+          <SidebarAppearanceSettings userId={user.id} />
+          <OrganizationBrandingSettings token={token} isAdmin={["admin", "superadmin"].includes(user.role)} /></>}
         </div>
         <div id="account-page-audio" className="account-settings-page" hidden={activeSection !== "audio"}>{visitedSections.has("audio") && <AudioDeviceSettings />}</div>
         {["admin", "superadmin"].includes(user.role) && <div id="account-page-updates" className="account-settings-page" hidden={activeSection !== "updates"}>{visitedSections.has("updates") && <DesktopUpdateSettings token={token} canPublish={user.role === "superadmin"} />}</div>}

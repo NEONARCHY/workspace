@@ -5,6 +5,8 @@ import { ChevronRight16Regular, Eye24Regular, EyeOff24Regular } from "@fluentui/
 import { AuthWaves } from "./AuthWaves";
 import { CompanyLogo } from "./CompanyLogo";
 import { SlidingSegmented } from "./SlidingSegmented";
+import { workspaceDisplayName } from "./workspace-runtime";
+import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 
 interface LoginViewProps {
   readonly busy: boolean;
@@ -25,6 +27,7 @@ export function LoginView({
   onCompletePasswordReset,
   onRetryConnection,
 }: LoginViewProps) {
+  useWorkspaceRuntime();
   const [mode, setMode] = useState<"login" | "invitation" | "recovery">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -81,7 +84,7 @@ export function LoginView({
         <p className="auth-kicker">Workspace</p>
       </section>
 
-      <section className="auth-card" aria-label="Вход в Yuksalish Workspace">
+      <section className="auth-card" aria-label={`Вход в ${workspaceDisplayName()}`}>
         <SlidingSegmented className="auth-mode-switch" role="group" aria-label="Способ входа">
           <button
             type="button"

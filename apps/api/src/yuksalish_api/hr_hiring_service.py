@@ -161,6 +161,8 @@ async def audit(
     action: str,
     revision: int = 0,
 ) -> None:
+    if connection.info.get("saas_read_only") is True and action in {"document_read", "packet_read"}:
+        return
     await connection.execute(
         insert(audit_events).values(
             id=uuid4(),
@@ -543,6 +545,10 @@ async def read_document(
     elif kind in row["preview_keys"] and row["status"] == "pending":
         content = await storage.get(row["preview_keys"][kind])
     elif kind in {"contract", "order"}:
+        if connection.info.get("saas_read_only") is True:
+            from .saas_access import raise_read_only
+
+            raise_read_only()
         try:
             async with PDF_LIMIT:
                 content = (

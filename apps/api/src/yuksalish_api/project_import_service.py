@@ -33,6 +33,8 @@ from .project_import_schemas import (
     ManualImportPublish,
 )
 from .repository import WorkspaceRepositoryError
+from .saas_policy import tenant_can_write, tenant_is_saas
+from .settings import Settings, get_settings
 from .tables import audit_events, users
 from .tables import project_document_imports as imports
 
@@ -394,7 +396,13 @@ async def analyze_documents(
 
 async def process_next_import(
     engine: AsyncEngine, storage: ObjectStorage, api_key: str,
+    *, settings: Settings | None = None,
 ) -> bool:
+    runtime_settings = settings or get_settings()
+    # This private AI integration is unavailable to every SaaS tenant, including
+    # active subscriptions. Do not claim work or disclose documents to a model.
+    if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+        return False
     now, lease_id = datetime.now(UTC), uuid4()
     async with engine.begin() as connection:
         row = (await connection.execute(select(imports).where(or_(
@@ -424,10 +432,14 @@ async def process_next_import(
                 role=person["role"], department_id=person["department_id"],
             )
             await ensure_module_action(connection, actor, "project_hub", "create")
+        if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+            return False
         content = await asyncio.wait_for(analyze_documents(row, storage, api_key), timeout=180)
     except (ValueError, HTTPException, httpx.HTTPError, ObjectStorageError, TimeoutError):
         # Do not persist model bodies, document text, URLs or credentials in an error.
         failure = "Анализ не завершён. Проверьте формат документов и настройку ИИ; повторите."
+    if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+        return False
     async with engine.begin() as connection:
         await connection.execute(update(imports).where(
             imports.c.id == row["id"], imports.c.lease_id == lease_id,

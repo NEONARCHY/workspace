@@ -334,12 +334,18 @@ async def access_token(
 ) -> tuple[RowMapping, str]:
     if not mail_configured(settings):
         raise WorkspaceRepositoryError(503, "Подключение Google OAuth не настроено")
-    row = await account(connection, user, lock=True)
+    from .saas_access import raise_read_only
+    from .saas_policy import tenant_can_write
+
+    writable = tenant_can_write(settings, "mail")
+    row = await account(connection, user, lock=writable)
     key = f"account:{row['id']}"
     if row["access_expires_at"] > datetime.now(UTC) + timedelta(seconds=60):
         value = open_text(settings, row["access_cipher"], key + ":access")
         await connection.commit()
         return row, value
+    if not tenant_can_write(settings, "mail"):
+        raise_read_only()
     try:
         tokens = await client.tokens(
             refresh=open_text(settings, row["refresh_cipher"], key + ":refresh")

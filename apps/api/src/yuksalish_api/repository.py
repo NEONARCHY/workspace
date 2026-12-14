@@ -2283,13 +2283,14 @@ async def get_notification_preferences(
     connection: AsyncConnection,
     current_user: AuthenticatedUser,
 ) -> NotificationPreferencesResponse:
-    now = datetime.now(UTC)
-    await connection.execute(
-        pg_insert(workspace_notification_preferences)
-        .values(user_id=current_user.id, sound_volume=100, updated_at=now)
-        .on_conflict_do_nothing(index_elements=[workspace_notification_preferences.c.user_id])
-    )
-    row = (
+    read_only = connection.info.get("saas_read_only") is True
+    if not read_only:
+        await connection.execute(
+            pg_insert(workspace_notification_preferences)
+            .values(user_id=current_user.id, sound_volume=100, updated_at=datetime.now(UTC))
+            .on_conflict_do_nothing(index_elements=[workspace_notification_preferences.c.user_id])
+        )
+    result = (
         (
             await connection.execute(
                 select(workspace_notification_preferences).where(
@@ -2298,8 +2299,10 @@ async def get_notification_preferences(
             )
         )
         .mappings()
-        .one()
     )
+    row = result.first() if read_only else result.one()
+    if row is None:
+        return NotificationPreferencesResponse()
     return NotificationPreferencesResponse(
         feed_enabled=bool(row["feed_enabled"]),
         sound_enabled=bool(row["sound_enabled"]),
@@ -2421,6 +2424,7 @@ async def _sync_notifications_for_user(
     payment_visible_ids: Select[tuple[UUID]] | None = None,
     trip_visible_ids: Select[tuple[UUID]] | None = None,
 ) -> list[NotificationResponse]:
+    read_only = connection.info.get("saas_read_only") is True
     now = datetime.now(UTC)
     active_attention_keys: set[str] = set()
     from .grant_tables import grant_requests
@@ -2482,9 +2486,10 @@ async def _sync_notifications_for_user(
         .mappings()
         .all()
     )
-    await _upsert_unread_message_notifications(connection, current_user.id, unread_message_rows)
+    if not read_only:
+        await _upsert_unread_message_notifications(connection, current_user.id, unread_message_rows)
 
-    for task_row in task_rows:
+    for task_row in (() if read_only else task_rows):
         if (
             task_row["author_user_id"] == current_user.id
             and task_row["status"] == "awaiting_review"
@@ -2545,7 +2550,7 @@ async def _sync_notifications_for_user(
         )
     )).mappings().all()
     task_by_id = {row["id"]: row for row in task_rows}
-    for extension in pending_extensions:
+    for extension in (() if read_only else pending_extensions):
         task_row = task_by_id[extension["task_id"]]
         if task_row["due_at"] != extension["old_due_at"]:
             continue
@@ -2555,7 +2560,7 @@ async def _sync_notifications_for_user(
             extension["proposed_due_at"], extension["reason"], extension["created_at"],
         )
 
-    for request_row in request_rows:
+    for request_row in (() if read_only else request_rows):
         for stage in stages_by_request.get(request_row["id"], []):
             if not stage.can_act:
                 continue
@@ -2581,7 +2586,7 @@ async def _sync_notifications_for_user(
                 occurred_at=request_row["updated_at"],
             )
 
-    for trip_row in trip_rows:
+    for trip_row in (() if read_only else trip_rows):
         allowed_actions = _trip_allowed_actions(
             trip_row, current_user, trip_chair_user_id,
             _trip_row_deputy_id(trip_row, trip_deputy_user_id, legacy_trip_deputy_id),
@@ -2661,7 +2666,7 @@ async def _sync_notifications_for_user(
         and not item["event_key"].startswith("task-proposal:")
         and not item["event_key"].startswith("grant:")
     ]
-    if stale_ids:
+    if stale_ids and not read_only:
         await connection.execute(
             update(workspace_notifications)
             .where(workspace_notifications.c.id.in_(stale_ids))
@@ -2696,7 +2701,8 @@ async def _sync_notifications_for_user(
     )
     from .hisobot_service import collapse_hisobot_notification_backlog
 
-    await collapse_hisobot_notification_backlog(connection, now, user_id=current_user.id)
+    if not read_only:
+        await collapse_hisobot_notification_backlog(connection, now, user_id=current_user.id)
     from .support_service import _is_support_operator
 
     visible_absence_ids = select(absence_requests.c.id)
@@ -3367,7 +3373,13 @@ async def load_workspace(
         .mappings()
         .all()
     )
-    published_payment_template = await _published_payment_template(connection)
+    published_payment_template: RowMapping | None = None
+    if can("payment_requests", "create"):
+        try:
+            published_payment_template = await _published_payment_template(connection)
+        except WorkspaceRepositoryError as error:
+            if error.status_code != 503:
+                raise
 
     task_statement = select(
         tasks, incoming_document_executions.c.source_id.label("incoming_document_id"),
@@ -3677,6 +3689,7 @@ async def load_workspace(
         ],
         can_create_payment_requests=(
             can("payment_requests", "create")
+            and published_payment_template is not None
             and await _can_create_payment_request(
                 connection,
                 current_user,
