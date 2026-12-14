@@ -97,6 +97,7 @@ import {
 import { AnimatedAmount } from "./AnimatedAmount";
 import { AnimatedInteger } from "./AnimatedInteger";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { workspacePlatform } from "./platform-adapter";
 
 type ApprovalNode = Node<ApprovalNodeData>;
 type ApprovalMode = "requests" | "designer";
@@ -351,6 +352,37 @@ export function emptyPaymentForm(currentUserId: string): PaymentFormState {
     paymentReason: "",
     responsibleUserId: currentUserId,
   };
+}
+
+interface PaymentDraft {
+  readonly title: string;
+  readonly amount: string;
+  readonly purpose: string;
+  readonly details: PaymentFormState;
+}
+
+function readPaymentDraft(raw: string, userId: string): PaymentDraft | undefined {
+  try {
+    const value = JSON.parse(raw) as Partial<PaymentDraft> | null;
+    if (typeof value?.title !== "string" || typeof value.amount !== "string"
+      || typeof value.purpose !== "string" || !value.details) return undefined;
+    const details = value.details;
+    // Read only known fields and check their types before passing them to form controls.
+    const defaults = emptyPaymentForm(userId);
+    const fields = Object.entries(defaults).map(([key, fallback]) => {
+      const field = details[key as keyof PaymentFormState];
+      return [key, typeof field === "string" ? field : fallback];
+    });
+    return {
+      title: value.title, amount: value.amount, purpose: value.purpose,
+      details: {
+        ...Object.fromEntries(fields) as PaymentFormState,
+        requestPriority: details.requestPriority === "urgent" ? "urgent" : "normal",
+        employeeIds: Array.isArray(details.employeeIds)
+          ? details.employeeIds.filter((id) => typeof id === "string") : [],
+      },
+    };
+  } catch { return undefined; }
 }
 
 function formFromDetails(
@@ -1007,7 +1039,10 @@ export function ApprovalsView({
   onDeleteAttachment,
 }: ApprovalsViewProps) {
   const boardScrollRef = useHorizontalBoardScroll<HTMLDivElement>();
-  const [mode, setMode] = useState<ApprovalMode>("requests");
+  const [requestedMode, setMode] = useState<ApprovalMode>("requests");
+  const mode = canManage ? requestedMode : "requests";
+  const workflowKey = JSON.stringify(workflow);
+  const loadedWorkflowKey = useRef(workflowKey);
   const [nodes, setNodes, applyNodesChange] = useNodesState<ApprovalNode>(flowNodes(workflow));
   const onNodesChange = useFrameNodeChanges(applyNodesChange);
   const [edges, setEdges, onEdgesChange] = useEdgesState<ApprovalEdge>(flowEdges(workflow));
@@ -1036,6 +1071,42 @@ export function ApprovalsView({
     { ...emptyPaymentForm(currentUserId), projectId: createContext?.projectId ?? "",
       workstreamId: createContext?.workstreamId ?? "" },
   );
+  const createOpen = creatingRequest && canCreateRequest && !dialogOnly;
+  const draftKey = `payment-${currentUserId}`;
+  const draftStatus = useRef<"untouched" | "edited" | "cleared">("untouched");
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const [discardDraftOpen, setDiscardDraftOpen] = useState(false);
+  const canLoadDraft = canCreateRequest && !dialogOnly;
+  useEffect(() => {
+    if (!canLoadDraft) return;
+    let active = true;
+    void workspacePlatform.loadDraft(draftKey).then((raw) => {
+      if (!active || draftStatus.current !== "untouched" || raw === null) return;
+      const draft = readPaymentDraft(raw, currentUserId);
+      if (!draft) return;
+      setRequestTitle(draft.title);
+      setRequestAmount(draft.amount);
+      setRequestPurpose(draft.purpose);
+      setRequestDetails(draft.details);
+      setDraftRestored(true);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [canLoadDraft, currentUserId, draftKey]);
+
+  useEffect(() => {
+    if (!canLoadDraft || draftStatus.current !== "edited") return;
+    let active = true;
+    const draft: PaymentDraft = {
+      title: requestTitle, amount: requestAmount, purpose: requestPurpose, details: requestDetails,
+    };
+    // Web storage writes synchronously inside the platform adapter. Electron
+    // serializes encrypted writes so a late save cannot recreate a cleared draft.
+    void workspacePlatform.saveDraft(draftKey, JSON.stringify(draft)).then((saved) => {
+      if (active) setDraftSaveFailed(!saved);
+    }).catch(() => { if (active) setDraftSaveFailed(true); });
+    return () => { active = false; };
+  }, [canLoadDraft, draftKey, requestTitle, requestAmount, requestPurpose, requestDetails]);
   const [paymentTargets, setPaymentTargets] = useState<PaymentProjectTargets>({ projects: [], workstreams: [], items: [] });
   const [paymentTargetsError, setPaymentTargetsError] = useState("");
   const [paymentTargetsLoading, setPaymentTargetsLoading] = useState(false);
@@ -1101,7 +1172,7 @@ export function ApprovalsView({
       setActionBusy(false);
     }
   };
-  useModalFocus(createPanelRef, creatingRequest, closeCreate);
+  useModalFocus(createPanelRef, createOpen && !discardDraftOpen, closeCreate);
   useModalFocus(detailPanelRef, selectedRequest !== undefined, closeDetail);
   const [boardFilter, setBoardFilter] = useState<ApprovalBoardFilter>("all");
   const [presentation, setPresentation] = useState<"kanban" | "list">("kanban");
@@ -1311,6 +1382,15 @@ export function ApprovalsView({
     setSaveError("");
   }, [setEdges, setNodes]);
 
+  useEffect(() => {
+    if (loadedWorkflowKey.current === workflowKey) return;
+    loadedWorkflowKey.current = workflowKey;
+    const snapshot = workflowSnapshot(flowNodes(workflow), flowEdges(workflow), "");
+    baselineSnapshotRef.current = snapshot;
+    restoreWorkflowSnapshot(snapshot);
+    clearWorkflowHistory();
+  }, [clearWorkflowHistory, restoreWorkflowSnapshot, workflow, workflowKey]);
+
   const pushUndoSnapshot = useCallback((snapshot?: WorkflowSnapshot) => {
     const entry = snapshot ?? captureWorkflowSnapshot();
     const previous = undoStackRef.current.at(-1);
@@ -1490,8 +1570,23 @@ export function ApprovalsView({
     }
   };
 
+  const clearPaymentDraft = () => {
+    // Prevent a pending restore from bringing back a discarded or submitted draft.
+    draftStatus.current = "cleared";
+    setRequestTitle("");
+    setRequestAmount("");
+    setRequestPurpose("");
+    setRequestDetails(emptyPaymentForm(currentUserId));
+    setRequestFiles([]);
+    setRequestAdditionalFiles([]);
+    setCreateError("");
+    setDraftRestored(false);
+    setDraftSaveFailed(false);
+    void workspacePlatform.clearDraft(draftKey).catch(() => undefined);
+  };
+
   const createRequest = async () => {
-    if (creatingBusyRef.current) return;
+    if (creatingBusyRef.current || !createOpen) return;
     const amount = Number(requestAmount.replace(/\s/g, ""));
     if (!requestTitle.trim() || !Number.isSafeInteger(amount) || amount <= 0) {
       setCreateError("Укажите название и положительную целую сумму не более 9 007 199 254 740 991");
@@ -1522,12 +1617,7 @@ export function ApprovalsView({
         requestAdditionalFiles,
       );
       if (created !== undefined) {
-        setRequestTitle("");
-        setRequestAmount("");
-        setRequestPurpose("");
-        setRequestDetails(emptyPaymentForm(currentUserId));
-        setRequestFiles([]);
-        setRequestAdditionalFiles([]);
+        clearPaymentDraft();
         setCreatingRequest(false);
       } else {
         setCreateError("Сервер не подтвердил создание заявки");
@@ -2003,16 +2093,11 @@ export function ApprovalsView({
 
 
 </>}
-          {creatingRequest ? (
-            <div
-              className="approval-overlay record-composer-backdrop"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) closeCreate();
-              }}
-            >
+          {createOpen ? (
+            <div className="approval-overlay record-composer-backdrop">
               <form ref={createPanelRef} noValidate tabIndex={-1} className="approval-create-panel record-composer" role="dialog" aria-modal="true" aria-labelledby="approval-create-title" aria-busy={creatingBusy} onSubmit={(event) => { event.preventDefault(); void createRequest(); }}>
                 <RecordComposer title="Подготовить оплату" titleId="approval-create-title" eyebrow="Заявки на оплату" busy={creatingBusy} error={createError} submitLabel="Отправить по маршруту" onClose={closeCreate}
-                  hint="После отправки заявку увидит исполнитель первой стадии."
+                  hint="Поля сохраняются как черновик. Заявка уйдёт на согласование после отправки."
                   stages={<div className="record-stages" tabIndex={0} role="region" aria-label="Стадии процесса оплаты">{boardColumns.map((column) => {
                     const subsidy = isSubsidyProjectSelection(requestDetails.projectId, paymentTargets);
                     const deputies = paymentTargets.projects.find((project) => project.id === requestDetails.projectId)?.paymentApproverUserIds;
@@ -2028,6 +2113,8 @@ export function ApprovalsView({
                     </RecordSummary>
                     <section className="record-summary-card record-summary-note"><h3>Запуск согласования</h3><p>Проверьте реквизиты и приложите документы. Кнопка «Отправить по маршруту» создаст заявку и запустит действующий процесс согласования.</p><p>Условия и ответственных определяет маршрут. История появится после отправки.</p></section>
                   </>}>
+                  {draftRestored ? <WorkspaceNotice tone="info">Восстановлен черновик заявки. Проверьте данные и добавьте документы заново.</WorkspaceNotice> : null}
+                  {draftSaveFailed ? <WorkspaceNotice tone="warning">Не удалось сохранить черновик. Оставьте форму открытой, чтобы сохранить введённые данные до отправки.</WorkspaceNotice> : null}
                   {paymentTargetsLoading ? <LoadingSkeleton layout="form" rows={2} label="Загружаем проекты и направления…" /> : null}
                   {paymentTargetsError ? <WorkspaceNotice tone="error" role="alert" actions={<><Button type="button" disabled={paymentTargetsLoading} onClick={() => {
                     setPaymentTargetsLoading(true);
@@ -2035,7 +2122,7 @@ export function ApprovalsView({
                       .catch(() => setPaymentTargetsError("Не удалось загрузить проекты. Повторите попытку."))
                       .finally(() => setPaymentTargetsLoading(false));
                   }}>Повторить</Button></>}>{paymentTargetsError} </WorkspaceNotice> : null}
-                  <PaymentFields form={requestDetails} targets={paymentTargets} calendarEvents={calendarEvents} people={people} departments={departments} onChange={setRequestDetails}
+                  <PaymentFields form={requestDetails} targets={paymentTargets} calendarEvents={calendarEvents} people={people} departments={departments} onChange={(details) => { draftStatus.current = "edited"; setRequestDetails(details); }}
                     leadSection={<section className="payment-form-section payment-form-lead">
                       <header>
                         <span>01</span>
@@ -2052,7 +2139,7 @@ export function ApprovalsView({
                             aria-invalid={Boolean(createError && !requestTitle.trim())}
                             placeholder="Например, оплата услуг подрядчика"
                             value={requestTitle}
-                            onChange={(_event, data) => setRequestTitle(data.value)}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestTitle(data.value); }}
                           />
                         </label>
                         <label>
@@ -2063,7 +2150,7 @@ export function ApprovalsView({
                             inputMode="numeric"
                             placeholder="0"
                             value={requestAmount}
-                            onChange={(_event, data) => setRequestAmount(data.value)}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestAmount(data.value); }}
                           />
                         </label>
                         <label className="payment-field-wide">
@@ -2072,7 +2159,7 @@ export function ApprovalsView({
                             aria-label="Назначение платежа"
                             placeholder="Кому, за что и почему платим"
                             value={requestPurpose}
-                            onChange={(_event, data) => setRequestPurpose(data.value)}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestPurpose(data.value); }}
                           />
                         </label>
                       </div>
@@ -2087,6 +2174,7 @@ export function ApprovalsView({
                     </header>
                     <PendingFilePicker files={requestFiles} onChange={setRequestFiles} label="Основные документы" />
                     <PendingFilePicker files={requestAdditionalFiles} onChange={setRequestAdditionalFiles} label="Дополнительные документы" />
+                    <Button type="button" appearance="subtle" onClick={() => setDiscardDraftOpen(true)}>Очистить черновик</Button>
                   </section>
                 </RecordComposer>
               </form>
@@ -2604,6 +2692,14 @@ export function ApprovalsView({
           </aside>
         </div>
       )}
+      <ConfirmActionDialog
+        open={createOpen && discardDraftOpen}
+        title="Очистить черновик?"
+        message="Заполненные поля и добавленные документы будут удалены из формы."
+        confirmLabel="Очистить"
+        onCancel={() => setDiscardDraftOpen(false)}
+        onConfirm={() => { clearPaymentDraft(); setDiscardDraftOpen(false); }}
+      />
       <ConfirmActionDialog
         open={pendingRequestDelete !== undefined}
         title="Удалить заявку?"

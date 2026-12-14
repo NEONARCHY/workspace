@@ -2686,7 +2686,7 @@ export function App() {
               <ApprovalsView
                 dialogOnly={teamDecision?.section === "payment_requests"}
                 onDialogClose={teamDecision?.section === "payment_requests" ? closeTeamDecision : undefined}
-                key={JSON.stringify([teamDecision?.section === "payment_requests" ? teamDecision.entityId : [workspace.workflow, focusTarget?.revision], workspace.currentUser.id, workspace.currentUser.role, workspace.currentUser.positionId, workspace.currentUser.departmentId, workspace.currentUser.jobTitle, workspace.currentUser.adminModeEnabled, modulePermissions.payment_requests])}
+                key={JSON.stringify([teamDecision?.section === "payment_requests" ? teamDecision.entityId : focusTarget?.section === "payment_requests" ? focusTarget.revision : null, workspace.currentUser.id])}
                 token={session.accessToken}
                 calendarEvents={workspace.calendarEvents}
                 createContext={paymentCreateContext}
