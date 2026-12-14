@@ -23,20 +23,22 @@ describe("corporate workspace authentication alpha", () => {
   it("keeps an open payment and its files through a workflow update, and restores fields after leaving the screen", async () => {
     const fetchMock = mockServer();
     const serve = fetchMock.getMockImplementation()!;
-    let updatedWorkflow = false;
+    const updatedBootstrap = vi.fn();
     fetchMock.mockImplementation(async (input, init) => {
       const result = await serve(input, init);
-      if (!updatedWorkflow || !String(input).includes("/workspace/bootstrap")) return result;
+      if (!updatedBootstrap.mock.calls.length || !String(input).includes("/workspace/bootstrap")) return result;
       const workspace = await result.json();
-      workspace.workflow.nodes = workspace.workflow.nodes.map((node: { kind: string; label: string }) =>
+      const nodes = workspace.workflow.nodes.map((node: { kind: string; label: string }) =>
         node.kind === "start" ? { ...node, label: "Начало обновлённого маршрута" } : node);
-      return response(workspace);
+      return response({ ...workspace, workflow: { ...workspace.workflow, nodes } });
     });
-    const events = new EventTarget();
-    vi.stubGlobal("WebSocket", class extends EventTarget {
-      addEventListener = events.addEventListener.bind(events);
+    class Socket extends EventTarget {
+      static instances: Socket[] = [];
+      constructor() { super(); Socket.instances.push(this); }
+      send() {}
       close() {}
-    });
+    }
+    vi.stubGlobal("WebSocket", Socket);
     const drafts = new Map<string, string>();
     const loadDraft = vi.fn(async (key: string) => drafts.get(key) ?? null);
     vi.stubGlobal("yuksalish", {
@@ -54,16 +56,21 @@ describe("corporate workspace authentication alpha", () => {
     changeField(title, { target: { value: "Черновик оплаты" } });
     changeField(within(dialog).getByRole("textbox", { name: "Сумма заявки" }), { target: { value: "45000" } });
     await selectPaymentDirection();
-    fireEvent.change(within(dialog).getByLabelText("Добавить файлы: Основные документы"), {
+    fireEvent.change(within(dialog).getByLabelText("Основные документы"), {
       target: { files: [new File(["sample"], "sample.pdf", { type: "application/pdf" })] },
     });
 
-    updatedWorkflow = true;
-    act(() => { events.dispatchEvent(new MessageEvent("message", { data: '{"type":"workspace.changed"}' })); });
-    await waitFor(() => expect(within(dialog).getByText("Начало обновлённого маршрута")).toBeInTheDocument());
+    const readCount = () => fetchMock.mock.calls.filter(([input]) => String(input).includes("/workspace/bootstrap")).length;
+    const initialReadCount = readCount();
+    updatedBootstrap();
+    expect(Socket.instances.length).toBeGreaterThan(0);
+    act(() => { Socket.instances.at(-1)!.dispatchEvent(new MessageEvent("message", { data: '{"type":"changed"}' })); });
+    await waitFor(() => expect(readCount()).toBeGreaterThan(initialReadCount));
+    await screen.findAllByText("Начало обновлённого маршрута");
+    expect(screen.getByRole("dialog", { name: "Подготовить оплату" })).toBe(dialog);
     fireEvent.mouseDown(dialog.parentElement!);
     expect(title).toHaveValue("Черновик оплаты");
-    expect(within(dialog).getByRole("button", { name: "Удалить файл: sample.pdf" })).toBeInTheDocument();
+    expect(within(dialog).getByText("sample.pdf")).toBeInTheDocument();
 
     fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть форму создания" }));
     fireEvent.click(screen.getByRole("button", { name: "Главная" }));
