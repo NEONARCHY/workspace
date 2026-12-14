@@ -1367,82 +1367,94 @@
       }
     },
     "TaskListInput": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/PageInput"
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
         },
-        {
-          "type": "object",
-          "properties": {
-            "q": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            },
-            "status": {
-              "$ref": "#/$defs/TaskStatus"
-            },
-            "assigneeId": {
-              "$ref": "#/$defs/Uuid"
-            },
-            "authorId": {
-              "$ref": "#/$defs/Uuid"
-            },
-            "overdue": {
-              "type": "boolean"
-            },
-            "dueBefore": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "dueAfter": {
-              "$ref": "#/$defs/Timestamp"
-            }
-          }
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "q": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "status": {
+          "$ref": "#/$defs/TaskStatus"
+        },
+        "assigneeId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "authorId": {
+          "$ref": "#/$defs/Uuid"
+        },
+        "overdue": {
+          "type": "boolean"
+        },
+        "dueBefore": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "dueAfter": {
+          "$ref": "#/$defs/Timestamp"
         }
-      ],
-      "unevaluatedProperties": false
+      }
     },
     "DecisionListInput": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/PageInput"
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
         },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "$ref": "#/$defs/DecisionType"
-            }
-          }
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "type": {
+          "$ref": "#/$defs/DecisionType"
         }
-      ],
-      "unevaluatedProperties": false
+      }
     },
     "CalendarListInput": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/PageInput"
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
         },
-        {
-          "type": "object",
-          "properties": {
-            "from": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "to": {
-              "$ref": "#/$defs/Timestamp"
-            },
-            "attendanceStatus": {
-              "enum": [
-                "accepted",
-                "pending",
-                "declined"
-              ]
-            }
-          }
+        "cursor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "from": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "to": {
+          "$ref": "#/$defs/Timestamp"
+        },
+        "attendanceStatus": {
+          "enum": [
+            "accepted",
+            "pending",
+            "declined"
+          ]
         }
-      ],
-      "unevaluatedProperties": false
+      }
     }
   },
   "x-toolDescriptions": {
