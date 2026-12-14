@@ -36,10 +36,10 @@ from .project_hub_paging_schemas import (
     ProjectHubProjectSummary,
 )
 from .project_hub_service import (
-    _can_view_all_projects,
     _item_response,
     _project_response,
     _workstream_response,
+    project_portfolio_condition,
 )
 from .repository import WorkspaceRepositoryError
 from .tables import (
@@ -63,23 +63,6 @@ from .tables import (
 
 PAGE_SIZE = 15
 OPEN_STATES = ("planned", "active")
-
-
-def portfolio_visibility(user: AuthenticatedUser) -> ColumnElement[bool]:
-    """Exactly the portfolio scope: administrators/executives, manager, responsible."""
-    if _can_view_all_projects(user):
-        return true()
-    return or_(
-        projects.c.manager_user_id == user.id,
-        select(project_people.c.user_id)
-        .where(
-            project_people.c.project_id == projects.c.id,
-            project_people.c.user_id == user.id,
-            project_people.c.kind == "responsible",
-        )
-        .correlate(projects)
-        .exists(),
-    )
 
 
 def _item_stats(now: datetime) -> Subquery:
@@ -383,7 +366,7 @@ async def load_project_page(
     now: datetime | None = None,
 ) -> ProjectHubPageResponse:
     current = now or datetime.now(UTC)
-    visible = portfolio_visibility(user)
+    visible = project_portfolio_condition(user)
     stats = _item_stats(current)
     # Date-only ends remain inclusive in the viewer's local timezone, matching
     # projectEndTime in the renderer. Work deadlines keep their stored timezone.

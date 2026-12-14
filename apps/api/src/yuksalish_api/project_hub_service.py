@@ -135,7 +135,7 @@ def project_portfolio_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
         project_hub_people.c.project_id == project_hub_projects.c.id,
         project_hub_people.c.user_id == user.id,
         project_hub_people.c.kind == "responsible",
-    ).exists()
+    ).correlate(project_hub_projects).exists()
     return or_(project_hub_projects.c.manager_user_id == user.id, responsible)
 
 
