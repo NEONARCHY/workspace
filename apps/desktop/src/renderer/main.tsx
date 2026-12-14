@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
+import { WorkspaceRuntimeProvider } from "./workspace-runtime-provider";
+import "./workspace-runtime.css";
 import { warmReactionArtwork } from "./reaction-artwork-preload";
 import { ScrollbarEdges } from "./ScrollbarEdges";
 import { DialogResizeMotion } from "./DialogResizeMotion";
@@ -136,6 +138,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <RecoveryBoundary><InterfaceLocalization /><ScrollbarEdges /><DialogResizeMotion /><App /></RecoveryBoundary>
+    <RecoveryBoundary><InterfaceLocalization /><ScrollbarEdges /><DialogResizeMotion /><WorkspaceRuntimeProvider><App /></WorkspaceRuntimeProvider></RecoveryBoundary>
   </StrictMode>,
 );

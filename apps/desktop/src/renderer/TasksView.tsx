@@ -211,6 +211,7 @@ interface CyclePayload {
 }
 
 interface TasksViewProps {
+  readonly canCreate?: boolean;
   readonly canViewIncomingLetters?: boolean;
   readonly separateLetterTasks?: boolean;
   readonly dialogOnly?: boolean;
@@ -868,7 +869,7 @@ function TaskWorkspaceView(props: TasksViewProps) {
   const taskViewSwitch = <SlidingSegmented className="view-switch" role="group" aria-label="Представление задач">
     {taskModes.map(([key, label]) => <button key={key} className={mode === key ? "active" : ""} aria-pressed={mode === key} onClick={() => changeMode(key)} type="button">{label}</button>)}
   </SlidingSegmented>;
-  const newTaskButton = <Button {...newTaskFocusTarget} className="ws-section-header-primary" appearance="primary" aria-label="Новая задача" title="Новая задача" icon={<Add24Regular />} onClick={() => { setAssistantTaskFields({}); setCreating(true); }}>{phoneLayout ? null : "Новая задача"}</Button>;
+  const newTaskButton = <Button {...newTaskFocusTarget} disabled={props.canCreate === false} className="ws-section-header-primary" appearance="primary" aria-label="Новая задача" title="Новая задача" icon={<Add24Regular />} onClick={() => { setAssistantTaskFields({}); setCreating(true); }}>{phoneLayout ? null : "Новая задача"}</Button>;
   const [calendarToolbarTarget, setCalendarToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [mobileSortTarget, setMobileSortTarget] = useState<HTMLDivElement | null>(null);
 
@@ -887,7 +888,7 @@ function TaskWorkspaceView(props: TasksViewProps) {
               focusId={focusTaskId} onRefresh={props.onRefreshTasks}
               onOpenTask={(id) => { setSelectedId(id); setDetailOpen(true); }}
             /> : null}
-            {props.token ? <TaskProposalImportLauncher compact={phoneLayout} token={props.token} people={people} tasks={tasks}
+            {props.token && props.canCreate !== false ? <TaskProposalImportLauncher compact={phoneLayout} token={props.token} people={people} tasks={tasks}
               onSubmitted={() => setProposalRevision(value => value + 1)} /> : null}
             {newTaskButton}
           </div>

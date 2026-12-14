@@ -3,6 +3,16 @@ from sqlalchemy.dialects import postgresql
 
 metadata = sa.MetaData()
 
+workspace_branding = sa.Table(
+    "workspace_branding", metadata,
+    sa.Column("id", sa.SmallInteger(), primary_key=True),
+    sa.Column("company_name", sa.String(160)),
+    sa.Column("logo_storage_key", sa.String(240)),
+    sa.Column("revision", sa.Integer(), nullable=False),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
 reference_profile = sa.Table(
     "reference_profile", metadata,
     sa.Column("id", sa.SmallInteger(), primary_key=True),

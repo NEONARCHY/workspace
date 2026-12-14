@@ -29,6 +29,7 @@ from .mail_service import (
     validate_signed_sources,
 )
 from .mail_tables import mail_accounts, mail_drafts, mail_files
+from .saas_policy import mark_tenant_receipt_transaction, tenant_can_write
 from .settings import Settings
 from .tables import audit_events, users
 
@@ -210,7 +211,11 @@ async def reconcile_send(
 
 
 async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClient) -> bool:
-    if not mail_configured(settings) or not settings.gmail_sending_enabled:
+    if (
+        not tenant_can_write(settings, "mail")
+        or not mail_configured(settings)
+        or not settings.gmail_sending_enabled
+    ):
         return False
     async with engine.connect() as connection:
         # A process may die after Google accepts the send. Never requeue its job.
@@ -227,6 +232,9 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
                 updated_at=datetime.now(UTC),
             )
         )
+        if not tenant_can_write(settings, "mail"):
+            await connection.rollback()
+            return False
         await connection.commit()
         candidate = (
             (
@@ -269,6 +277,9 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
         )
         if row is None:
             return False
+        if not tenant_can_write(settings, "mail"):
+            await connection.rollback()
+            return False
         await connection.execute(
             update(mail_drafts)
             .where(mail_drafts.c.id == row["id"])
@@ -278,6 +289,9 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
                 updated_at=datetime.now(UTC),
             )
         )
+        if not tenant_can_write(settings, "mail"):
+            await connection.rollback()
+            return False
         await connection.commit()
         sent_id: str | None = None
         state, error_text = "failed", ""
@@ -300,10 +314,14 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
             user = user_from_row(actor_row)
             await ensure_module_action(connection, user, "mail", "create")
             await ensure_module_action(connection, user, "mail", "edit")
+            if not tenant_can_write(settings, "mail"):
+                return await pause_unattempted_send(connection, row)
             owner, token = await access_token(connection, user, settings, client)
             await validate_signed_sources(connection, user, row["id"])
             raw, thread = await mime_message(connection, settings, row, owner["email"])
             await connection.commit()
+            if not tenant_can_write(settings, "mail"):
+                return await pause_unattempted_send(connection, row)
             attempted = True
             sent_id = await client.send(token, raw, thread)
             state = "sent"
@@ -312,6 +330,10 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
             error_text = error.detail
             if attempted and status not in {400, 401, 403, 404, 413, 429}:
                 state = "unknown"
+        # Persist the receipt even if an already-started provider call crossed
+        # expiry. Erasing this evidence could resend an uncertain delivery.
+        if attempted:
+            mark_tenant_receipt_transaction(connection)
         await connection.execute(
             update(mail_drafts)
             .where(
@@ -330,3 +352,23 @@ async def process_one(engine: AsyncEngine, settings: Settings, client: GmailClie
         await audit_send(connection, row, state)
         await connection.commit()
         return True
+
+
+async def pause_unattempted_send(connection: AsyncConnection, row: RowMapping) -> bool:
+    """Release a claim only when the provider was definitely never called."""
+    mark_tenant_receipt_transaction(connection)
+    await connection.execute(
+        update(mail_drafts)
+        .where(
+            mail_drafts.c.id == row["id"],
+            mail_drafts.c.operation_id == row["operation_id"],
+            mail_drafts.c.status == "sending",
+        )
+        .values(
+            status="queued",
+            revision=mail_drafts.c.revision + 1,
+            updated_at=datetime.now(UTC),
+        )
+    )
+    await connection.commit()
+    return False

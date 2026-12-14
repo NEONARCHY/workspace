@@ -82,6 +82,7 @@ def test_bootstrap_batches_unread_message_notifications(
         raise FinishedUnreadPhase
 
     connection = AsyncMock()
+    connection.info = {}
     connection.execute.side_effect = execute
     monkeypatch.setattr(repository, "module_permissions_for_user", AsyncMock(return_value={}))
     with pytest.raises(FinishedUnreadPhase):

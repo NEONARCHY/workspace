@@ -1,0 +1,119 @@
+# Generated per organization. No host ports, external networks or shared volumes.
+name: ${COMPOSE_PROJECT_NAME:?COMPOSE_PROJECT_NAME is required}
+
+x-python-service: &python-service
+  image: ${WORKSPACE_IMAGE:?WORKSPACE_IMAGE is required}
+  env_file: [.env]
+  restart: unless-stopped
+  networks: [backend]
+  volumes:
+    # Mount the directory so an atomic policy renewal is visible in every process.
+    - ./policy:/workspace/saas:ro
+
+services:
+  office-preview:
+    image: ${WORKSPACE_PREVIEW_IMAGE:?WORKSPACE_PREVIEW_IMAGE is required}
+    init: true
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 128
+    tmpfs: ["/tmp:size=192m,mode=1777,noexec,nosuid,nodev"]
+    volumes: [office-preview-socket:/run/office-preview]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/run/office-preview/preview.sock'); s.sendall(b'GET /ready HTTP/1.0\\r\\n\\r\\n'); assert b'200' in s.recv(256)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
+      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [backend]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: [redis-server, --appendonly, "yes", --requirepass, "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes: [redis-data:/data]
+    networks: [backend]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+    restart: unless-stopped
+    command: [server, /data, --console-address, ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+    volumes: [minio-data:/data]
+    networks: [backend]
+    healthcheck:
+      test: [CMD, curl, -f, http://127.0.0.1:9000/minio/health/live]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *python-service
+    networks: [backend, api-egress]
+    volumes:
+      - ./policy:/workspace/saas:ro
+      - desktop-updates:/workspace/var/desktop-updates
+      - office-preview-socket:/run/office-preview:ro
+    environment:
+      YUKSALISH_OFFICE_PREVIEW_SOCKET: /run/office-preview/preview.sock
+    command: [/bin/sh, -c, "alembic -c apps/api/alembic.ini upgrade head && uvicorn yuksalish_api.main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      office-preview: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *python-service
+    command: [python, -m, yuksalish_worker.main]
+    depends_on:
+      api: {condition: service_healthy}
+
+  scheduler:
+    <<: *python-service
+    command: [python, -m, yuksalish_scheduler.main]
+    depends_on:
+      api: {condition: service_healthy}
+
+networks:
+  backend: {internal: true}
+  api-egress: {}
+
+volumes:
+  postgres-data: {}
+  redis-data: {}
+  minio-data: {}
+  desktop-updates: {}
+  office-preview-socket: {}
