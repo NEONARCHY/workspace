@@ -2217,10 +2217,12 @@ describe("paged conversation history", () => {
     await waitFor(() => expect(rows()).toHaveLength(15));
     expect(request.mock.calls[0]?.[1]).toBe("finance");
     expect(rows()[0]).toBe("paging-90");
-    expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(15);
-    expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({
-      messageId: "paging-90", chatId: "finance", caption: "Synthetic paging text 90", createdAt: synthetic[90]?.createdAt,
-      attachment: { id: "image-paging-90" },
+    await waitFor(() => {
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(15);
+      expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({
+        messageId: "paging-90", chatId: "finance", caption: "Synthetic paging text 90", createdAt: synthetic[90]?.createdAt,
+        attachment: { id: "image-paging-90" },
+      });
     });
     for (let page = 0; page < 3; page++) {
       fireEvent.click(screen.getByRole("button", { name: "Загрузить более ранние сообщения" }));
@@ -2228,10 +2230,13 @@ describe("paged conversation history", () => {
       expect(rows()).toHaveLength(30);
     }
     expect(rows()).not.toContain("paging-104");
-    expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(30);
-    expect(onHistoryMediaChange.mock.lastCall?.[1]).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ messageId: "paging-104" }),
-    ]));
+    await waitFor(() => {
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(30);
+      expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({ messageId: "paging-45" });
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).not.toEqual(expect.arrayContaining([
+        expect.objectContaining({ messageId: "paging-104" }),
+      ]));
+    });
     fireEvent.click(screen.getByRole("button", { name: "Загрузить более новые сообщения" }));
     await waitFor(() => expect(rows()[0]).toBe("paging-60"));
     expect(rows()).toHaveLength(30);
@@ -2243,7 +2248,7 @@ describe("paged conversation history", () => {
     expect(rows()).toHaveLength(0);
     expect(editor).toHaveTextContent("Черновик в истории");
     expect(request).toHaveBeenCalledTimes(count);
-    expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []);
+    await waitFor(() => expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []));
   });
 
   it.each([false, true])("follows a confirmed send only in its original visible history (hidden=%s)", async (hideBeforeAck) => {
