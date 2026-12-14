@@ -1,3 +1,5 @@
+import type { ProjectHubPagination, ProjectHubPortfolioSummary, ProjectHubProjectSummary } from "./project-hub-page";
+
 export * from "./project-imports";
 export * from "./saas-runtime";
 export * from "./file-preview";
@@ -2430,10 +2432,24 @@ export interface ProjectHubRequest {
 
 export interface ProjectHubOverview {
   readonly projects: readonly ProjectHubProject[];
+  readonly pagination?: ProjectHubPagination;
+  readonly portfolio?: ProjectHubPortfolioSummary;
+  readonly summaries?: readonly ProjectHubProjectSummary[];
+  readonly detailProjectId?: string | null;
+  readonly canImportDocuments?: boolean;
+  readonly canCreate?: boolean;
+  readonly canAdmin?: boolean;
+  readonly canWrite?: boolean;
   readonly workstreams: readonly ProjectHubWorkstream[];
   readonly items: readonly ProjectHubItem[];
   readonly requests: readonly ProjectHubRequest[];
 }
+
+export type {
+  ProjectHubPageOptions, ProjectHubPagination, ProjectHubPortfolioBudget,
+  ProjectHubPortfolioCounts, ProjectHubPortfolioDeadline, ProjectHubPortfolioMember,
+  ProjectHubPortfolioSummary,
+} from "./project-hub-page";
 
 export type TripStage = "launch" | "deputy_approval" | "manager_approval" | "hr" | "approved" | "rejected";
 export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected" | "annulled";

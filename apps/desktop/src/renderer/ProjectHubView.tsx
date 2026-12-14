@@ -6,7 +6,7 @@ import { Button, DialogSurface, Input, Textarea } from "@fluentui/react-componen
 import { Add24Regular, ArrowClockwise24Regular, Attach20Regular, Board24Regular, Dismiss20Regular } from "@fluentui/react-icons";
 import type {
   ApprovalRequestLink, AssistantActionDraft,
-  ProjectHubItem, ProjectHubItemInput, ProjectHubOverview, ProjectHubProject,
+  ProjectHubItem, ProjectHubItemInput, ProjectHubOverview, ProjectHubPageOptions, ProjectHubProject,
   ProjectHubProjectInput, ProjectHubRequest, ProjectHubWorkstream, WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
 import {
@@ -33,6 +33,9 @@ import { ProjectPaymentRouteFields } from "./ProjectPaymentRouteFields";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { ProjectOverview, type ProjectOverviewTarget } from "./ProjectOverview";
 import { initialProjectPortfolioState } from "./project-portfolio";
+import { ProjectPageNavigation } from "./ProjectPageNavigation";
+import "./project-hub-refinement.css";
+import "./project-hub-board-layout.css";
 
 type ViewMode = "projects" | "funding";
 type FormMode = "project" | "workstream" | "item" | "request" | "status" | null;
@@ -110,7 +113,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   const itemDetail = useRef<HTMLElement>(null);
   const overviewTarget = useRef<ProjectOverviewTarget | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [budgetProject, setBudgetProject] = useState<ProjectHubProject | null>(null);
   const [importArchiveProjectId, setImportArchiveProjectId] = useState<string>();
   const [requests, setRequests] = useState<readonly ProjectHubRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -159,30 +162,49 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   const [uploadedFileCount, setUploadedFileCount] = useState(0);
   const [decisionComment, setDecisionComment] = useState("");
   const [filter, setFilter] = useState("all");
+  const [projectOffset, setProjectOffset] = useState(0);
+  const [portfolioOffset, setPortfolioOffset] = useState(0);
+  const [deadlineOffset, setDeadlineOffset] = useState(0);
+  const [projectAnchor, setProjectAnchor] = useState(focusId ?? "");
+  const selection = useRef(focusId ?? "");
   const [projectToolsOpen, setProjectToolsOpen] = useState(false);
   const [projectIndexOpen, setProjectIndexOpen] = useState(false);
   const projectIndexId = useId(), projectToolsId = useId();
   const request = useRef<AbortController | null>(null);
 
-  const reload = useCallback(async (propagateError = false) => {
+  const pageOptions = useMemo<ProjectHubPageOptions>(() => ({
+    offset: overviewOpen ? portfolioOffset : projectOffset,
+    slice: overviewOpen ? overviewState.slice : filter as "all" | "active" | "completed",
+    sort: "updated",
+    ...(overviewOpen ? {...overviewState, currency: overviewState.currency as ProjectHubPageOptions["currency"]} : {}),
+    deadlineOffset, timezoneOffset: new Date().getTimezoneOffset(),
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    focusId: overviewOpen ? undefined : projectAnchor || undefined,
+    includeDetail: !overviewOpen,
+  }), [overviewOpen, portfolioOffset, projectOffset, overviewState, filter, deadlineOffset, projectAnchor]);
+  const reload = useCallback(async (propagateError = false, detailId = selection.current) => {
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
     setLoading(true); setLoadError("");
     try {
       const [freshHub, freshRequests] = await Promise.all([
-        mode === "projects" ? loadProjectHub(token, controller.signal) : canCreateRequest ? loadProjectHubRequestTargets(token, controller.signal) : Promise.resolve(emptyHub),
+        mode === "projects" ? loadProjectHub(token, controller.signal, {...pageOptions, detailId}) : canCreateRequest ? loadProjectHubRequestTargets(token, controller.signal) : Promise.resolve(emptyHub),
         mode === "funding" ? loadProjectHubRequests(token, controller.signal) : Promise.resolve([]),
       ]);
       if (controller.signal.aborted) return;
       setHub(freshHub); setRequests(freshRequests);
       setLoadedToken(`${token}:${mode}`);
-      const refreshedAt = Date.now(); setAsOf(refreshedAt); setOverviewNow(refreshedAt);
-      setSelectedProjectId((current) => freshHub.projects.some(project => project.id === current) ? current : freshHub.projects[0]?.id || "");
+      const refreshedAt = freshHub.portfolio ? Date.parse(freshHub.portfolio.asOf) : Date.now();
+      setAsOf(refreshedAt); setOverviewNow(refreshedAt);
+      if (!overviewOpen) {
+        const nextId = freshHub.detailProjectId ?? (freshHub.projects.some(project => project.id === detailId) ? detailId : freshHub.projects[0]?.id || "");
+        selection.current = nextId; setSelectedProjectId(nextId);
+      }
       setSelectedRequestId((current) => current || freshRequests[0]?.id || "");
       setFundingProjectId((current) => current || freshHub.projects[0]?.id || "");
     } catch (error) { if (!controller.signal.aborted) { setLoadError(errorText(error)); if (propagateError) throw error; } }
     finally { if (!controller.signal.aborted) setLoading(false); }
-  }, [token, mode, canCreateRequest]);
+  }, [token, mode, canCreateRequest, pageOptions, overviewOpen]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void reload(), 0);
@@ -190,16 +212,21 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   }, [reload]);
   useEffect(() => {
     if (!overviewOpen || mode !== "projects") return;
-    const timer = window.setInterval(() => setOverviewNow(Date.now()), 60_000);
+    const timer = window.setInterval(() => void reload(), 60_000);
     return () => window.clearInterval(timer);
-  }, [overviewOpen, mode]);
+  }, [overviewOpen, mode, reload]);
   useEffect(() => {
     if (overviewOpen || !overviewTarget.current) return;
     const target = overviewTarget.current.itemId ? itemDetail.current : projectCanvas.current;
     if (target) { target.focus(); overviewTarget.current = null; }
-  }, [overviewOpen, selectedProjectId, selectedItemId]);
+  }, [overviewOpen, selectedProjectId, selectedItemId, hub.detailProjectId]);
+  useEffect(() => {
+    if (!selectedItemId || overviewOpen) return;
+    itemDetail.current?.focus({preventScroll: true});
+    itemDetail.current?.scrollIntoView?.({block: "nearest"});
+  }, [selectedItemId, overviewOpen, hub.detailProjectId]);
   const openFromOverview = (target: ProjectOverviewTarget) => {
-    setFilter("all"); setSelectedProjectId(target.projectId);
+    setFilter("all"); setProjectAnchor(target.projectId); selection.current = target.projectId; setSelectedProjectId(target.projectId);
     setSelectedWorkstreamId(target.workstreamId ?? ""); setSelectedItemId(target.itemId ?? "");
     setProjectToolsOpen(false); setProjectIndexOpen(false); setOverviewOpen(false);
     overviewTarget.current = target;
@@ -257,8 +284,12 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
     finally { setBusy(false); }
   };
 
-  const saveProject = () => {
-    if (!editingProjectId) return saveProjectHubProject(token, projectForm, editingProjectId);
+  const saveProject = async () => {
+    if (!editingProjectId) {
+      const created = await saveProjectHubProject(token, projectForm, editingProjectId);
+      selection.current = created.id; setProjectAnchor(created.id);
+      return created;
+    }
     const details = { ...projectForm, budget: undefined, currency: undefined };
     return saveProjectHubProject(token, details, editingProjectId);
   };
@@ -354,33 +385,38 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   };
 
   const initialLoading = loading && loadedToken !== `${token}:${mode}`;
+  const projectPage = hub.pagination ?? {offset: projectOffset, limit: 15, total: visibleProjects.length, hasMore: projectOffset + 15 < visibleProjects.length};
+  const pageProjects = hub.pagination ? visibleProjects : visibleProjects.slice(projectOffset, projectOffset + 15);
+  const projectCount = hub.portfolio?.counts.all ?? hub.projects.length;
   if (loadError && !hub.projects.length && !requests.length) return <section className="workspace-view workspace-queue project-hub-view"><h1>{mode === "projects" ? "Проекты" : "Проектные заявки"}</h1><WorkspaceNotice tone="error" role="alert">{loadError}</WorkspaceNotice><Button onClick={() => void reload()}>Повторить</Button></section>;
 
-  return <section className={`project-hub-view workspace-view workspace-queue is-${mode}`} aria-label={mode === "projects" ? "Проекты" : "Проектные заявки"}>
+  return <section className={`project-hub-view project-hub-refined workspace-view workspace-queue is-${mode}`} aria-label={mode === "projects" ? "Проекты" : "Проектные заявки"}>
     <WorkspaceSectionHeader motif="tasks" className="project-hub-header">
       <div><h1>{mode === "projects" ? "Проекты" : "Проектные заявки"}</h1>
         <p>{mode === "projects" ? "Планируйте работу, бюджет и решения в одной карточке проекта." : "Отдельный маршрут денежных решений по проектам."}</p></div>
-      <div className="project-hub-header-side"><div className="project-hub-hero-summary" aria-label={initialLoading ? "Загрузка количества" : mode === "projects" ? `Всего проектов: ${hub.projects.length}` : `Всего проектных заявок: ${requests.length}`}><strong>{initialLoading ? <SkeletonBlock width="48px" height="30px" /> : mode === "projects" ? hub.projects.length : requests.length}</strong><span>{mode === "projects" ? "проектов" : "заявок"}</span></div><div className="project-hub-header-actions"><Button icon={<ArrowClockwise24Regular />} onClick={() => void reload()} disabled={loading}>Обновить</Button>
-        {mode === "projects" && <Button ref={overviewButton} icon={<Board24Regular />} aria-pressed={overviewOpen} disabled={initialLoading} onClick={() => { setOverviewNow(Date.now()); setOverviewOpen(open => !open); }}>Обзор проектов</Button>}
-        {mode === "projects" && canCreateProject ? <Button className="project-hub-primary-action" appearance="primary" icon={<Add24Regular />} onClick={() => startProject()}>Новый проект</Button> : null}
+      <div className="project-hub-header-side"><div className="project-hub-hero-summary" aria-label={initialLoading ? "Загрузка количества" : mode === "projects" ? `Всего проектов: ${projectCount}` : `Всего проектных заявок: ${requests.length}`}><strong>{initialLoading ? <SkeletonBlock width="48px" height="30px" /> : mode === "projects" ? projectCount : requests.length}</strong><span>{mode === "projects" ? "проектов" : "заявок"}</span></div><div className="project-hub-header-actions"><Button className="project-hub-refresh-action" aria-label="Обновить" icon={<ArrowClockwise24Regular />} onClick={() => void reload()} disabled={loading}><span className="project-hub-refresh-label">Обновить</span></Button>
+        {mode === "projects" && <Button ref={overviewButton} icon={<Board24Regular />} aria-label="Обзор проектов" aria-pressed={overviewOpen} disabled={initialLoading} onClick={() => { if (overviewOpen) setProjectAnchor(selection.current); setOverviewNow(Date.now()); setOverviewOpen(open => !open); }}><span className="project-hub-action-full">Обзор проектов</span><span className="project-hub-action-short">Обзор</span></Button>}
+        {mode === "projects" && canCreateProject && !initialLoading && hub.canCreate !== false ? <Button className="project-hub-primary-action" aria-label="Новый проект" appearance="primary" icon={<Add24Regular />} onClick={() => startProject()}><span className="project-hub-action-full">Новый проект</span><span className="project-hub-action-short">Новый</span></Button> : null}
         {mode === "funding" && canCreateRequest ? <Button className="project-hub-primary-action" appearance="primary" icon={<Add24Regular />} onClick={() => { setFundingProjectId((id) => id || hub.projects[0]?.id || ""); setFundingWorkstreamId(""); setRequestForm({ itemId: "", title: "", purpose: "", amount: "", approvalDueAt: "" }); setRequestFiles([]); setRequestDraftId(""); setUploadedFileCount(0); setActionError(""); setFormMode("request"); }}>Новая проектная заявка</Button> : null}</div></div>
     </WorkspaceSectionHeader>
     {loadError ? <WorkspaceNotice tone="error" className="project-hub-error" role="alert">{loadError}</WorkspaceNotice> : null}
     {mode === "projects" && overviewOpen ? (initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем обзор проектов…"><SkeletonBlock height="180px" /></LoadingSkeleton> : <ProjectOverview hub={hub} people={people} token={token} now={overviewNow} asOf={asOf} refreshing={loading}
-      state={overviewState} onChange={setOverviewState} onOpen={openFromOverview}
-      onBack={() => { setOverviewOpen(false); window.requestAnimationFrame(() => overviewButton.current?.focus()); }}
-      onBudget={projectId => { setFilter("all"); setSelectedProjectId(projectId); setSelectedWorkstreamId(""); setSelectedItemId(""); setBudgetOpen(true); }} />)
+      state={overviewState} onChange={state => { setOverviewState(state); setPortfolioOffset(0); setDeadlineOffset(0); }} onOpen={openFromOverview}
+      onPage={setPortfolioOffset} onDeadlinePage={setDeadlineOffset}
+      onBack={() => { setProjectAnchor(selection.current); setOverviewOpen(false); window.requestAnimationFrame(() => overviewButton.current?.focus()); }}
+      onBudget={projectId => { setFilter("all"); selection.current = projectId; setSelectedProjectId(projectId); setSelectedWorkstreamId(""); setSelectedItemId(""); setBudgetProject(hub.projects.find(project => project.id === projectId) ?? null); }} />)
     : mode === "projects" ? <div className="project-hub-layout">
       <aside className="project-hub-index" aria-label="Список новых проектов">
-        <Button className="project-hub-index-toggle" aria-expanded={projectIndexOpen} aria-controls={projectIndexId} onClick={() => setProjectIndexOpen(open => !open)}>Список проектов · {visibleProjects.length}</Button>
+        <Button className="project-hub-index-toggle" aria-expanded={projectIndexOpen} aria-controls={projectIndexId} onClick={() => setProjectIndexOpen(open => !open)}>Список проектов · {projectPage.total}</Button>
         <div id={projectIndexId} className="project-hub-index-body" data-open={projectIndexOpen}>
-        <div className="project-hub-index-top"><div><strong>Ваши проекты</strong><small>{initialLoading ? <SkeletonBlock width="120px" height="12px" /> : `${visibleProjects.length} в выбранном срезе`}</small></div><WorkspaceSelect aria-label="Фильтр проектов" value={filter} onChange={(event) => { setFilter(event.target.value); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); }}><option value="active">Активные</option><option value="completed">Завершённые</option><option value="all">Все</option></WorkspaceSelect></div>
-        {canCreateProject ? <Button className="project-hub-import-action" onClick={() => { setImportArchiveProjectId(undefined); setImportOpen(true); }}>Из документов с ИИ</Button> : null}
-        <ProgressiveRecordList items={visibleProjects} resetKey={JSON.stringify([filter, mode])} focusSelector=".project-hub-project" className="project-hub-index-list" aria-label="Доступные проекты" empty={initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем проекты…">{Array.from({ length: 4 }, (_, index) => <div className="project-hub-project ws-skeleton-copy" key={index}><SkeletonBlock width="50%" height="12px" /><SkeletonBlock width="85%" height="20px" /><SkeletonBlock width="65%" height="12px" /><SkeletonBlock width="90%" /></div>)}</LoadingSkeleton> : <p className="project-hub-empty">Пока нет проектов с таким статусом.</p>}>{(project) => <button type="button" key={project.id} className={`project-hub-project ${project.id === selectedProject?.id ? "selected" : ""}`} aria-current={project.id === selectedProject?.id ? "true" : undefined} onClick={() => { setSelectedProjectId(project.id); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); setProjectIndexOpen(false); }}>
-          <span>{project.code} · {project.accessStatus === "closed" ? "Закрытый" : "Открытый"}</span><strong>{project.title}</strong><small>{personName(project.managerUserId)}</small>
+        <div className="project-hub-index-top"><div><strong>Ваши проекты</strong><small>{initialLoading ? <SkeletonBlock width="120px" height="12px" /> : `${projectPage.total} в выбранном срезе`}</small></div><WorkspaceSelect aria-label="Фильтр проектов" value={filter} onChange={(event) => { setFilter(event.target.value); setProjectOffset(0); setProjectAnchor(""); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); }}><option value="active">Активные</option><option value="completed">Завершённые</option><option value="all">Все</option></WorkspaceSelect></div>
+        {canCreateProject && hub.canCreate !== false && !initialLoading && hub.canImportDocuments !== false ? <Button className="project-hub-import-action" onClick={() => { setImportArchiveProjectId(undefined); setImportOpen(true); }}>Из документов с ИИ</Button> : null}
+        <ProgressiveRecordList items={pageProjects} resetKey={JSON.stringify([filter, mode, projectPage.offset])} focusSelector=".project-hub-project" className="project-hub-index-list" aria-label="Доступные проекты" empty={initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем проекты…">{Array.from({ length: 4 }, (_, index) => <div className="project-hub-project ws-skeleton-copy" key={index}><SkeletonBlock width="50%" height="12px" /><SkeletonBlock width="85%" height="20px" /><SkeletonBlock width="65%" height="12px" /><SkeletonBlock width="90%" /></div>)}</LoadingSkeleton> : <p className="project-hub-empty">Пока нет проектов с таким статусом.</p>}>{(project) => <button type="button" key={project.id} className={`project-hub-project ${project.id === selectedProject?.id ? "selected" : ""}`} aria-current={project.id === selectedProject?.id ? "true" : undefined} onClick={() => { selection.current = project.id; setSelectedProjectId(project.id); setSelectedWorkstreamId(""); setSelectedItemId(""); setProjectToolsOpen(false); setProjectIndexOpen(false); void reload(false, project.id); }}>
+          <span>{project.code} · {project.accessStatus === "closed" ? "Закрытый" : "Открытый"}</span><strong title={project.title}>{project.title}</strong><small>{personName(project.managerUserId)}</small>
           <span className="project-hub-mini-budget">{formatMoney(project.approvedAmount, project.currency)} согласовано из {formatMoney(project.budget, project.currency)}</span>
         </button>}
         </ProgressiveRecordList>
+        <ProjectPageNavigation page={projectPage} busy={loading} label="Список проектов" onChange={offset => { setProjectOffset(offset); setProjectAnchor(""); setSelectedWorkstreamId(""); setSelectedItemId(""); }} />
         </div>
       </aside>
       <main ref={projectCanvas} tabIndex={-1} className={`project-hub-canvas${selectedProject || initialLoading ? "" : " is-empty"}`}>
@@ -390,22 +426,24 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
           <div className="project-hub-context"><SkeletonBlock width="75%" height="20px" /></div>
           <section className="project-hub-work"><div className="project-hub-section-head"><SkeletonBlock width="40%" height="26px" /></div><div className="project-hub-workstream-grid">{Array.from({ length: 3 }, (_, index) => <div className="project-hub-workstream-card ws-skeleton-copy" key={index}><SkeletonBlock width="60%" /><SkeletonBlock width="85%" height="20px" /><SkeletonBlock width="90%" /><SkeletonBlock width="70%" /></div>)}</div></section>
         </LoadingSkeleton> : selectedProject ? <>
-          <div className="project-hub-title"><div><span className="view-kicker">{selectedProject.code} · {selectedProject.lifecycleStatus === "active" ? "В РАБОТЕ" : "ЗАВЕРШЁН"}</span><h2>{selectedProject.title}</h2><p>{selectedProject.description || "Описание проекта ещё не добавлено."}</p></div>
+          <div className="project-hub-title"><div><span className="view-kicker">{selectedProject.code} · {selectedProject.lifecycleStatus === "active" ? "В работе" : "Завершён"}</span><h2>{selectedProject.title}</h2>
+            <p className="project-hub-identity"><strong>{formatMoney(selectedProject.budget, selectedProject.currency)}</strong><span>{selectedProject.startDate || "Начало не указано"} — {selectedProject.endDate || "Без срока"}</span><span>{personName(selectedProject.managerUserId)}</span></p>
+            <details className="project-hub-description" key={selectedProject.id}><summary>Описание проекта</summary><p>{selectedProject.description || "Описание проекта ещё не добавлено."}</p></details></div>
             </div>
           <Button className="project-hub-tools-toggle" aria-expanded={projectToolsOpen} aria-controls={projectToolsId} onClick={() => setProjectToolsOpen(open => !open)}>Действия проекта</Button>
           <div id={projectToolsId} className="project-hub-title-actions" data-open={projectToolsOpen}>
-            <Button onClick={() => setBudgetOpen(true)}>Бюджет и расходы</Button>
-            <Button onClick={() => { setImportArchiveProjectId(selectedProject.id); setImportOpen(true); }}>Документы проекта</Button>
+            <Button onClick={() => setBudgetProject(selectedProject)}>Бюджет и расходы</Button>
+            {hub.canImportDocuments !== false && <Button onClick={() => { setImportArchiveProjectId(selectedProject.id); setImportOpen(true); }}>Документы проекта</Button>}
             {selectedProject.chatId && onOpenChat ? <Button onClick={() => onOpenChat(selectedProject.chatId!)}>Открыть чат проекта</Button> : null}
             {selectedProject.canEdit ? <Button onClick={() => startProject(selectedProject)}>Настроить проект</Button> : null}
           </div>
           <div className="project-hub-metrics" aria-label="Обзор проекта">
-            <div><span>Бюджет</span><strong>{formatMoney(selectedProject.budget, selectedProject.currency)}</strong><small>План проекта</small></div>
+            <div><span>Выполнено работ</span><strong>{overview.completed} / {hub.items.filter(item => item.projectId === selectedProject.id && item.status !== "cancelled").length}</strong><small>Кроме отменённых</small></div>
             <div><span>Заявки на оплату</span><strong>{linkedPaymentRequests.length}</strong><small>Доступные вам заявки проекта</small></div>
             <div className={overview.plannedBudget > BigInt(selectedProject.budget) ? "attention" : ""}><span>План работ</span><strong>{formatMoney(overview.plannedBudget, selectedProject.currency)}</strong><small>{overview.plannedBudget > BigInt(selectedProject.budget) ? "План превышает бюджет" : "По активным задачам и мероприятиям"}</small></div>
             <div className={overview.overdue || overview.rejected ? "attention" : ""}><span>Требует внимания</span><strong>{overview.overdue + overview.rejected}</strong><small>{overview.overdue} просрочено · {overview.rejected} отклонено</small></div>
           </div>
-          <div className="project-hub-context"><span>Руководитель: <strong>{personName(selectedProject.managerUserId)}</strong></span><span>Срок: <strong>{selectedProject.endDate || "Не указан"}</strong></span><span>В ближайшие 20 дней: <strong>{overview.upcoming}</strong></span><span>Завершено: <strong>{overview.completed}</strong></span></div>
+          <div className="project-hub-context"><span>В ближайшие 20 дней: <strong>{overview.upcoming}</strong></span><span>Завершено: <strong>{overview.completed}</strong></span></div>
           <section className="project-hub-work" aria-label="Направления и работы проекта"><div className="project-hub-section-head"><div><span className="view-kicker">ПЛАН И ИСПОЛНЕНИЕ</span><h3>{selectedWorkstream ? selectedWorkstream.title : "Направления проекта"}</h3><p>{selectedWorkstream ? "Задачи, мероприятия и решения внутри направления" : `${projectWorkstreams.length} направлений · ${overview.planned} активных работ · ${overview.completed} завершено`}</p></div>{selectedWorkstream ? <Button onClick={() => { setSelectedWorkstreamId(""); setSelectedItemId(""); }}>← К проекту</Button> : selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <Button icon={<Add24Regular />} onClick={() => startWorkstream()}>Добавить направление</Button> : null}</div>
             {!selectedWorkstream ? <ProgressiveRecordList items={projectWorkstreams} resetKey={JSON.stringify([selectedProject.id, filter])} focusSelector=".project-hub-workstream-card" className="project-hub-workstream-grid" aria-label="Направления проекта" empty={<div className="project-hub-empty">Сначала добавьте направление, например «Проведение форума».</div>}>{(workstream) => {
               const items = itemsByWorkstream.get(workstream.id) ?? [];
@@ -417,7 +455,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
                 <span className="project-hub-workstream-open">Открыть направление →</span>
               </button>;
             }}</ProgressiveRecordList> : <>
-              <div className="project-hub-subproject-summary"><p>{selectedWorkstream.description || "Описание направления ещё не добавлено."}</p><span>Начало: <strong>{selectedWorkstream.startDate || "Не указано"}</strong></span><span>Срок: <strong>{selectedWorkstream.endDate || "Не указан"}</strong></span><span>Задач: <strong>{workstreamItems.filter((item) => item.kind === "task").length}</strong></span><span>Мероприятий: <strong>{workstreamItems.filter((item) => item.kind === "event").length}</strong></span><span>В работе: <strong>{workstreamItems.filter((item) => item.status === "active").length}</strong></span><span>Завершено: <strong>{workstreamItems.filter((item) => item.status === "completed").length}</strong></span><span>Отклонено: <strong>{workstreamItems.filter((item) => item.status === "rejected").length}</strong></span><span>Просрочено: <strong>{workstreamItems.filter((item) => item.dueAt && new Date(item.dueAt).getTime() < asOf && ["planned", "active"].includes(item.status)).length}</strong></span><span>Заявок на оплату: <strong>{workstreamPaymentRequests.length}</strong></span><span>Плановый бюджет: <strong>{formatMoney(workstreamItems.reduce((total, item) => total + item.budget, 0), selectedProject.currency)}</strong></span></div>
+              <div className="project-hub-subproject-summary"><p>{selectedWorkstream.description || "Описание направления ещё не добавлено."}</p><span>Начало: <strong>{selectedWorkstream.startDate || "Не указано"}</strong></span><span>Срок: <strong>{selectedWorkstream.endDate || "Не указан"}</strong></span><span>Задач: <strong>{workstreamItems.filter((item) => item.kind === "task").length}</strong></span><span>Мероприятий: <strong>{workstreamItems.filter((item) => item.kind === "event").length}</strong></span><span>В работе: <strong>{workstreamItems.filter((item) => item.status === "active").length}</strong></span><span>Завершено: <strong>{workstreamItems.filter((item) => item.status === "completed").length}</strong></span><span>Отклонено: <strong>{workstreamItems.filter((item) => item.status === "rejected").length}</strong></span><span>Просрочено: <strong>{workstreamItems.filter((item) => item.dueAt && new Date(item.dueAt).getTime() < asOf && ["planned", "active"].includes(item.status)).length}</strong></span><span>Заявок на оплату: <strong>{workstreamPaymentRequests.length}</strong></span><span>Плановый бюджет: <strong>{formatMoney(workstreamItems.reduce((total, item) => total + BigInt(item.budget), 0n), selectedProject.currency)}</strong></span></div>
               <div className="project-hub-subproject-actions">{selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <><Button onClick={() => startWorkstream(selectedWorkstream)}>Настроить направление</Button><Button icon={<Add24Regular />} onClick={() => startItem(undefined, selectedWorkstream.id)}>Задача или мероприятие</Button></> : null}</div>
               <section className="project-hub-payment-links" aria-label="Заявки на оплату направления">
                 <div className="project-hub-section-head"><div><span className="view-kicker">ДЕНЕЖНЫЕ ПРОЦЕССЫ</span><h4>Заявки на оплату · {workstreamPaymentRequests.length}</h4><p>Показаны только заявки, к которым у вас есть доступ.</p></div>
@@ -425,30 +463,30 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
                 <div className="project-hub-linked">{workstreamPaymentRequests.map((request) => <Button key={request.id} appearance="subtle" disabled={!onOpenPaymentRequest} onClick={() => onOpenPaymentRequest?.(request.id)}>{request.title} · №{request.number} · {request.statusLabel}</Button>)}
                   {!workstreamPaymentRequests.length ? <span>Связанных заявок пока нет.</span> : null}</div>
               </section>
-              {workstreamItems.length ? <div className="project-hub-workspace"><SpatialBoard canDrop={(id, lane) => { const item = workstreamItems.find((candidate) => candidate.id === id); return !!item && item.kind === "task" && selectedProject.canEdit && selectedProject.lifecycleStatus === "active" && !["cancelled", "rejected"].includes(lane) && item.status !== "cancelled" && lane !== item.status; }} onMove={moveItem} onPick={setSelectedItemId}>
-                <div className="project-hub-task-board" role="region" aria-label={`Работы направления ${selectedWorkstream.title}`}>
+              {workstreamItems.length ? <div className={`project-hub-workspace${selectedItem ? " has-selection" : ""}`}><SpatialBoard canDrop={(id, lane) => { const item = workstreamItems.find((candidate) => candidate.id === id); return !!item && item.kind === "task" && selectedProject.canEdit && selectedProject.lifecycleStatus === "active" && !["cancelled", "rejected"].includes(lane) && item.status !== "cancelled" && lane !== item.status; }} onMove={moveItem} onPick={setSelectedItemId}>
+                <div className="project-hub-task-board" role="region" tabIndex={0} aria-label={`Работы направления ${selectedWorkstream.title}`}>
                   {(["planned", "active", "completed", "rejected", "cancelled"] as const).map((status) => {
                     const stageItems = workstreamItemsByStatus.get(status) ?? [];
                     return <SpatialLane id={status} key={status} className={`project-hub-task-lane ${status}`} aria-label={itemStatus[status]}>
                       <div className="project-hub-lane-head"><h4>{itemStatus[status]}</h4><span>{stageItems.length}</span></div>
                       <ProgressiveRecordList items={stageItems} resetKey={JSON.stringify([selectedProject.id, selectedWorkstream.id, status])} focusSelector=".project-hub-task-open" boardLane={status} className="project-hub-task-stack" aria-label={`${itemStatus[status]}: работы направления`}>
-                        {(item) => <SpatialCard id={item.id} lane={status} label={item.title} key={item.id} disabled={!selectedProject.canEdit || item.kind !== "task" || item.status === "cancelled" || selectedProject.lifecycleStatus !== "active"} className={`project-hub-task-card ${selectedItemId === item.id ? "selected" : ""}`}><button className="project-hub-task-open" type="button" onClick={() => setSelectedItemId(item.id)}><small>{item.kind === "task" ? "Задача" : "Мероприятие"} · {formatDate(item.dueAt)}</small><strong>{item.title}</strong><span>{item.assigneeUserIds.map(personName).join(", ") || "Исполнитель не назначен"}</span>{(workstreamPaymentCounts.get(item.id) ?? 0) > 0 ? <small>{workstreamPaymentCounts.get(item.id)} заявок на оплату</small> : null}</button></SpatialCard>}
+                        {(item) => <SpatialCard id={item.id} lane={status} label={item.title} key={item.id} disabled={!selectedProject.canEdit || item.kind !== "task" || item.status === "cancelled" || selectedProject.lifecycleStatus !== "active"} className={`project-hub-task-card ${selectedItemId === item.id ? "selected" : ""}`}><button className="project-hub-task-open" type="button" onClick={() => setSelectedItemId(item.id)}><small>{item.kind === "task" ? "Задача" : "Мероприятие"} · {formatDate(item.dueAt)}</small><strong title={item.title}>{item.title}</strong><span>{item.assigneeUserIds.map(personName).join(", ") || "Исполнитель не назначен"}</span>{(workstreamPaymentCounts.get(item.id) ?? 0) > 0 ? <small>{workstreamPaymentCounts.get(item.id)} заявок на оплату</small> : null}</button></SpatialCard>}
                       </ProgressiveRecordList>
                     </SpatialLane>;
                   })}
                 </div>
-              </SpatialBoard><aside ref={itemDetail} tabIndex={-1} className="project-hub-item-detail" aria-label="Карточка проектной работы">{selectedItem ? <><span className="view-kicker">{selectedItem.kind === "task" ? "ПРОЕКТНАЯ ЗАДАЧА" : "МЕРОПРИЯТИЕ"}</span><h4>{selectedItem.title}</h4><p>{selectedItem.description || "Без описания"}</p><div className="project-hub-item-facts"><span>Состояние: <strong>{itemStatus[selectedItem.status]}</strong></span><span>Срок: <strong>{formatDate(selectedItem.dueAt)}</strong></span><span>Плановый бюджет: <strong>{formatMoney(selectedItem.budget, selectedProject.currency)}</strong></span><span>Исполнители: <strong>{selectedItem.assigneeUserIds.map(personName).join(", ") || "Не назначены"}</strong></span></div>
+              </SpatialBoard><aside ref={itemDetail} tabIndex={-1} className="project-hub-item-detail" aria-label="Карточка проектной работы">{selectedItem ? <><div className="project-hub-detail-head"><span className="view-kicker">{selectedItem.kind === "task" ? "Проектная задача" : "Мероприятие"}</span><Button appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть карточку работы" onClick={() => setSelectedItemId("")} /></div><h4>{selectedItem.title}</h4><details className="project-hub-description"><summary>Описание работы<span className="project-hub-description-preview">{selectedItem.description || "Без описания"}</span></summary><p>{selectedItem.description || "Без описания"}</p></details><div className="project-hub-item-facts"><span>Состояние: <strong>{itemStatus[selectedItem.status]}</strong></span><span>Срок: <strong>{formatDate(selectedItem.dueAt)}</strong></span><span>Плановый бюджет: <strong>{formatMoney(selectedItem.budget, selectedProject.currency)}</strong></span><span>Исполнители: <strong>{selectedItem.assigneeUserIds.map(personName).join(", ") || "Не назначены"}</strong></span></div>
                 {selectedProject.canEdit && selectedProject.lifecycleStatus === "active" ? <div className="project-hub-item-actions"><Button onClick={() => startItem(selectedItem)}>Изменить</Button>{selectedItem.status !== "cancelled" ? <><label>Состояние<WorkspaceSelect aria-label={`Состояние: ${selectedItem.title}`} value={selectedItem.status} onChange={(event) => { const next = event.target.value as ProjectHubItem["status"]; if (next === "cancelled" || next === "rejected") startStatus(selectedItem, next); else void mutate(() => setProjectHubItemStatus(token, selectedProject.id, selectedItem.id, next, selectedItem.status)); }}><option value="planned">Запланировано</option><option value="active">В работе</option><option value="completed">Завершено</option>{selectedItem.kind === "task" ? <option value="rejected">Отклонить с причиной…</option> : null}<option value="cancelled">Отменить с причиной…</option></WorkspaceSelect></label>{selectedItem.kind === "task" ? <Button onClick={() => startStatus(selectedItem, "rejected")}>Отклонить с причиной</Button> : null}<Button onClick={() => startStatus(selectedItem, "cancelled")}>Отменить с причиной</Button></> : null}{selectedItem.kind === "event" && !selectedItem.calendarEventId ? <Button onClick={() => void mutate(() => publishProjectHubEvent(token, selectedProject.id, selectedItem.id))}>Опубликовать в календаре</Button> : null}</div> : null}
                 {selectedItem.calendarEventId && onOpenCalendar ? <Button appearance="subtle" onClick={() => onOpenCalendar(selectedItem.calendarEventId!)}>Открыть в календаре ↗</Button> : null}
                 <h5>Заявки на оплату</h5><div className="project-hub-linked">{workstreamPaymentRequests.filter((request) => request.details.projectItemId === selectedItem.id).map((request) => <Button key={request.id} appearance="subtle" disabled={!onOpenPaymentRequest} onClick={() => onOpenPaymentRequest?.(request.id)}>{request.title} · №{request.number} · {request.statusLabel}</Button>)}{!workstreamPaymentRequests.some((request) => request.details.projectItemId === selectedItem.id) ? "Связанных заявок пока нет" : null}</div>
                 <h5>Обсуждение и история</h5><div className="project-hub-action-history">{selectedItem.actions.map((action, index) => <p key={`${action.createdAt}:${index}`}><strong>{personName(action.actorUserId)}</strong> · {action.action === "comment" ? "комментарий" : `${itemStatus[action.fromStatus as ProjectHubItem["status"]] || "Статус"} → ${itemStatus[action.toStatus as ProjectHubItem["status"]] || "Статус"}`} · {formatDate(action.createdAt)}{action.comment ? <small>{action.comment}</small> : null}</p>)}{!selectedItem.actions.length ? <p>История пока пуста.</p> : null}</div>
-                {(selectedProject.canEdit || selectedProject.responsibleUserIds.includes(currentUserId) || selectedItem.assigneeUserIds.includes(currentUserId)) ? <form className="project-hub-comment-form" onSubmit={(event) => { event.preventDefault(); if (!itemComment.trim()) return; void mutate(async () => { await commentProjectHubItem(token, selectedProject.id, selectedItem.id, itemComment); setItemComment(""); }); }}><label>Новый комментарий<Textarea value={itemComment} onChange={(_, data) => setItemComment(data.value)} maxLength={4000} /></label><Button type="submit" disabled={busy || !itemComment.trim()}>Отправить</Button></form> : null}</> : <p className="project-hub-empty">Выберите задачу или мероприятие, чтобы увидеть детали, заявки и обсуждение.</p>}</aside></div> : <div className="project-hub-empty">В направлении пока нет задач и мероприятий.</div>}
+                {hub.canWrite !== false && (selectedProject.canEdit || selectedProject.responsibleUserIds.includes(currentUserId) || selectedItem.assigneeUserIds.includes(currentUserId)) ? <form className="project-hub-comment-form" onSubmit={(event) => { event.preventDefault(); if (!itemComment.trim()) return; void mutate(async () => { await commentProjectHubItem(token, selectedProject.id, selectedItem.id, itemComment); setItemComment(""); }); }}><label>Новый комментарий<Textarea value={itemComment} onChange={(_, data) => setItemComment(data.value)} maxLength={4000} /></label><Button type="submit" disabled={busy || !itemComment.trim()}>Отправить</Button></form> : null}</> : <p className="project-hub-empty">Выберите задачу или мероприятие, чтобы увидеть детали, заявки и обсуждение.</p>}</aside></div> : <div className="project-hub-empty">В направлении пока нет задач и мероприятий.</div>}
             </>}
           </section>
         </> : <div className="project-hub-empty-state">
           <h2>{hub.projects.length ? "Выберите проект" : "Начните с проекта"}</h2>
           <p>{hub.projects.length ? "Откройте проект из списка слева, чтобы увидеть работы, бюджет и согласования." : "Здесь будут направления, задачи, бюджет и решения вашей команды."}</p>
-          {canCreateProject ? <Button appearance="primary" icon={<Add24Regular />} onClick={() => startProject()}>Создать проект</Button> : null}
+          {canCreateProject && hub.canCreate !== false ? <Button appearance="primary" icon={<Add24Regular />} onClick={() => startProject()}>Создать проект</Button> : null}
         </div>}
       </main>
     </div> : <div className={`project-hub-funding-layout ${selectedRequest ? "has-selection" : ""}`}>
@@ -491,12 +529,12 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
     </DialogSurface></Dialog>
     {importOpen ? <ProjectImportDialog token={token} people={people} currentUserId={currentUserId}
       projectId={importArchiveProjectId} onClose={() => setImportOpen(false)} onCreated={(id) => {
-        setSelectedProjectId(id); setSelectedWorkstreamId(""); setSelectedItemId("");
+        selection.current = id; setProjectAnchor(id); setSelectedProjectId(id); setSelectedWorkstreamId(""); setSelectedItemId("");
         setImportOpen(false); void reload();
       }} /> : null}
-    {budgetOpen && selectedProject ? <ProjectBudgetDialog key={selectedProject.id} token={token} project={selectedProject}
-      onClose={() => setBudgetOpen(false)} onPlanSaved={(plan) => setHub((current) => ({
-        ...current, projects: current.projects.map((project) => project.id === selectedProject.id ? { ...project, ...plan } : project),
-      }))} /> : null}
+    {budgetProject ? <ProjectBudgetDialog key={budgetProject.id} token={token} project={budgetProject}
+      onClose={() => setBudgetProject(null)} onPlanSaved={(plan) => { setBudgetProject(current => current ? {...current, ...plan} : null); setHub((current) => ({
+        ...current, projects: current.projects.map((project) => project.id === budgetProject.id ? { ...project, ...plan } : project),
+      })); void reload(); }} /> : null}
   </section>;
 }

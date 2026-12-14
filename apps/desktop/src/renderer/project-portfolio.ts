@@ -18,6 +18,8 @@ export interface ProjectPortfolioRow {
   readonly project: ProjectHubProject;
   readonly items: readonly ProjectHubItem[];
   readonly workstreams: ProjectHubOverview["workstreams"];
+  readonly workstreamCount: number;
+  readonly detailsLoaded: boolean;
   readonly participantIds: readonly string[];
   readonly completed: number;
   readonly progressTotal: number;
@@ -80,6 +82,7 @@ export function buildProjectPortfolio(hub: ProjectHubOverview, now: number) {
     streams.push(stream); streamsByProject.set(stream.projectId, streams);
   }
   const deadlines: ProjectPortfolioDeadline[] = [];
+  const summaries = new Map(hub.summaries?.map(summary => [summary.projectId, summary]));
   const rows: ProjectPortfolioRow[] = hub.projects.map(project => {
     const items = itemsByProject.get(project.id) ?? [];
     const workstreams = streamsByProject.get(project.id) ?? [];
@@ -87,12 +90,13 @@ export function buildProjectPortfolio(hub: ProjectHubOverview, now: number) {
     const openItems = items.filter(item => item.status === "planned" || item.status === "active");
     const overdueItems = active ? openItems.filter(item => item.dueAt && Date.parse(item.dueAt) < now)
       .sort((a, b) => Date.parse(a.dueAt ?? "") - Date.parse(b.dueAt ?? "") || a.title.localeCompare(b.title, "ru")) : [];
-    const overdue = overdueItems.length;
+    const summary = summaries.get(project.id);
+    const overdue = summary?.overdue ?? overdueItems.length;
     const endTime = projectEndTime(project.endDate);
     const lateProject = active && endTime !== null && endTime < now;
     const rejectedItems = items.filter(item => item.status === "rejected");
-    const rejected = rejectedItems.length;
-    const participantIds = [...new Set([...project.responsibleUserIds, ...items.flatMap(item => item.assigneeUserIds)])]
+    const rejected = summary?.rejected ?? rejectedItems.length;
+    const participantIds = summary?.participantIds ?? [...new Set([...project.responsibleUserIds, ...items.flatMap(item => item.assigneeUserIds)])]
       .filter(id => id !== project.managerUserId);
     if (active) {
       if (endTime !== null && project.endDate) deadlines.push({id: `project:${project.id}`, projectId: project.id,
@@ -107,10 +111,12 @@ export function buildProjectPortfolio(hub: ProjectHubOverview, now: number) {
       }
     }
     return {project, items, workstreams, participantIds, endTime, lateProject, overdue, overdueItems, rejectedItems, rejected,
-      completed: items.filter(item => item.status === "completed").length,
-      cancelled: items.filter(item => item.status === "cancelled").length,
-      progressTotal: items.filter(item => item.status !== "cancelled").length,
-      open: openItems.length, attention: active && (lateProject || overdue > 0 || rejected > 0),
+      workstreamCount: summary?.workstreamCount ?? workstreams.length,
+      detailsLoaded: !hub.pagination || hub.detailProjectId === project.id,
+      completed: summary?.completed ?? items.filter(item => item.status === "completed").length,
+      cancelled: summary?.cancelled ?? items.filter(item => item.status === "cancelled").length,
+      progressTotal: summary?.progressTotal ?? items.filter(item => item.status !== "cancelled").length,
+      open: summary?.open ?? openItems.length, attention: active && (lateProject || overdue > 0 || rejected > 0),
       ending: active && endTime !== null && endTime >= now && endTime <= now + 30 * portfolioDay};
   });
   const staff = new Map<string, {id: string; managing: ProjectPortfolioRow[]; participating: ProjectPortfolioRow[]; openWorks: number; overdueWorks: number}>();
