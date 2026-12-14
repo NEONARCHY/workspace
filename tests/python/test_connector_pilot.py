@@ -756,6 +756,16 @@ def test_mcp_sdk_tools_and_audience():
                     "get_task",
                     "get_upcoming_meetings",
                 }
+                task_tool = next(tool for tool in tools.tools if tool.name == "list_tasks")
+                # Claude needs visible root properties to infer numeric parameters reliably.
+                assert task_tool.inputSchema["properties"]["limit"]["type"] == "integer"
+                assert task_tool.inputSchema["additionalProperties"] is False
+                page = await session.call_tool("list_tasks", {"limit": 1})
+                assert not page.isError
+                validator("TaskListResponse").validate(page.structuredContent)
+                for invalid in ({"limit": "1"}, {"limit": 51}, {"unknown": True}):
+                    rejected = await session.call_tool("list_tasks", invalid)
+                    assert rejected.isError
                 response = await session.call_tool("get_task", {"taskId": str(task_ids[0])})
                 assert not response.isError
                 validator("TaskResponse").validate(response.structuredContent)
