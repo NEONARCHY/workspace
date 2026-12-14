@@ -196,9 +196,12 @@ async def query_module(model: ReadModel, method: str, query: JsonDict) -> JsonDi
             table.c.sent_at,
             table.c.outgoing_number,
             table.c.year_suffix,
-        ).where(
-            outgoing_visibility_condition(model.user, may_operate=model.can("ai_referent", "admin"))
         )
+        visibility = outgoing_visibility_condition(
+            model.user, may_operate=model.can("ai_referent", "admin")
+        )
+        if visibility is not None:
+            statement = statement.where(visibility)
         return await page_records(
             model,
             method,

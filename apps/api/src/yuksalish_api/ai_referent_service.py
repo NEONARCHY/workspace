@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import String, and_, cast, delete, false, func, insert, or_, select, true, update
+from sqlalchemy import String, and_, cast, delete, false, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -618,9 +618,9 @@ async def create_letter(
 
 def outgoing_visibility_condition(
     current_user: AuthenticatedUser, *, may_operate: bool
-) -> ColumnElement[bool]:
+) -> ColumnElement[bool] | None:
     if may_view_all_workspace_letters(current_user):
-        return true()
+        return None
     participants = or_(
         ai_referent_letters.c.created_by_user_id == current_user.id,
         ai_referent_letters.c.reviewer_user_id == current_user.id,
@@ -707,9 +707,11 @@ async def load_letters(
                 ai_referent_letters.c.created_by_user_id == current_user.id
             )
     else:
-        statement = statement.where(outgoing_visibility_condition(
+        visibility = outgoing_visibility_condition(
             current_user, may_operate=permissions.get("ai_referent", {}).get("admin", False)
-        ))
+        )
+        if visibility is not None:
+            statement = statement.where(visibility)
     if status:
         statement = statement.where(ai_referent_letters.c.status == status)
     if active_only:
