@@ -118,6 +118,10 @@ async def _audit(
     connection: AsyncConnection, actor: AuthenticatedUser, target: UUID | None,
     action: str, details: dict[str, object],
 ) -> None:
+    if connection.info.get("saas_read_only") is True and action in {
+        "viewed", "photo_roster_viewed",
+    }:
+        return
     await connection.execute(audit_events.insert().values(
         id=uuid4(), actor_user_id=actor.id, action=f"dossier.{action}",
         target_type="personnel_dossier", target_id=target or actor.id, details=details,

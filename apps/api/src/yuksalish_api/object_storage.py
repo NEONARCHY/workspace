@@ -5,6 +5,7 @@ from typing import Protocol
 from minio import Minio
 from minio.commonconfig import CopySource
 
+from .saas_policy import TenantWriteDisabled, tenant_can_write
 from .settings import Settings
 
 
@@ -26,6 +27,7 @@ class ObjectStorage(Protocol):
 
 class MinioObjectStorage:
     def __init__(self, settings: Settings) -> None:
+        self._settings = settings
         self._bucket = settings.s3_bucket
         self._client = Minio(
             settings.s3_endpoint,
@@ -34,26 +36,35 @@ class MinioObjectStorage:
             secure=settings.s3_secure,
         )
 
+    def _require_writable(self) -> None:
+        if not tenant_can_write(self._settings):
+            raise TenantWriteDisabled("Organization subscription does not allow file changes")
+
     async def ensure_ready(self) -> None:
         def ensure() -> None:
             if not self._client.bucket_exists(self._bucket):
+                self._require_writable()
                 self._client.make_bucket(self._bucket)
 
         try:
             await asyncio.to_thread(ensure)
+        except TenantWriteDisabled:
+            raise
         except Exception as error:
             raise ObjectStorageError("Object storage is unavailable") from error
 
     async def put(self, key: str, content: bytes, content_type: str) -> None:
-        try:
-            await asyncio.to_thread(
-                self._client.put_object,
-                self._bucket,
-                key,
-                BytesIO(content),
-                len(content),
-                content_type=content_type,
+        def write() -> None:
+            # The thread can start after the request has crossed its deadline.
+            self._require_writable()
+            self._client.put_object(
+                self._bucket, key, BytesIO(content), len(content), content_type=content_type,
             )
+
+        try:
+            await asyncio.to_thread(write)
+        except TenantWriteDisabled:
+            raise
         except Exception as error:
             raise ObjectStorageError("File could not be stored") from error
 
@@ -72,19 +83,26 @@ class MinioObjectStorage:
             raise ObjectStorageError("File could not be read") from error
 
     async def delete(self, key: str) -> None:
+        def remove() -> None:
+            self._require_writable()
+            self._client.remove_object(self._bucket, key)
+
         try:
-            await asyncio.to_thread(self._client.remove_object, self._bucket, key)
+            await asyncio.to_thread(remove)
+        except TenantWriteDisabled:
+            raise
         except Exception as error:
             raise ObjectStorageError("File could not be deleted") from error
 
     async def copy(self, source_key: str, target_key: str) -> None:
+        def copy() -> None:
+            self._require_writable()
+            self._client.copy_object(self._bucket, target_key, CopySource(self._bucket, source_key))
+
         try:
-            await asyncio.to_thread(
-                self._client.copy_object,
-                self._bucket,
-                target_key,
-                CopySource(self._bucket, source_key),
-            )
+            await asyncio.to_thread(copy)
+        except TenantWriteDisabled:
+            raise
         except Exception as error:
             raise ObjectStorageError("File could not be forwarded") from error
 

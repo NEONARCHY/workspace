@@ -274,7 +274,8 @@ async def require_user(
                     status_code=426,
                     detail=f"Требуется обновить приложение до версии {minimum}",
                 )
-        await ensure_request_module_access(connection, user, request.url.path, request.method)
+        module_path = request.url.path.removeprefix(request.app.state.settings.api_prefix)
+        await ensure_request_module_access(connection, user, module_path, request.method)
         return user
     except InvalidTokenError as error:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error

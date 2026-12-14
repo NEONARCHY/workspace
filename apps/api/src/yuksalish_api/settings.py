@@ -19,6 +19,11 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     deployment_id: UUID | None = None
+    # Existing office installations remain standalone unless explicitly provisioned.
+    saas_enabled: bool = False
+    saas_tenant_id: UUID | None = None
+    saas_policy_path: Path | None = None
+    saas_trusted_public_keys: dict[str, str] = Field(default_factory=dict)
     chairman_memo_requester_ids: list[UUID] = Field(default_factory=list)
     telegram_notifications_mode: Literal["off", "preview", "live"] = "off"
     telegram_notifications_bridge_token: SecretStr = SecretStr("")
