@@ -23,7 +23,7 @@ from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
 from yuksalish_api.project_hub_paging import load_project_page
 from yuksalish_api.project_hub_paging_schemas import ProjectHubPageQuery, ProjectHubPageResponse
-from yuksalish_api.project_hub_schemas import ProjectHubResponse
+from yuksalish_api.project_hub_schemas import ProjectHubResponse, ProjectWorkItemWrite
 from yuksalish_api.repository import WorkspaceRepositoryError
 from yuksalish_api.routers import project_hub as hub_router
 from yuksalish_api.tables import (
@@ -387,6 +387,64 @@ class PagingFixture:
     item_ids: dict[str, UUID]
 
 
+def synthetic_work_rows(
+    project_ids: list[UUID],
+    hidden_id: UUID,
+    stream_ids: dict[UUID, UUID],
+    creator_id: UUID,
+    prefix: str,
+) -> tuple[list[dict[str, Any]], dict[str, UUID]]:
+    works = []
+    item_ids = {}
+    for label, project, status, due in [
+        ("late", project_ids[0], "active", NOW - timedelta(days=2)),
+        ("future", project_ids[0], "planned", NOW + timedelta(days=2)),
+        ("undated", project_ids[0], "planned", None),
+        ("rejected", project_ids[0], "rejected", NOW - timedelta(days=3)),
+        ("cancelled", project_ids[0], "cancelled", NOW - timedelta(days=3)),
+        ("completed", project_ids[0], "completed", NOW - timedelta(days=3)),
+        ("later", project_ids[1], "active", NOW + timedelta(days=40)),
+        ("finished-project", project_ids[30], "active", NOW - timedelta(days=4)),
+        ("hidden", hidden_id, "active", NOW - timedelta(days=5)),
+    ]:
+        identifier = uuid4()
+        item_ids[label] = identifier
+        row = {
+            "id": identifier,
+            "project_id": project,
+            "workstream_id": stream_ids[project],
+            "kind": "event" if label == "future" else "task",
+            "schedule_pending": False,
+            "title": f"{prefix} {label}",
+            "description": "",
+            "starts_at": due - timedelta(hours=1)
+            if label == "future" and due is not None
+            else None,
+            "due_at": due,
+            "budget": 0,
+            "status": status,
+            "calendar_event_id": None,
+            "created_by_user_id": creator_id,
+            "created_at": NOW,
+            "updated_at": NOW,
+        }
+        ProjectWorkItemWrite.model_validate({**row, "workstream_id": str(stream_ids[project])})
+        works.append(row)
+    return works, item_ids
+
+
+def test_synthetic_work_fixture_satisfies_production_write_contract() -> None:
+    project_ids = [uuid4() for _ in range(31)]
+    hidden_id = uuid4()
+    stream_ids = {identifier: uuid4() for identifier in [*project_ids, hidden_id]}
+    works, item_ids = synthetic_work_rows(
+        project_ids, hidden_id, stream_ids, uuid4(), "PAGING-UNIT"
+    )
+    assert len(works) == len(item_ids) == 9
+    future = next(row for row in works if row["id"] == item_ids["future"])
+    assert future["starts_at"] == future["due_at"] - timedelta(hours=1)
+
+
 @asynccontextmanager
 async def paging_fixture() -> AsyncIterator[PagingFixture]:
     database_url = os.environ.get("YUKSALISH_TEST_DATABASE_URL") or os.environ.get(
@@ -404,8 +462,10 @@ async def paging_fixture() -> AsyncIterator[PagingFixture]:
     project_ids = [uuid4() for _ in range(31)]
     hidden_id = uuid4()
     stream_ids = {identifier: uuid4() for identifier in [*project_ids, hidden_id]}
-    item_ids: dict[str, UUID] = {}
     try:
+        works, item_ids = synthetic_work_rows(
+            project_ids, hidden_id, stream_ids, manager.id, prefix
+        )
         async with engine.connect() as connection:
             transaction = await connection.begin()
             try:
@@ -499,39 +559,6 @@ async def paging_fixture() -> AsyncIterator[PagingFixture]:
                         for identifier in [*project_ids, hidden_id]
                     ],
                 )
-                works = []
-                for label, project, status, due in [
-                    ("late", project_ids[0], "active", NOW - timedelta(days=2)),
-                    ("future", project_ids[0], "planned", NOW + timedelta(days=2)),
-                    ("undated", project_ids[0], "planned", None),
-                    ("rejected", project_ids[0], "rejected", NOW - timedelta(days=3)),
-                    ("cancelled", project_ids[0], "cancelled", NOW - timedelta(days=3)),
-                    ("completed", project_ids[0], "completed", NOW - timedelta(days=3)),
-                    ("later", project_ids[1], "active", NOW + timedelta(days=40)),
-                    ("finished-project", project_ids[30], "active", NOW - timedelta(days=4)),
-                    ("hidden", hidden_id, "active", NOW - timedelta(days=5)),
-                ]:
-                    identifier = uuid4()
-                    item_ids[label] = identifier
-                    works.append(
-                        {
-                            "id": identifier,
-                            "project_id": project,
-                            "workstream_id": stream_ids[project],
-                            "kind": "event" if label == "future" else "task",
-                            "schedule_pending": False,
-                            "title": f"{prefix} {label}",
-                            "description": "",
-                            "starts_at": None,
-                            "due_at": due,
-                            "budget": 0,
-                            "status": status,
-                            "calendar_event_id": None,
-                            "created_by_user_id": manager.id,
-                            "created_at": NOW,
-                            "updated_at": NOW,
-                        }
-                    )
                 await connection.execute(insert(project_hub_items), works)
                 await connection.execute(
                     insert(project_hub_item_assignees),
