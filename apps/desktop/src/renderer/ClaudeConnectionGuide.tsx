@@ -1,0 +1,61 @@
+import { useState } from "react";
+import { Button, Field, Input } from "@fluentui/react-components";
+import { Copy24Regular } from "@fluentui/react-icons";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+
+const connectorUrl = "https://workspace.opinions.uz/mcp";
+
+export function ClaudeConnectionGuide() {
+  const [copyStatus, setCopyStatus] = useState<"success" | "error">();
+
+  const copyUrl = async () => {
+    setCopyStatus(undefined);
+    try {
+      await navigator.clipboard.writeText(connectorUrl);
+      setCopyStatus("success");
+    } catch {
+      setCopyStatus("error");
+    }
+  };
+
+  return <div className="claude-connection-guide">
+    <section aria-labelledby="claude-guide-connect">
+      <h4 id="claude-guide-connect">Как подключить свой Workspace</h4>
+      <ol>
+        <li>В Claude откройте <strong>Plugins / Connectors</strong> и выберите <strong>Add custom connector</strong> — добавление своего коннектора.</li>
+        <li>Укажите название <strong>Yuksalish Workspace</strong> и этот адрес:
+          <div className="claude-guide-address">
+            <Field label="Адрес коннектора">
+              <Input readOnly value={connectorUrl} />
+            </Field>
+            <Button icon={<Copy24Regular />} onClick={() => void copyUrl()}>Скопировать адрес</Button>
+          </div>
+          {copyStatus && <WorkspaceNotice tone={copyStatus === "success" ? "success" : "warning"} role={copyStatus === "success" ? "status" : "alert"}>
+            <p>{copyStatus === "success" ? "Адрес скопирован." : "Не удалось скопировать адрес. Выделите его в поле и скопируйте вручную."}</p>
+          </WorkspaceNotice>}
+        </li>
+        <li>Если предлагается выбор авторизации, выберите <strong>OAuth</strong>. Поля <strong>Client ID</strong> и <strong>Client Secret</strong> оставьте пустыми.</li>
+        <li>Нажмите <strong>Connect</strong>. На странице Workspace войдите под своим логином и паролем; введите код подтверждения, если он запрошен.</li>
+        <li>Проверьте своё имя, выберите категории данных и подтвердите чтение. Если Claude предложит вернуться в приложение, подтвердите переход. Дождитесь статуса <strong>Connected</strong>.</li>
+      </ol>
+    </section>
+    <section aria-labelledby="claude-guide-prompts">
+      <h4 id="claude-guide-prompts">Что можно спросить у Claude</h4>
+      <ul>
+        <li>«Покажи мои просроченные задачи».</li>
+        <li>«Какие задачи нужно завершить на этой неделе?»</li>
+        <li>«Найди доступные мне задачи по слову “отчёт”».</li>
+        <li>«Что ожидает моего решения?»</li>
+        <li>«Какие встречи запланированы у меня на ближайшую неделю?»</li>
+        <li>«Сделай краткую сводку моих задач и сроков».</li>
+      </ul>
+    </section>
+    <section aria-labelledby="claude-guide-access">
+      <h4 id="claude-guide-access">Ваш доступ и безопасность</h4>
+      <p>Каждый сотрудник подключает свой аккаунт Workspace к своему Claude. Claude получает данные только в пределах ваших прав и выбранных категорий.</p>
+      <p>Подключение работает только для чтения: изменять задачи, отправлять сообщения и выполнять согласования через него нельзя. Переписка, файлы, оплаты и кадровые данные через этот коннектор не передаются.</p>
+      <p>Пароль и коды подтверждения вводите только на странице входа Workspace. Не отправляйте их в чат Claude.</p>
+      <p>Отключить доступ можно в меню коннектора Claude — <strong>Disconnect</strong>. Если Workspace отклоняет подключение, обратитесь к администратору: нужны активный аккаунт и право просмотра ассистента.</p>
+    </section>
+  </div>;
+}
