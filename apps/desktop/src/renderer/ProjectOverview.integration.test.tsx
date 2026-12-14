@@ -6,6 +6,7 @@ import { ProjectHubView } from "./ProjectHubView";
 import { workspaceTheme } from "./workspace-theme";
 import { portfolioPeople, projectPortfolioFixture } from "./test-fixtures/project-portfolio";
 import { mockVisibleWindowLayout } from "./test-fixtures/visible-window";
+import { projectHubUnslopFixture, projectHubUnslopPage } from "./test-fixtures/project-hub-unslop";
 
 const api = vi.hoisted(() => ({hub: vi.fn(), budget: vi.fn(), status: vi.fn()}));
 vi.mock("./workspace-api", () => ({
@@ -29,6 +30,23 @@ async function overview() {
   await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button);
   return await screen.findByRole("region", {name: "Обзор проектов"});
 }
+it("loads an off-page work target and focuses details after the bounded response arrives", async () => {
+  const source = projectHubUnslopFixture();
+  api.hub.mockImplementation(async (_token, _signal, options) => projectHubUnslopPage(source,
+    new URLSearchParams(Object.entries(options).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]))));
+  const portfolio = projectHubUnslopPage(source, new URLSearchParams({includeDetail: "false"})).portfolio!;
+  const target = portfolio.deadlines.find(deadline => source.projects.findIndex(project => project.id === deadline.projectId) >= 15 && deadline.itemId)!;
+  expect(target).toBeDefined();
+  show(); await overview();
+  const deadlines = screen.getByRole("region", {name: "Контрольные даты проектов и работ"});
+  const button = (await within(deadlines).findByText(target.projectTitle, {exact: true})).closest("button");
+  expect(button).not.toBeNull(); fireEvent.click(button!);
+  const detail = await screen.findByRole("complementary", {name: "Карточка проектной работы"});
+  await waitFor(() => expect(within(detail).getByRole("heading", {name: target.title})).toBeInTheDocument());
+  await waitFor(() => expect(detail).toHaveFocus());
+  expect(api.hub).toHaveBeenLastCalledWith("test", expect.any(AbortSignal), expect.objectContaining({focusId: target.projectId, detailId: target.projectId, includeDetail: true}));
+  expect(screen.getByLabelText("Доступные проекты").querySelectorAll(".project-hub-project").length).toBeLessThanOrEqual(15);
+});
 it("keeps filters on return and opens a completed project even from the active workspace slice", async () => {
   show();
   const workspaceFilter = await screen.findByRole("combobox", {name: "Фильтр проектов"});

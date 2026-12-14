@@ -44,6 +44,7 @@ import { SidebarAppearanceSettings } from "./SidebarAppearanceSettings";
 import { ColorThemeSettings } from "./ColorThemeSettings";
 import { OrganizationBrandingSettings } from "./OrganizationBrandingSettings";
 import { ClaudeConnectionGuide } from "./ClaudeConnectionGuide";
+import { isSaasBuild } from "./workspace-runtime";
 
 import {
   changeOwnPassword,
@@ -82,6 +83,7 @@ interface AccountNavigationItem {
 }
 
 export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, initialSection, locale = "ru", onLocaleChange }: AccountPanelProps) {
+  const showClaudeGuide = !isSaasBuild();
   const panelRef = useRef<HTMLElement>(null);
   useModalFocus(panelRef, true, onClose);
   const inviteRef = useRef<HTMLElement>(null);
@@ -334,7 +336,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
     { key: "audio", label: "Звук", icon: <Speaker224Regular /> },
     { key: "security", label: "Защита и пароль", icon: <ShieldLock24Regular /> },
     { key: "sessions", label: "Устройства", icon: <Desktop24Regular /> },
-    { key: "claude", label: "Подключение Claude", icon: <PlugConnected24Regular /> },
+    ...(showClaudeGuide ? [{ key: "claude" as const, label: "Подключение Claude", icon: <PlugConnected24Regular /> }] : []),
     ...(["admin", "superadmin"].includes(user.role) ? [
       { key: "invite" as const, label: "Приглашения", icon: <PersonAdd24Regular />, admin: true },
       { key: "managed-password" as const, label: "Пароли сотрудников", icon: <PersonKey24Regular />, admin: true },
@@ -478,10 +480,10 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
           <OrganizationBrandingSettings token={token} isAdmin={["admin", "superadmin"].includes(user.role)} /></>}
         </div>
         <div id="account-page-audio" className="account-settings-page" hidden={activeSection !== "audio"}>{visitedSections.has("audio") && <AudioDeviceSettings />}</div>
-        <div id="account-page-claude" className="account-settings-page" hidden={activeSection !== "claude"}>
+        {showClaudeGuide && <div id="account-page-claude" className="account-settings-page" hidden={activeSection !== "claude"}>
           <div className="account-page-heading"><PlugConnected24Regular /><div><h3>Подключение Claude</h3><p>Задачи, встречи и сводки Workspace в вашем Claude.</p></div></div>
           {visitedSections.has("claude") && <ClaudeConnectionGuide />}
-        </div>
+        </div>}
         {["admin", "superadmin"].includes(user.role) && <div id="account-page-updates" className="account-settings-page" hidden={activeSection !== "updates"}>{visitedSections.has("updates") && <DesktopUpdateSettings token={token} canPublish={user.role === "superadmin"} />}</div>}
 
         <div id="account-page-security" className="account-settings-page" hidden={activeSection !== "security"}>
