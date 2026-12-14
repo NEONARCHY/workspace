@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import insert, text, update
+from sqlalchemy import DateTime, insert, text, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
@@ -274,10 +274,14 @@ class EmptyResult:
 class CompilingConnection:
     def __init__(self) -> None:
         self.statements: list[tuple[str, dict[str, Any]]] = []
+        self.datetime_binds: list[tuple[str, str, datetime, Any]] = []
 
     def record(self, statement: Any) -> None:
         compiled = statement.compile(dialect=postgresql.dialect())
         self.statements.append((str(compiled), compiled.params))
+        for parameter, name in compiled.bind_names.items():
+            if isinstance(parameter.value, datetime):
+                self.datetime_binds.append((str(compiled), name, parameter.value, parameter.type))
 
     async def execute(self, statement: Any) -> EmptyResult:
         self.record(statement)
@@ -325,6 +329,39 @@ async def test_every_empty_page_query_compiles_and_windows_remain_bounded(
     assert len(deadline_windows) == 1 and 15 in deadline_windows[0][1].values()
     if timezone is not None:
         assert any(timezone in params.values() for _, params in connection.statements)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("timezone", [None, "America/New_York"])
+async def test_date_counts_and_deadlines_bind_aware_current_times_as_timestamptz(
+    timezone: str | None,
+) -> None:
+    connection = CompilingConnection()
+    await load_project_page(
+        cast(AsyncConnection, connection),
+        actor(uuid4()),
+        ProjectHubPageQuery(include_detail=False, timezone=timezone),
+        now=NOW,
+    )
+    groups = {
+        "date_counts": [
+            bind
+            for bind in connection.datetime_binds
+            if "AS attention" in bind[0] and "AS ending" in bind[0]
+        ],
+        "deadlines": [
+            bind for bind in connection.datetime_binds if "portfolio_deadlines" in bind[0]
+        ],
+    }
+    for name, bindings in groups.items():
+        assert bindings, f"{name} did not bind the supplied current time"
+        assert any(value == NOW for _, _, value, _ in bindings)
+        invalid = [
+            (parameter, value, datatype)
+            for _, parameter, value, datatype in bindings
+            if not isinstance(datatype, DateTime) or datatype.timezone is not True
+        ]
+        assert not invalid, f"{name} bound aware datetimes without timezone support: {invalid}"
 
 
 @pytest.mark.anyio

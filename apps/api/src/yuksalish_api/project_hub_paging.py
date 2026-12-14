@@ -16,6 +16,7 @@ from sqlalchemy import (
     or_,
     select,
     true,
+    type_coerce,
     union,
     union_all,
 )
@@ -390,6 +391,9 @@ async def load_project_page(
     end_at: ColumnElement[datetime] = func.timezone(query.timezone or "UTC", local_end)
     if query.timezone is None:
         end_at = end_at + timedelta(minutes=query.timezone_offset)
+    # PostgreSQL timezone(zone, local timestamp) returns timestamptz. Keep that
+    # result type after legacy interval arithmetic so asyncpg binds aware times.
+    end_at = type_coerce(end_at, DateTime(timezone=True))
     active = projects.c.lifecycle_status == "active"
     overdue = case((active, func.coalesce(stats.c.overdue, 0)), else_=0)
     attention = and_(
