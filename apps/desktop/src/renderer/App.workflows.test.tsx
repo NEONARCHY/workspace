@@ -20,6 +20,68 @@ import "./FeedView";
 import "./CalendarView";
 
 describe("corporate workspace authentication alpha", () => {
+  it("keeps an open payment and its files through a workflow update, and restores fields after leaving the screen", async () => {
+    const fetchMock = mockServer();
+    const serve = fetchMock.getMockImplementation()!;
+    let updatedWorkflow = false;
+    fetchMock.mockImplementation(async (input, init) => {
+      const result = await serve(input, init);
+      if (!updatedWorkflow || !String(input).includes("/workspace/bootstrap")) return result;
+      const workspace = await result.json();
+      workspace.workflow.nodes = workspace.workflow.nodes.map((node: { kind: string; label: string }) =>
+        node.kind === "start" ? { ...node, label: "Начало обновлённого маршрута" } : node);
+      return response(workspace);
+    });
+    const events = new EventTarget();
+    vi.stubGlobal("WebSocket", class extends EventTarget {
+      addEventListener = events.addEventListener.bind(events);
+      close() {}
+    });
+    const drafts = new Map<string, string>();
+    const loadDraft = vi.fn(async (key: string) => drafts.get(key) ?? null);
+    vi.stubGlobal("yuksalish", {
+      ...window.yuksalish,
+      loadDraft,
+      saveDraft: async (key: string, value: string) => { drafts.set(key, value); return true; },
+      clearDraft: async (key: string) => { drafts.delete(key); },
+    });
+
+    render(<App />);
+    await loginToWorkspace("malika", "payment_requests");
+    fireEvent.click(screen.getByRole("button", { name: "Новая заявка" }));
+    const dialog = screen.getByRole("dialog", { name: "Подготовить оплату" });
+    const title = within(dialog).getByRole("textbox", { name: "Название заявки" });
+    changeField(title, { target: { value: "Черновик оплаты" } });
+    changeField(within(dialog).getByRole("textbox", { name: "Сумма заявки" }), { target: { value: "45000" } });
+    await selectPaymentDirection();
+    fireEvent.change(within(dialog).getByLabelText("Добавить файлы: Основные документы"), {
+      target: { files: [new File(["sample"], "sample.pdf", { type: "application/pdf" })] },
+    });
+
+    updatedWorkflow = true;
+    act(() => { events.dispatchEvent(new MessageEvent("message", { data: '{"type":"workspace.changed"}' })); });
+    await waitFor(() => expect(within(dialog).getByText("Начало обновлённого маршрута")).toBeInTheDocument());
+    fireEvent.mouseDown(dialog.parentElement!);
+    expect(title).toHaveValue("Черновик оплаты");
+    expect(within(dialog).getByRole("button", { name: "Удалить файл: sample.pdf" })).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть форму создания" }));
+    fireEvent.click(screen.getByRole("button", { name: "Главная" }));
+    fireEvent.click(screen.getByRole("button", { name: "Заявки на оплату" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Новая заявка" }));
+    const reopened = screen.getByRole("dialog", { name: "Подготовить оплату" });
+    expect(await within(reopened).findByText(/Восстановлен черновик заявки/)).toBeInTheDocument();
+    expect(within(reopened).getByRole("textbox", { name: "Название заявки" })).toHaveValue("Черновик оплаты");
+    expect(within(reopened).getByRole("textbox", { name: "Сумма заявки" })).toHaveValue("45000");
+    expect(loadDraft).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(reopened).getByRole("button", { name: "Очистить черновик" }));
+    const confirm = screen.getByRole("dialog", { name: "Очистить черновик?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Очистить" }));
+    expect(within(reopened).getByRole("textbox", { name: "Название заявки" })).toHaveValue("");
+    expect(drafts.size).toBe(0);
+    expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith("/approval-requests") && options?.method === "POST")).toBe(false);
+  }, 30_000);
+
   it("removes an outdated payment file through the API and refreshes its revision history", async () => {
     const fetchMock = mockServer({ withReturnedRequest: true, failApprovalAttachmentDeleteOnce: true });
     render(<App />);
