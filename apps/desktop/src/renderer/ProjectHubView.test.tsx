@@ -103,6 +103,20 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("standalone project hub", () => {
+  it("keeps expired tenant work readable and hides the assignee comment form", async () => {
+    const stream = {id: "stream-1", projectId: project.id, title: "Проведение форума", description: "", sortOrder: 0, createdAt: project.createdAt, updatedAt: project.updatedAt};
+    vi.mocked(loadProjectHub).mockResolvedValue({projects: [{...project, canEdit: false}], workstreams: [stream], items: [{...item, assigneeUserIds: [people[0]!.id]}], requests: [], canWrite: false, canCreate: false, canAdmin: false, canImportDocuments: false});
+    setup();
+    const work = await screen.findByRole("region", {name: "Направления и работы проекта"});
+    fireEvent.click(within(work).getByRole("button", {name: /Открыть направление/}));
+    fireEvent.click(within(work).getByRole("button", {name: /Мероприятие.*Форум/}));
+    const detail = within(work).getByRole("complementary", {name: "Карточка проектной работы"});
+    expect(detail).toHaveTextContent(item.title);
+    expect(within(detail).queryByRole("textbox", {name: "Новый комментарий"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Новый проект"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Настроить проект"})).not.toBeInTheDocument();
+    expect(commentProjectHubItem).not.toHaveBeenCalled();
+  });
   it("hides private document imports when the server disables that capability", async () => {
     vi.mocked(loadProjectHub).mockResolvedValue({projects: [project], workstreams: [], items: [], requests: [], canImportDocuments: false});
     setup(); await screen.findByRole("heading", {name: project.title});

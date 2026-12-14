@@ -387,7 +387,7 @@ async def load_project_page(
     # Date-only ends remain inclusive in the viewer's local timezone, matching
     # projectEndTime in the renderer. Work deadlines keep their stored timezone.
     local_end = cast(projects.c.end_date, DateTime()) + timedelta(days=1, milliseconds=-1)
-    end_at = func.timezone(query.timezone or "UTC", local_end)
+    end_at: ColumnElement[datetime] = func.timezone(query.timezone or "UTC", local_end)
     if query.timezone is None:
         end_at = end_at + timedelta(minutes=query.timezone_offset)
     active = projects.c.lifecycle_status == "active"

@@ -50,6 +50,7 @@ from yuksalish_api.project_hub_service import (
 )
 from yuksalish_api.repository import WorkspaceRepositoryError
 from yuksalish_api.routers.messenger import changed
+from yuksalish_api.saas_policy import tenant_can_write
 
 router = APIRouter(prefix="/project-hub", tags=["project-hub"])
 User = Annotated[AuthenticatedUser, Depends(require_user)]
@@ -69,10 +70,11 @@ async def get_page(
     try:
         page = await load_project_page(connection, user, query)
         permissions = (await module_permissions_for_user(connection, user))["project_hub"]
-        page.can_create = permissions["create"]
-        page.can_admin = permissions["admin"]
+        page.can_write = tenant_can_write(request.app.state.settings, "project_hub")
+        page.can_create = permissions["create"] and page.can_write
+        page.can_admin = permissions["admin"] and page.can_write
         for project in page.projects:
-            project.can_edit = project.can_edit and permissions["edit"]
+            project.can_edit = project.can_edit and permissions["edit"] and page.can_write
         page.can_import_documents = not bool(
             getattr(request.app.state.settings, "saas_enabled", False),
         )

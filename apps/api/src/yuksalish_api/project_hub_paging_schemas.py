@@ -110,3 +110,4 @@ class ProjectHubPageResponse(ProjectHubOverview):
     can_import_documents: bool = True
     can_create: bool = False
     can_admin: bool = False
+    can_write: bool = True

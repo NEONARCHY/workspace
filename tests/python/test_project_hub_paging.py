@@ -91,7 +91,12 @@ def route_app(*, authenticated: bool = True, saas: bool = False) -> FastAPI:
     return app
 
 
-def mock_permissions(monkeypatch: pytest.MonkeyPatch, *, mutable: bool = True) -> AsyncMock:
+def mock_permissions(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    mutable: bool = True,
+    writable: bool = True,
+) -> AsyncMock:
     permissions = AsyncMock(
         return_value={
             "project_hub": {
@@ -103,6 +108,7 @@ def mock_permissions(monkeypatch: pytest.MonkeyPatch, *, mutable: bool = True) -
         }
     )
     monkeypatch.setattr(hub_router, "module_permissions_for_user", permissions)
+    monkeypatch.setattr(hub_router, "tenant_can_write", lambda _settings, _module: writable)
     return permissions
 
 
@@ -214,10 +220,11 @@ async def test_page_wire_contract_keeps_exact_totals_and_import_capability(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("mutable", [True, False])
+@pytest.mark.parametrize(("mutable", "writable"), [(True, True), (False, True), (True, False)])
 async def test_page_capabilities_use_effective_permissions_even_for_admins(
     monkeypatch: pytest.MonkeyPatch,
     mutable: bool,
+    writable: bool,
 ) -> None:
     admin = actor(uuid4(), "admin")
     page = empty_page()
@@ -237,15 +244,17 @@ async def test_page_capabilities_use_effective_permissions_even_for_admins(
     ]
     monkeypatch.setattr(hub_router, "load_project_page", AsyncMock(return_value=page))
     monkeypatch.setattr(hub_router, "ensure_module_action", AsyncMock())
-    permissions = mock_permissions(monkeypatch, mutable=mutable)
+    permissions = mock_permissions(monkeypatch, mutable=mutable, writable=writable)
     app = route_app(saas=True)
     app.dependency_overrides[require_user] = lambda: admin
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/api/v1/project-hub/page")
     assert response.status_code == 200, response.text
     data = response.json()
-    assert data["canCreate"] is mutable and data["canAdmin"] is mutable
-    assert [row["canEdit"] for row in data["projects"]] == [mutable, False]
+    allowed = mutable and writable
+    assert data["canWrite"] is writable
+    assert data["canCreate"] is allowed and data["canAdmin"] is allowed
+    assert [row["canEdit"] for row in data["projects"]] == [allowed, False]
     assert permissions.await_args.args[1].role == "admin"
 
 

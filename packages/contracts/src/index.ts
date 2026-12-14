@@ -1,3 +1,5 @@
+import type { ProjectHubPagination, ProjectHubPortfolioSummary, ProjectHubProjectSummary } from "./project-hub-page";
+
 export * from "./project-imports";
 export * from "./saas-runtime";
 export * from "./file-preview";
@@ -2430,13 +2432,14 @@ export interface ProjectHubRequest {
 
 export interface ProjectHubOverview {
   readonly projects: readonly ProjectHubProject[];
-  readonly pagination?: import("./project-hub-page").ProjectHubPagination;
-  readonly portfolio?: import("./project-hub-page").ProjectHubPortfolioSummary;
-  readonly summaries?: readonly import("./project-hub-page").ProjectHubProjectSummary[];
+  readonly pagination?: ProjectHubPagination;
+  readonly portfolio?: ProjectHubPortfolioSummary;
+  readonly summaries?: readonly ProjectHubProjectSummary[];
   readonly detailProjectId?: string | null;
   readonly canImportDocuments?: boolean;
   readonly canCreate?: boolean;
   readonly canAdmin?: boolean;
+  readonly canWrite?: boolean;
   readonly workstreams: readonly ProjectHubWorkstream[];
   readonly items: readonly ProjectHubItem[];
   readonly requests: readonly ProjectHubRequest[];
