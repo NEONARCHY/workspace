@@ -36,7 +36,8 @@ class TenantRuntimeMiddleware:
             return
         try:
             policy = current_tenant_policy(self.settings)
-            assert policy is not None
+            if policy is None:
+                raise TenantPolicyError("Organization policy is unavailable")
         except TenantPolicyError:
             await self.deny(scope, receive, send, 503, "tenant_policy_unavailable",
                             "Настройки организации временно недоступны.")

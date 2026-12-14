@@ -202,6 +202,22 @@ def app_client(settings):
     return TestClient(app, base_url="https://acme.example.test"), app
 
 
+def test_missing_policy_never_relies_on_optimization_sensitive_asserts(signed_tenant, monkeypatch):
+    from yuksalish_api import saas_access, saas_middleware
+
+    settings = signed_tenant[0]
+    monkeypatch.setattr(saas_access, "current_tenant_policy", lambda _: None)
+    connection = SimpleNamespace(info={"workspace_settings": settings})
+    with pytest.raises(TenantPolicyError, match="unavailable"):
+        license_permissions(connection, {"tasks": {"view": True}})
+    with pytest.raises(TenantPolicyError, match="unavailable"):
+        ensure_licensed_module(connection, "tasks", "view")
+    monkeypatch.setattr(saas_middleware, "current_tenant_policy", lambda _: None)
+    client, app = app_client(settings)
+    assert client.get("/api/v1/tasks").status_code == 503
+    assert app.state.calls == 0
+
+
 def test_wrong_host_and_disabled_modules_never_reach_handler(signed_tenant):
     client, app = app_client(signed_tenant[0])
     assert client.get("/api/v1/tasks", headers={"host": "other.example.test"}).status_code == 421

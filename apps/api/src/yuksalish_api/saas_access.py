@@ -7,7 +7,7 @@ from typing import Any, TypeVar
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .saas_policy import current_tenant_policy
+from .saas_policy import TenantPolicyError, current_tenant_policy
 from .settings import Settings
 
 SECURITY_WRITES = frozenset({
@@ -139,7 +139,8 @@ def license_permissions(
     if settings is None or not settings.saas_enabled:
         return permissions
     policy = current_tenant_policy(settings)
-    assert policy is not None
+    if policy is None:
+        raise TenantPolicyError("Organization policy is unavailable")
     writable = policy.writable()
     return {
         key: {action: allowed and key in policy.enabled_modules and (action == "view" or writable)
@@ -153,7 +154,8 @@ def ensure_licensed_module(connection: AsyncConnection, module_key: str, action:
     if settings is None or not settings.saas_enabled:
         return
     policy = current_tenant_policy(settings)
-    assert policy is not None
+    if policy is None:
+        raise TenantPolicyError("Organization policy is unavailable")
     if module_key not in policy.enabled_modules:
         raise HTTPException(403, detail={
             "code": "feature_disabled", "message": "Раздел недоступен",

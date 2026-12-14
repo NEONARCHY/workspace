@@ -36,13 +36,13 @@ def install_tenant_transaction_fence(engine: AsyncEngine, settings: Settings) ->
     ) -> None:
         del cursor, parameters, executemany
         normalized = _SQL_COMMENTS_AND_QUOTES.sub(" ", statement).lstrip()
-        token = normalized.split(None, 1)[0].upper() if normalized else ""
+        statement_kind = normalized.split(None, 1)[0].upper() if normalized else ""
         mutates = any(getattr(context, name, False) for name in (
             "isinsert", "isupdate", "isdelete",
-        )) or token in {
+        )) or statement_kind in {
             "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "ALTER", "DROP", "TRUNCATE",
             "GRANT", "REVOKE", "CALL", "DO",
-        } or (token == "WITH" and _SQL_MUTATION.search(normalized) is not None)
+        } or (statement_kind == "WITH" and _SQL_MUTATION.search(normalized) is not None)
         if not mutates:
             return
         if not exempt(connection) and not tenant_can_write(settings):

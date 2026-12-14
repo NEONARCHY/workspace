@@ -96,7 +96,8 @@ def ensure_brand_admin(request: Request, user: AuthenticatedUser) -> UUID:
     if not tenant_can_write(request.app.state.settings):
         raise_read_only()
     policy = current_tenant_policy(request.app.state.settings)
-    assert policy is not None
+    if policy is None:
+        raise TenantPolicyError("Organization policy is unavailable")
     return policy.tenant_id
 
 
