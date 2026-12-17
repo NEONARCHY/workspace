@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 import pytest
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from pydantic import AwareDatetime
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -36,6 +37,115 @@ def test_action_registry_closed_schemas_and_annotations():
             assert spec.scope in ACTION_SCOPES
             assert "requestId" in spec.input_schema["required"]
         assert "sql" not in spec.input_schema.get("properties", {})
+
+
+class PartialDueDateChanges(ToolInput):
+    title: str
+    due_at: AwareDatetime | None = None
+
+
+class PartialDueDateAction(ActionInput):
+    task_id: UUID
+    changes: PartialDueDateChanges
+
+
+def test_unset_preservation_is_opt_in_and_keeps_legacy_normalization():
+    async def unused_handler(_ctx, _params):
+        raise AssertionError("Preparation must not execute the command")
+
+    arguments = {"requestId": str(uuid4()), "taskId": str(uuid4()),
+                 "changes": {"title": "Synthetic title"}}
+    legacy = tool("legacy_probe", "workspace.tasks.write", "tasks", PartialDueDateAction,
+                  unused_handler, "Synthetic legacy hash probe")
+    sparse = tool("sparse_probe", "workspace.tasks.write", "tasks", PartialDueDateAction,
+                  unused_handler, "Synthetic sparse hash probe", preserve_unset=True)
+    assert legacy.prepare(arguments).arguments["changes"] == {
+        "title": "Synthetic title", "dueAt": None,
+    }
+    assert legacy.prepare(arguments).arguments == legacy.prepare({
+        **arguments, "changes": {"title": "Synthetic title", "dueAt": None},
+    }).arguments
+    assert sparse.prepare(arguments).arguments["changes"] == {"title": "Synthetic title"}
+    assert "preserveUnset" not in sparse.input_schema["properties"]
+
+
+@pytest.mark.parametrize("initially_clear", [False, True])
+def test_partial_action_retry_and_explicit_null_conflict_are_transactional(initially_clear):
+    async def run():
+        async with scenario() as (app, client, settings, people, names, ids, _, engine):
+            enabled, _ = await grant(
+                client, settings, names["manager"], ["workspace.tasks.write"], "mcp",
+            )
+            provider = app.state.provider
+            token = await provider.load_access_token(enabled["access_token"])
+            assert token is not None
+            original_due = datetime.now(UTC) + timedelta(days=90)
+            async with engine.begin() as connection:
+                await connection.execute(update(tasks).where(tasks.c.id == ids[1]).values(
+                    due_at=original_due,
+                ))
+            calls = []
+
+            async def apply_partial(ctx, params):
+                await ctx.require("tasks", "edit")
+                # Execution still receives validated defaults while the fingerprint
+                # retains whether clearing the date was an explicit instruction.
+                assert params.changes.due_at is None
+                calls.append(set(params.changes.model_fields_set))
+                values = {"title": params.changes.title, "updated_at": datetime.now(UTC)}
+                if "due_at" in params.changes.model_fields_set:
+                    values["due_at"] = params.changes.due_at
+                row = (await ctx.connection.execute(update(tasks).where(
+                    tasks.c.id == params.task_id,
+                ).values(**values).returning(tasks.c.id, tasks.c.status, tasks.c.updated_at))).one()
+                ctx.emit("task.updated", row.id)
+                return {"resourceType": "task", "resourceId": str(row.id), "status": row.status,
+                        "updatedAt": row.updated_at.isoformat()}
+
+            operation = tool(
+                "test_partial_due_date", "workspace.tasks.write", "tasks", PartialDueDateAction,
+                apply_partial, "Synthetic nullable partial command", preserve_unset=True,
+            )
+            changes = {"title": "Synthetic partial update"}
+            if initially_clear:
+                changes["dueAt"] = None
+            arguments = {"requestId": str(uuid4()), "taskId": str(ids[1]), "changes": changes}
+            storage = InMemoryObjectStorage()
+            first = await execute_tool(
+                provider, token, operation, operation.prepare(arguments), storage,
+            )
+            replay = await execute_tool(
+                provider, token, operation, operation.prepare(arguments), storage,
+            )
+            assert first == replay and len(calls) == 1
+            opposite = {"title": changes["title"]}
+            if not initially_clear:
+                opposite["dueAt"] = None
+            with pytest.raises(ConnectorError) as conflict:
+                await execute_tool(provider, token, operation, operation.prepare({
+                    **arguments, "changes": opposite,
+                }), storage)
+            assert conflict.value.status == 409 and conflict.value.code == "request_id_conflict"
+            assert len(calls) == 1
+            assert calls == [{"title", "due_at"} if initially_clear else {"title"}]
+            async with engine.connect() as connection:
+                row = (await connection.execute(select(tasks.c.title, tasks.c.due_at).where(
+                    tasks.c.id == ids[1],
+                ))).one()
+                assert row.title == "Synthetic partial update"
+                assert row.due_at == (None if initially_clear else original_due)
+                assert await connection.scalar(select(func.count()).select_from(
+                    action_receipts,
+                ).where(action_receipts.c.user_id == people["manager"])) == 1
+                assert await connection.scalar(select(func.count()).select_from(
+                    audit_events,
+                ).where(audit_events.c.actor_user_id == people["manager"],
+                        audit_events.c.action == "connector.action")) == 1
+                assert await connection.scalar(select(func.count()).select_from(
+                    workspace_events,
+                ).where(workspace_events.c.grant_id == token.grant_id)) == 1
+
+    asyncio.run(run())
 
 
 def test_mcp_write_consent_idempotency_stale_state_and_live_permissions():

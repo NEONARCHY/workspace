@@ -1,4 +1,3 @@
-# ruff: noqa: RUF001 - Russian user-facing consent text is intentional.
 """OAuth connector with isolated reads and explicitly consented, typed MCP actions."""
 
 import hmac
@@ -10,7 +9,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from html import escape
 from importlib.resources import files
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -49,11 +47,7 @@ from .action_runner import execute_tool
 from .actions import ACTION_TOOLS
 from .config import ConnectorSettings, PilotSettings
 from .contracts import (
-    ACTION_SCOPES,
     ALL_SCOPES,
-    EXTRA_READ_SCOPES,
-    MODULE_READ_SCOPES,
-    SCOPE_LABELS,
     TOOL_SPECS,
     JsonDict,
     bundled,
@@ -61,6 +55,7 @@ from .contracts import (
     tool_description,
 )
 from .oauth import TOKEN_RESOURCE, Provider, ReadToken, audit
+from .pages import GrantView, account_page, consent_page, document, login_page
 from .read_model import ConnectorError, ReadModel
 from .tables import grants, requests
 
@@ -544,45 +539,13 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
             raise ConnectorError(403, "permission_denied", "Недопустимый источник формы.")
 
     def html(body: str) -> HTMLResponse:
-        return HTMLResponse(
-            """<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Подключение Claude · Yuksalish Workspace</title>
-<style>@font-face{font-family:Inter;src:url(/connector/InterVariable.woff2) format("woff2");
-font-weight:100 900;font-style:normal;font-display:swap}
-body{font:14px Inter,system-ui;background:#eef5f6;color:#293a55;margin:0;padding:24px}
-main{max-width:680px;margin:24px auto;background:white;padding:28px;border-radius:20px}
-label{display:block;margin:16px 0}input:not([type=checkbox]){display:block;width:95%;padding:10px}
-button{background:#006779;color:white;padding:12px 20px;border:0;border-radius:8px;cursor:pointer}
-button:focus-visible,a:focus-visible,input:focus-visible{
-outline:3px solid #0091a8;outline-offset:3px}
-a{color:#006779}small{display:block;overflow-wrap:anywhere}
-article{background:#eef5f6;padding:16px;margin:16px 0;border-radius:12px}
-input{box-sizing:border-box;font:inherit;min-height:24px}button{font:inherit}
-small{font-size:12px}h1{font-size:26px}label{overflow-wrap:anywhere}
-@media(max-width:480px){body{padding:12px}main{padding:20px;margin:0}}
-</style><main><h1>Yuksalish Workspace</h1>
-<p>Подключение Claude к Workspace. Вы выбираете доступ к данным и действиям
-и можете отозвать его.</p>"""
-            + body
-            + "</main></html>"
-        )
+        return HTMLResponse(document(body))
 
     async def page(request: Request, request_id: UUID | None = None) -> Response:
         user = await browser_user(request)
         if user is None:
             nonce = secrets.token_urlsafe(32)
-            body = (
-                '<h2>Вход Workspace</h2><form method="post" action="/connector/login">'
-                f'<input type="hidden" name="csrf" value="{nonce}">'
-                f'<input type="hidden" name="requestId" value="{request_id or ""}">'
-                '<label>Логин<input name="username" required autocomplete="username"></label>'
-                '<label>Пароль<input name="password" type="password" required '
-                'autocomplete="current-password"></label>'
-                '<label>Код 2FA, если настроен<input name="totp" inputmode="numeric" '
-                'pattern="[0-9]{6}" autocomplete="one-time-code"></label>'
-                "<button>Войти</button></form>"
-            )
+            body = login_page(nonce, request_id)
             response = html(body)
             response.set_cookie(
                 PRELOGIN,
@@ -613,30 +576,12 @@ small{font-size:12px}h1{font-size:26px}label{overflow-wrap:anywhere}
             if row is None:
                 return html("<p>Запрос истёк или уже использован.</p>")
             scopes = row["params"]["scopes"]
-            body = (
-                f"<h2>Доступ Claude к Workspace</h2><p>Вы вошли как {escape(user.full_name)}.</p>"
-                "<p>Приложение: Claude.</p>"
-                f"<small>Возврат после подключения: "
-                f"{escape(urlsplit(row['params']['redirect_uri']).netloc)}</small>"
-                f'<form method="post" action="/connector/approve/{request_id}">'
-                f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
-            )
-            for scope in scopes:
-                checked = "" if (
-                    scope in MODULE_READ_SCOPES or scope in ACTION_SCOPES
-                    or scope in EXTRA_READ_SCOPES
-                ) else " checked"
-                body += (
-                    f'<label><input type="checkbox" name="scope" value="{escape(scope)}"'
-                    f"{checked}> {escape(SCOPE_LABELS[scope])}</label>"
-                )
-            body += (
-                "<p>Выбранные данные передаются в Claude в пределах ваших прав. "
-                "Разрешения на действия выключены по умолчанию. Если включить их, Claude сможет "
-                "выполнять ваши команды от вашего имени: обычные права, согласования и подписи "
-                "Workspace сохраняются. Доступ можно отозвать в любой момент.</p>"
-                "<button>Разрешить выбранный доступ</button></form>"
-                '<p><a href="/connector/account">Не подключать · мои подключения</a></p>'
+            body = consent_page(
+                full_name=user.full_name,
+                csrf=csrf,
+                request_id=request_id,
+                scopes=scopes,
+                redirect_uri=row["params"]["redirect_uri"],
             )
             return html(body)
         async with engine.connect() as c:
@@ -655,21 +600,19 @@ small{font-size:12px}h1{font-size:26px}label{overflow-wrap:anywhere}
                 .mappings()
                 .all()
             )
-        body = f"<h2>Подключённые приложения</h2><p>{escape(user.full_name)}</p>"
-        for row in rows:
-            body += (
-                "<article><strong>Claude · Yuksalish Workspace</strong>"
-                f"<small>{escape('; '.join(SCOPE_LABELS[s] for s in row['scopes']))}</small>"
-                f'<form method="post" action="/connector/grants/{row["id"]}/revoke">'
-                f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
-                "<button>Отозвать доступ</button></form></article>"
-            )
         return html(
-            body
-            + ("<p>Активных подключений нет.</p>" if not rows else "")
-            + '<form method="post" action="/connector/logout">'
-            + f'<input type="hidden" name="csrf" value="{escape(csrf)}">'
-            + "<button>Выйти</button></form>"
+            account_page(
+                full_name=user.full_name,
+                csrf=csrf,
+                connections=[
+                    GrantView(
+                        id=row["id"],
+                        scopes=tuple(row["scopes"]),
+                        expires_at=row["expires_at"],
+                    )
+                    for row in rows
+                ],
+            )
         )
 
     @app.get("/connector/InterVariable.woff2")
