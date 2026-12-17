@@ -5,11 +5,13 @@ import type * as WorkspaceApi from "./workspace-api";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { HrView } from "./HrView";
 import { workspaceTheme } from "./workspace-theme";
-import { createHrProfile, loadHrOverview, saveHrProfile } from "./workspace-api";
+import { createHrProfile, loadDossierContext, loadHrOverview, saveHrProfile, saveTalentCandidate,
+  searchTalentCandidates } from "./workspace-api";
 import * as profileLinks from "./EmployeeProfileLink";
 
 vi.mock("./workspace-api", async (original) => ({ ...await original<typeof WorkspaceApi>(),
   createHrProfile: vi.fn(), loadHrOverview: vi.fn(), saveHrProfile: vi.fn(),
+  saveTalentCandidate: vi.fn(), searchTalentCandidates: vi.fn(),
   loadDossierContext: vi.fn().mockResolvedValue({ canManageAccess: false, canViewPhotoRoster: false }),
 }));
 const admin: WorkspacePerson = { id: "qa", name: "Тестовый администратор", initials: "ТА", role: "superadmin", color: "brand" };
@@ -75,6 +77,7 @@ it("does not expose HR editing to an unassigned employee", async () => {
   render(<FluentProvider theme={workspaceTheme}><HrView token="qa-token" currentUser={{ ...admin, role: "employee" }} people={[]} /></FluentProvider>);
   await screen.findByRole("tab", { name: "Сотрудники" });
   expect(screen.queryByRole("button", { name: "Кадровая карточка" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Кадровый резерв" })).not.toBeInTheDocument();
   expect(createHrProfile).not.toHaveBeenCalled();
 });
 
@@ -134,4 +137,30 @@ it("keeps the header through loading and retry without presenting missing data a
   fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
   await screen.findByRole("tab", { name: "Сотрудники" });
   expect(screen.getByRole("heading", { name: "HR · Кадровое пространство" })).toHaveTextContent(heading.textContent!);
+});
+
+it("opens the permitted reserve tab and keeps the resume and form on failure", async () => {
+  vi.mocked(loadDossierContext).mockResolvedValueOnce({
+    canManageAccess: false, canViewPhotoRoster: false, canViewTalentPool: true,
+  });
+  vi.mocked(searchTalentCandidates).mockResolvedValue({
+    items: [], directions: [], total: 0, offset: 0, limit: 25, canEdit: true,
+  });
+  vi.mocked(saveTalentCandidate).mockRejectedValueOnce(new Error("Временная ошибка сохранения"));
+  render(<FluentProvider theme={workspaceTheme}><HrView token="qa-token" currentUser={admin} people={[]} /></FluentProvider>);
+  fireEvent.click(await screen.findByRole("tab", { name: "Кадровый резерв" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Добавить кандидата" }));
+  const dialog = screen.getByRole("dialog", { name: "Новый кандидат" });
+  fireEvent.change(within(dialog).getByLabelText(/ФИО/), { target: { value: "Тестовый Кандидат" } });
+  fireEvent.change(within(dialog).getByLabelText(/Направление/), { target: { value: "Проекты" } });
+  const file = new File(["%PDF-1.7"], "resume.pdf", { type: "application/pdf" });
+  const save = within(dialog).getByRole("button", { name: "Сохранить" });
+  expect(save).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText("Выбрать резюме"), { target: { files: [file] } });
+  fireEvent.click(save);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Временная ошибка сохранения");
+  expect(within(dialog).getByLabelText(/ФИО/)).toHaveValue("Тестовый Кандидат");
+  expect(within(dialog).getByText("resume.pdf")).toBeInTheDocument();
+  expect(saveTalentCandidate).toHaveBeenCalledWith("qa-token", expect.any(String), 0,
+    expect.objectContaining({ direction: "Проекты" }), file);
 });

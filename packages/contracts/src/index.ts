@@ -8,6 +8,7 @@ export * from "./reference";
 export * from "./grants";
 export * from "./mail";
 export * from "./hr-dossiers";
+export * from "./hr-talent-pool";
 export * from "./monthly-reports";
 import type { ProjectBudgetArticle } from "./project-budget";
 

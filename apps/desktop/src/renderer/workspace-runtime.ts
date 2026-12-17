@@ -95,6 +95,7 @@ export function isRuntimeSecurityMutation(path: string, method: string): boolean
 export function assertRuntimeMutationAllowed(url: string, method: string): void {
   if (!isSaasBuild() || ["GET", "HEAD", "OPTIONS"].includes(method)) return;
   const path = new URL(url).pathname.replace(/^\/api\/v1/, "");
+  if (method === "POST" && path === "/hr/talent-pool/search") return;
   if (isRuntimeSecurityMutation(path, method) && snapshot.runtime) return;
   if (!snapshot.runtime) throw new WorkspaceRuntimeError("runtime_unverified", "Сначала подтвердите рабочее пространство компании.");
   if (runtimeReadOnly()) throw new WorkspaceRuntimeError("subscription_read_only", subscriptionReadOnlyMessage);

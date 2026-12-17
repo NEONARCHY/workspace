@@ -9,6 +9,7 @@ import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
 import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, TripMapEntry } from "@yuksalish/contracts";
 
 import type { TeamApprovalInbox, TeamApprovalInboxKind } from "@yuksalish/contracts";
+import type { TalentCandidateDetail, TalentCandidateFields, TalentCandidatePage, TalentCandidateSearch } from "@yuksalish/contracts";
 import type { DossierAccessSettings, DossierContext, DossierDetail, DossierFields, DossierHistory, DossierImportPreview, DossierPermissions, DossierReminder, DossierReminderAnswer, DossierSummary, PersonnelPhotoCard, PhotoRosterExport, PhotoRosterFormat } from "@yuksalish/contracts";
 import { validateGrantSourceFiles } from "./grant-source-files";
 import type { HisobotActivityDraft } from "@yuksalish/contracts";
@@ -693,6 +694,34 @@ export function loadHisobotUnitReports(token: string, startDate: string, endDate
 
 export function loadHrOverview(token: string, signal?: AbortSignal): Promise<HrOverview> {
   return apiRequest<HrOverview>("/hr", { signal }, token);
+}
+
+export function searchTalentCandidates(token: string, search: TalentCandidateSearch, signal?: AbortSignal) {
+  return apiRequest<TalentCandidatePage>("/hr/talent-pool/search", {
+    method: "POST", body: JSON.stringify(search), signal,
+  }, token);
+}
+
+export function loadTalentCandidate(token: string, id: string, signal?: AbortSignal) {
+  return apiRequest<TalentCandidateDetail>(`/hr/talent-pool/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export function saveTalentCandidate(token: string, id: string, revision: number,
+  fields: TalentCandidateFields, file?: File) {
+  if (file && file.size > 10 * 1024 * 1024) throw new Error("Резюме должно быть не больше 10 МиБ");
+  const form = new FormData();
+  form.append("candidate", JSON.stringify({ ...fields, revision }));
+  if (file) form.append("resume", file);
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  if (workspacePlatform.kind === "electron") headers.set("X-Desktop-Version", workspacePlatform.version);
+  return boundedRequest(`${getApiBaseUrl()}/api/v1/hr/talent-pool/${encodeURIComponent(id)}`,
+    { method: "PUT", body: form, headers }, async response => await response.json() as TalentCandidateDetail,
+    120_000);
+}
+
+export function downloadTalentCandidateResume(token: string, id: string, revision: number) {
+  return apiRequest<Blob>(`/hr/talent-pool/${encodeURIComponent(id)}/resume?revision=${revision}`, {}, token,
+    120_000, response => response.blob());
 }
 
 export const loadDossierContext = (token: string) => apiRequest<DossierContext>("/personnel-dossiers/context", {}, token);

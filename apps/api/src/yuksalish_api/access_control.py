@@ -299,7 +299,7 @@ def request_module_action(path: str, method: str) -> tuple[str, ModuleAction] | 
         ("/hr-review", "/deputy-decision")
     ):
         return module_key, "approve"
-    if upper_method == "GET":
+    if upper_method == "GET" or (upper_method == "POST" and normalized == "/hr/talent-pool/search"):
         return module_key, "view"
     collection_paths = {
         "/mail/drafts",
