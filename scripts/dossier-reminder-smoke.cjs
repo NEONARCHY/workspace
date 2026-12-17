@@ -59,6 +59,28 @@ async function main() {
     await editor.waitFor({state:"hidden"});
     assert.equal(await page.getByRole("button",{name:"Продолжить проверку",exact:true}).count(),0,"saved dossier completes month");
     checks.push("no-changes, retry after error, own editor, draft stays pending, final save completes month");
+
+    await page.setViewportSize({width:320,height:384});
+    await page.goto("http://127.0.0.1:5179/qa/dossier-reminder/index.html?first&theme=dark");
+    const offer = page.getByRole("complementary", {name:"Первая объективка"});
+    await offer.getByRole("button", {name:"Открыть объективку",exact:true}).click();
+    await editor.getByText("Необязательно. Анкету можно заполнить вручную.", {exact:true}).waitFor();
+    await editor.evaluate(async el => {
+      await document.fonts.ready;
+      await Promise.all(el.getAnimations({subtree:true}).map(a => a.finished.catch(() => undefined)));
+    });
+    const close = editor.getByRole("button", {name:"Закрыть",exact:true});
+    const closeBox = await close.boundingBox();
+    const saveBox = await editor.getByRole("button", {name:"Сохранить объективку",exact:true}).boundingBox();
+    for (const box of [closeBox, saveBox]) {
+      assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= 321 && box.y + box.height <= 385, "compact editor footer is visible");
+    }
+    await page.screenshot({path:path.join(output,"first-dossier-compact-dark.png")});
+    await close.click();
+    await editor.waitFor({state:"hidden"});
+    await offer.getByRole("button", {name:"Закрыть",exact:true}).click();
+    await offer.waitFor({state:"hidden"});
+    checks.push("first dossier at 320x384: optional import, visible footer and dismiss");
     assert.deepEqual(errors,[],"browser errors");
     await fs.writeFile(path.join(output,"report.json"),JSON.stringify({checks,errors},null,2));
     process.stdout.write(JSON.stringify({checks,errors},null,2)+"\n");

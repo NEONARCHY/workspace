@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FluentProvider } from "@fluentui/react-components";
 import type { DossierReminder } from "@yuksalish/contracts";
 import type * as Api from "./workspace-api";
@@ -19,6 +19,7 @@ function show(paused = false, key = "self") {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
   vi.mocked(loadDossierReminder).mockResolvedValue(pending);
   vi.mocked(answerDossierReminder).mockImplementation(async (_, value) => ({ ...pending, status: value.action, due: value.action === "update_requested", respondedAt: "2026-10-25T09:00:00Z" }));
   vi.mocked(loadDossier).mockResolvedValue(record);
@@ -150,11 +151,33 @@ it("does not interrupt the workspace after a background API failure and retries 
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
 });
 
-it("offers first-time Word upload without recording a monthly answer", async () => {
+it("opens the optional Word import and closes the form without a file", async () => {
   vi.mocked(loadDossierReminder).mockResolvedValue({ ...pending, due: false, needsFirstSubmission: true });
   show();
-  fireEvent.click(await screen.findByRole("button", { name: "Загрузить объективку" }));
-  expect(await screen.findByLabelText("Выбрать объективку Word")).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Открыть объективку" }));
+  expect(await screen.findByLabelText("Выбрать объективку Word")).not.toBeRequired();
   expect(loadDossier).toHaveBeenCalledWith("token", "self");
+  const editor = screen.getByRole("dialog", { name: "Объективка сотрудника" });
+  const close = within(editor).getByRole("button", { name: "Закрыть" });
+  expect(close).toBeEnabled();
+  fireEvent.click(close);
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(saveDossier).not.toHaveBeenCalled();
+  expect(answerDossierReminder).not.toHaveBeenCalled();
+});
+
+it("remembers closing the first offer without submitting anything or hiding it for other accounts", async () => {
+  vi.mocked(loadDossierReminder).mockResolvedValue({ ...pending, due: false, needsFirstSubmission: true });
+  const view = show();
+  fireEvent.click(await screen.findByRole("button", { name: "Закрыть" }));
+  expect(screen.queryByRole("complementary", { name: "Первая объективка" })).not.toBeInTheDocument();
+  view.unmount();
+  const sameAccount = show();
+  await waitFor(() => expect(loadDossierReminder).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("complementary", { name: "Первая объективка" })).not.toBeInTheDocument();
+  sameAccount.unmount();
+  show(false, "another-user");
+  expect(await screen.findByRole("complementary", { name: "Первая объективка" })).toBeInTheDocument();
+  expect(loadDossier).not.toHaveBeenCalled();
   expect(answerDossierReminder).not.toHaveBeenCalled();
 });

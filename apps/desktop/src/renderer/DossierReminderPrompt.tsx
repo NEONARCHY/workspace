@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DossierReminder, DossierReminderAnswer, WorkspacePerson } from "@yuksalish/contracts";
 import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
-import { CalendarCheckmark24Regular, Dismiss24Regular } from "@fluentui/react-icons";
+import { CalendarCheckmark24Regular, Dismiss24Regular, Document24Regular } from "@fluentui/react-icons";
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { answerDossierReminder, loadDossierReminder } from "./workspace-api";
@@ -30,6 +30,11 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editorQueued, setEditorQueued] = useState(false);
+  const firstOfferKey = `workspace:dossier:first-offer-dismissed:${userId}`;
+  const [firstOfferDismissed, setFirstOfferDismissed] = useState(() => {
+    try { return localStorage.getItem(firstOfferKey) === "1"; }
+    catch { return false; }
+  });
   const [deferredPeriod, setDeferredPeriod] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -101,14 +106,33 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
     }
   };
 
+  const dismissFirstOffer = () => {
+    setFirstOfferDismissed(true);
+    try { localStorage.setItem(firstOfferKey, "1"); }
+    catch { /* Keep the offer dismissed for this session. */ }
+  };
+
   return <>
-    {state?.needsFirstSubmission && !paused && !editing && !editorQueued ? <aside className="dossier-reminder-resume" aria-label="Первая объективка">
-      <span>Загрузите свою объективку Word. После сохранения напомним проверить изменения 25-го числа.</span>
-      <Button appearance="primary" onClick={() => setEditing(true)}>Загрузить объективку</Button>
+    {state?.needsFirstSubmission && !paused && !firstOfferDismissed ? <aside className="dossier-reminder-resume" aria-label="Первая объективка">
+      <span className="dossier-reminder-icon"><Document24Regular aria-hidden="true" /></span>
+      <div className="dossier-reminder-copy">
+        <strong>Личная объективка</strong>
+        <p>Анкету можно заполнить вручную или импортировать из Word. Позже её можно открыть из профиля.</p>
+      </div>
+      <div className="dossier-reminder-buttons">
+        <Button appearance="subtle" onClick={dismissFirstOffer}>Закрыть</Button>
+        <Button onClick={() => setEditing(true)}>Открыть объективку</Button>
+      </div>
     </aside> : null}
-    {state?.due && deferredPeriod === state.period && !editing && !editorQueued && !open ? <aside className="dossier-reminder-resume" aria-label="Проверка объективки не завершена">
-      <span>Проверка объективки ещё не завершена. Черновик не считается обновлением.</span>
-      <Button onClick={() => { setDeferredPeriod(""); setOpen(true); }}>Продолжить проверку</Button>
+    {state?.due && deferredPeriod === state.period && !paused && !editing && !editorQueued && !open ? <aside className="dossier-reminder-resume" aria-label="Проверка объективки не завершена">
+      <span className="dossier-reminder-icon"><CalendarCheckmark24Regular aria-hidden="true" /></span>
+      <div className="dossier-reminder-copy">
+        <strong>Проверка объективки ещё не завершена</strong>
+        <p>Подтвердите актуальность данных или сохраните изменения в анкете.</p>
+      </div>
+      <div className="dossier-reminder-buttons">
+        <Button onClick={() => { setDeferredPeriod(""); setOpen(true); }}>Продолжить проверку</Button>
+      </div>
     </aside> : null}
     <WorkspaceDialog open={open && Boolean(state?.due)}
       surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
@@ -118,11 +142,17 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
         } }}
       onOpenChange={(_, data) => { if (open && !data.open && !answering.current) void answer("skipped"); }}>
       <DialogSurface className="dossier-reminder-dialog" aria-label="Ежемесячная проверка объективки"><DialogBody>
-        <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} disabled={busy} aria-label="Пропустить проверку до следующего месяца" onClick={() => void answer("skipped")} />}>Пора проверить объективку</DialogTitle>
+        <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} disabled={busy} aria-label="Пропустить проверку до следующего месяца" onClick={() => void answer("skipped")} />}>Проверка объективки</DialogTitle>
         <DialogContent role="region" aria-label="Как проверить объективку" tabIndex={0}>
-          <div className="dossier-reminder-intro"><span className="dossier-reminder-icon"><CalendarCheckmark24Regular aria-hidden="true" /></span><div><span className="dossier-reminder-kicker">ЕЖЕМЕСЯЧНАЯ ПРОВЕРКА · {state?.period.split("-").reverse().join(".")}</span><h3>Были ли изменения в ваших данных?</h3></div></div>
-          <p>Проверьте образование, должность, трудовую деятельность и другие сведения. Если что-то изменилось — обновите свою объективку.</p>
-          <div className="dossier-reminder-explanation"><strong>Ваш ответ сохранится между устройствами</strong><p>«Изменений нет» и «Пропустить» закроют напоминание до следующего месяца. Пропуск не означает проверку данных.</p><p>При обновлении проверка завершится только после «Сохранить объективку». Черновик и простое открытие анкеты её не завершают.</p></div>
+          <div className="dossier-reminder-intro">
+            <span className="dossier-reminder-icon"><CalendarCheckmark24Regular aria-hidden="true" /></span>
+            <div><span className="dossier-reminder-kicker">За {state?.period.split("-").reverse().join(".")}</span><h3>Изменились ли ваши данные?</h3></div>
+          </div>
+          <p>Проверьте должность, образование, трудовую деятельность и другие сведения.</p>
+          <div className="dossier-reminder-explanation">
+            <p>«Изменений нет» подтверждает актуальность анкеты. «Пропустить» закрывает проверку до следующего месяца.</p>
+            <p>Если данные изменились, обновите анкету и нажмите «Сохранить объективку».</p>
+          </div>
           {error ? <WorkspaceNotice tone="error" role="alert" actions={<Button disabled={busy} onClick={() => void refresh()}>Обновить напоминание</Button>}>{error} Ответ не подтверждён. Можно повторить действие.</WorkspaceNotice> : null}
           {busy ? <p role="status">Сохраняем ваш ответ…</p> : null}
         </DialogContent>
