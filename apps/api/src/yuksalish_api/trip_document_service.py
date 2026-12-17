@@ -393,9 +393,8 @@ async def issue_order(
 
 
 async def ensure_document_access(
-    connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping,
+    connection: AsyncConnection, user: AuthenticatedUser, request_id: UUID, row: RowMapping,
 ) -> UUID | None:
-    request_id = row["id"]
     chair_id = await connection.scalar(select(hr_settings.c.chair_user_id).where(
         hr_settings.c.id == 1,
     ))
@@ -431,7 +430,7 @@ async def read_document(
     revision_id: UUID | None = None,
 ) -> tuple[bytes, str, str]:
     row = await _row(connection, request_id)
-    chair_id = await ensure_document_access(connection, user, row)
+    chair_id = await ensure_document_access(connection, user, request_id, row)
     revision_snapshot = row.get("order_revision_snapshot") or {}
     if kind == "revision-brief":
         if row.get("order_revision_stage") != "hr":

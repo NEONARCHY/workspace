@@ -24,7 +24,7 @@ async def certificate(
     *, changes: CertificateWrite | None = None,
 ) -> tuple[CertificateFront, CertificateState]:
     trip = await _row(connection, request_id, lock=changes is not None)
-    await ensure_document_access(connection, user, trip)
+    await ensure_document_access(connection, user, request_id, trip)
     if not eligible(trip):
         raise Error(404, "Для этой поездки командировочное удостоверение недоступно")
     if changes is not None:
