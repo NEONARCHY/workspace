@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
+from yuksalish_api import trip_actions_service as trip_actions
 from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.errors import WorkspaceRepositoryError
 from yuksalish_api.routers import workspace
@@ -28,9 +29,9 @@ async def test_document_revision_does_not_replay_trip_approval(monkeypatch, acti
     response = AsyncMock(return_value=result)
     bus = SimpleNamespace(publish=AsyncMock())
     monkeypatch.setattr(workspace, "ensure_module_action", AsyncMock())
-    monkeypatch.setattr(workspace, "act_on_order_revision", service)
-    monkeypatch.setattr(workspace, "act_on_trip_request", transition)
-    monkeypatch.setattr(workspace, "get_trip_request", response)
+    monkeypatch.setattr(trip_actions, "act_on_order_revision", service)
+    monkeypatch.setattr(trip_actions, "act_on_trip_request", transition)
+    monkeypatch.setattr(trip_actions, "get_trip_request", response)
     monkeypatch.setattr(workspace, "_object_storage", lambda _: object())
     monkeypatch.setattr(workspace, "_event_bus", lambda _: bus)
     payload = TripActionRequest(action=action, comment="Причина", **(
@@ -86,12 +87,12 @@ async def test_trip_decision_is_committed_before_clients_can_refresh(
     monkeypatch.setattr(workspace, "ensure_module_action", AsyncMock())
     monkeypatch.setattr(workspace, "_object_storage", lambda _: object())
     monkeypatch.setattr(workspace, "_event_bus", lambda _: bus)
-    monkeypatch.setattr(workspace, "issue_order", AsyncMock())
+    monkeypatch.setattr(trip_actions, "issue_order", AsyncMock())
     result = SimpleNamespace(id=str(uuid4()))
     action = AsyncMock(return_value=result)
     if fails:
         action.side_effect = WorkspaceRepositoryError(409, "Decision conflict")
-    monkeypatch.setattr(workspace, "act_on_trip_request", action)
+    monkeypatch.setattr(trip_actions, "act_on_trip_request", action)
     if fails:
         with pytest.raises(HTTPException) as conflict:
             await workspace.post_trip_action(
@@ -129,8 +130,8 @@ async def test_hr_route_uses_the_protected_service_and_commits_only_success(
     transition = AsyncMock(return_value=result)
     bus = SimpleNamespace(publish=AsyncMock())
     monkeypatch.setattr(workspace, "ensure_module_action", AsyncMock())
-    monkeypatch.setattr(workspace, service_name, service)
-    monkeypatch.setattr(workspace, "act_on_trip_request", transition)
+    monkeypatch.setattr(trip_actions, service_name, service)
+    monkeypatch.setattr(trip_actions, "act_on_trip_request", transition)
     monkeypatch.setattr(workspace, "_object_storage", lambda _: object())
     monkeypatch.setattr(workspace, "_event_bus", lambda _: bus)
     payload = TripActionRequest(action=action, **(

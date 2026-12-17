@@ -1,4 +1,4 @@
-"""Dedicated HTTPS reverse-proxied read-only connector process, one worker."""
+"""Dedicated HTTPS reverse-proxied connector process, one worker."""
 
 from fastapi import FastAPI
 

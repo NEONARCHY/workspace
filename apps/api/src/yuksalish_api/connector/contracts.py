@@ -30,7 +30,20 @@ SCOPES = frozenset(
         *MODULE_READ_SCOPES,
     }
 )
-ALL_SCOPES = SCOPES | {"offline_access"}
+ACTION_SCOPES = {
+    "workspace.tasks.write": "Создавать задачи, передавать результаты и выполнять мои действия",
+    "workspace.payments.write": "Создавать заявки на оплату и выполнять мои действия по маршруту",
+    "workspace.messenger.write": "Отправлять сообщения от моего имени в доступные чаты",
+    "workspace.absences.write": "Подавать больничный и выполнять доступные действия по отсутствиям",
+    "workspace.leaves.write": "Подавать отпуск и выполнять мои действия по кадровому маршруту",
+    "workspace.trips.write": "Создавать командировки и выполнять мои действия по их маршруту",
+    "workspace.referent.write": "Создавать письма AI Referent и выполнять разрешённые действия",
+    "workspace.mail.send": "Готовить и отправлять письма через мою подключённую почту",
+}
+EXTRA_READ_SCOPES = {
+    "workspace.people.read": "Искать сотрудников по имени для выбора исполнителя или адресата",
+}
+ALL_SCOPES = SCOPES | ACTION_SCOPES.keys() | EXTRA_READ_SCOPES.keys() | {"offline_access"}
 SCOPE_LABELS = {
     "workspace.identity.read": "Моё имя и сведения о подключении",
     "workspace.tasks.read": "Доступные мне задачи и их результаты",
@@ -39,6 +52,8 @@ SCOPE_LABELS = {
     "workspace.calendar.read": "Встречи, где я организатор или участник",
     "offline_access": "Сохранять подключение до 30 дней без повторного входа",
     **MODULE_READ_SCOPES,
+    **ACTION_SCOPES,
+    **EXTRA_READ_SCOPES,
 }
 MODULE_TOOLS = {
     "payments": ("workspace.payments.read", "payment_requests"),

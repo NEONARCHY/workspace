@@ -65,7 +65,6 @@ from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     accept_task_result,
     act_on_request,
-    act_on_trip_request,
     add_feed_comment,
     add_task_checklist_item,
     add_task_comment,
@@ -91,7 +90,6 @@ from yuksalish_api.repository import (
     dismiss_notification,
     extend_task_deadline,
     get_attachment,
-    get_trip_request,
     list_task_project_options,
     load_feed_post,
     load_payment_archive,
@@ -135,11 +133,8 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
-from yuksalish_api.tables import ai_referent_letters, attachments, trip_requests, users
-from yuksalish_api.trip_document_service import issue_order, prepare_signed_brief
-from yuksalish_api.trip_hr_service import apply_resolution, complete_order
-from yuksalish_api.trip_order_revision_permissions import REVISION_ACTIONS
-from yuksalish_api.trip_order_revision_service import act_on_order_revision
+from yuksalish_api.tables import ai_referent_letters, attachments, users
+from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
 from yuksalish_api.workspace_schemas import (
     AbsenceActionRequest,
@@ -1538,37 +1533,9 @@ async def post_trip_action(
     )
     await ensure_module_action(connection, current_user, "trip_approvals", permission_action)
     try:
-        if payload.action in REVISION_ACTIONS:
-            await act_on_order_revision(
-                connection, current_user, _object_storage(request), request_id, payload,
-            )
-            result = await get_trip_request(connection, current_user, request_id)
-        else:
-            if payload.action in {"submit", "resubmit", "approve", "complete"}:
-                route = (await connection.execute(select(
-                    trip_requests.c.workflow_version, trip_requests.c.hr_processing_required,
-                    trip_requests.c.stage,
-                ).where(trip_requests.c.id == request_id))).mappings().first()
-                if route and route["hr_processing_required"] and payload.action == "complete":
-                    await complete_order(
-                        connection, current_user, _object_storage(request), request_id, payload,
-                    )
-                elif route and route["hr_processing_required"] and payload.action == "approve" \
-                        and route["stage"] in {"manager_approval", "hr"}:
-                    await apply_resolution(
-                        connection, current_user, _object_storage(request), request_id,
-                    )
-                elif route and route["workflow_version"] >= 2 and payload.action != "complete":
-                    if payload.action in {"submit", "resubmit"}:
-                        await prepare_signed_brief(
-                            connection, current_user, _object_storage(request), request_id,
-                        )
-                    else:
-                        if route["stage"] == "manager_approval":
-                            await issue_order(
-                                connection, current_user, _object_storage(request), request_id,
-                            )
-            result = await act_on_trip_request(connection, current_user, request_id, payload)
+        result = await perform_trip_action(
+            connection, current_user, _object_storage(request), request_id, payload,
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     except ObjectStorageError as error:
