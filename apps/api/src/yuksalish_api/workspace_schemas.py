@@ -1505,6 +1505,8 @@ class TripRequestResponse(ApiModel):
     order_number: str | None = None
     order_issued_at: datetime | None = None
     has_order_pdf: bool = False
+    has_travel_certificate: bool = False
+    can_edit_travel_certificate: bool = False
     stage: TripStage
     stage_label: str
     status: TripStatus

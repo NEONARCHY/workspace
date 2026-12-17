@@ -17,6 +17,8 @@ from .hr_hiring_tables import hiring_signatures
 from .object_storage import ObjectStorage
 from .repository import _trip_allowed_actions
 from .tables import hr_settings, trip_document_revisions, trip_request_actions, trip_requests, users
+from .trip_certificate import covers_subsidy
+from .trip_certificate_records import save_issued_people
 from .trip_document_service import _people, _row, _verified
 from .trip_hr_pdf import TripDocumentSnapshot, hr_brief_pdf, hr_order_pdf
 from .trip_order_registration import reserve_order_number
@@ -180,3 +182,5 @@ async def complete_order(
         order_issued_at=issued.astimezone(UTC),
         order_signer_user_id=row["resolution_actor_user_id"],
     ))
+    if covers_subsidy(facts.expense_source, facts.brief_text):
+        await save_issued_people(connection, request_id, facts.employees, facts.chair)

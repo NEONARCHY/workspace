@@ -150,6 +150,7 @@ import type {
   TaskPlanImportPreview,
   TripAction,
   TripOrderInput,
+  TripCertificateState,
   TripDocumentKind,
   TripStage,
   TripRequest,
@@ -2866,6 +2867,21 @@ export function loadWorkspaceTripBriefOfficePreview(
     `/trip-requests/${encodeURIComponent(requestId)}/brief-attachment/preview?sheet=${sheet}&offset=${offset}&render=true`,
     { signal, headers: { Accept: "application/pdf, application/json" } }, token, 120_000, readOfficePreview,
   );
+}
+
+export function loadWorkspaceTripCertificate(
+  token: string, requestId: string, signal?: AbortSignal,
+): Promise<TripCertificateState> {
+  return apiRequest<TripCertificateState>(
+    `/trip-requests/${encodeURIComponent(requestId)}/certificate`, { signal }, token,
+  );
+}
+
+export function saveWorkspaceTripCertificate(
+  token: string, requestId: string, payload: TripCertificateState,
+): Promise<TripCertificateState> {
+  return apiRequest<TripCertificateState>(`/trip-requests/${encodeURIComponent(requestId)}/certificate`,
+    { method: "PUT", body: JSON.stringify(payload) }, token);
 }
 
 export function downloadWorkspaceTripDocument(
