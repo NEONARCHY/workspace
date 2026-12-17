@@ -15,6 +15,7 @@ from . import __version__
 from .absence_service import materialize_sick_document_notifications
 from .ai_referent_agent_service import expire_jobs
 from .birthday_service import materialize_birthdays
+from .connector.event_relay import relay_events
 from .context_service import ContextDataService
 from .database import create_database_engine
 from .edo_employee_sync import run_employee_sync_cycle
@@ -199,10 +200,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.sleep(3)
 
         mail_task = asyncio.create_task(mail_scheduler(), name="workspace-mail-delivery")
+        connector_events_task = (
+            None if tenant_is_saas(runtime_settings) else asyncio.create_task(
+                relay_events(engine, lifespan_app.state.event_bus), name="connector-ui-events",
+            )
+        )
         logger.info("api_started", environment=runtime_settings.environment, version=__version__)
         try:
             yield
         finally:
+            if connector_events_task is not None:
+                connector_events_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await connector_events_task
             mail_task.cancel()
             with suppress(asyncio.CancelledError):
                 await mail_task

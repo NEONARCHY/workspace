@@ -1,4 +1,4 @@
-"""Persisted SDK OAuth provider: opaque tokens, PKCE, explicit consent, no business writes."""
+"""Persisted OAuth: opaque tokens, PKCE and exact, explicitly consented scopes."""
 
 import hashlib
 import hmac
@@ -149,7 +149,7 @@ class Provider:
     ) -> str:
         scopes = params.scopes or []
         if not scopes or not set(scopes) <= ALL_SCOPES:
-            raise AuthorizeError("invalid_scope", "Explicit read scopes are required")
+            raise AuthorizeError("invalid_scope", "Explicit supported scopes are required")
         if (
             not self.settings.connector_enabled
             or str(params.redirect_uri) != self.settings.connector_redirect_uri
@@ -202,7 +202,7 @@ class Provider:
             or not set(scopes) - {"offline_access"}
             or await self.actor(c, user.id) is None
         ):
-            raise ValueError("Consent does not permit requested read access")
+            raise ValueError("Consent does not permit requested access")
         grant_id, code = uuid4(), secrets.token_urlsafe(40)
         await c.execute(
             insert(grants).values(
