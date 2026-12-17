@@ -16,6 +16,7 @@ export interface DesktopNotificationNavigation {
 }
 
 export interface DesktopBridge {
+  readonly openExternalLink?: (url: string) => Promise<boolean>;
   readonly openMailAuthorization?: (url: string) => Promise<boolean>;
   readonly openZoomMeeting?: (url: string) => Promise<boolean>;
   readonly platform: NodeJS.Platform;
@@ -45,6 +46,7 @@ export interface DesktopUpdateStatus {
 }
 
 const bridge: DesktopBridge = Object.freeze({
+  openExternalLink: (url: string) => ipcRenderer.invoke("links:open", url) as Promise<boolean>,
   openMailAuthorization: (url: string) => ipcRenderer.invoke("mail:authorize", url) as Promise<boolean>,
   openZoomMeeting: (url: string) => ipcRenderer.invoke("zoom:join", url) as Promise<boolean>,
   platform: process.platform,

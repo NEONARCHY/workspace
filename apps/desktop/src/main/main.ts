@@ -10,6 +10,7 @@ import { registerSecureSession } from "./secure-session";
 import { editContextMenu } from "./edit-context-menu";
 import { registerZoomNavigation } from "./zoom-navigation";
 import { registerMailNavigation } from "./mail-navigation";
+import { registerLinkNavigation } from "./link-navigation";
 
 app.enableSandbox();
 
@@ -130,6 +131,7 @@ void app.whenReady().then(() => {
   registerSecureSession(isAllowedNavigation);
   registerZoomNavigation(isAllowedNavigation);
   registerMailNavigation(isAllowedNavigation, Boolean(developmentUrl));
+  registerLinkNavigation(isAllowedNavigation);
   try {
     const previous: unknown = JSON.parse(readFileSync(join(app.getPath("userData"), "diagnostics.json"), "utf8"));
     if (Array.isArray(previous)) diagnostics.push(...previous.slice(-49));
