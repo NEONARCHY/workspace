@@ -64,6 +64,9 @@
         "workspace.trips.write",
         "workspace.referent.write",
         "workspace.mail.send",
+        "workspace.projects.write",
+        "workspace.grants.write",
+        "workspace.calendar.write",
         "offline_access"
       ]
     },

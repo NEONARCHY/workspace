@@ -78,6 +78,7 @@ def tool(
     read_only: bool = False,
     destructive: bool = False,
     open_world: bool = False,
+    preserve_unset: bool = False,
 ) -> ActionSpec:
     schema = obj(model.model_json_schema(by_alias=True))
     validator = Draft202012Validator(schema, format_checker=FormatChecker())
@@ -91,7 +92,9 @@ def tool(
 
         return PreparedTool(
             parsed.request_id if isinstance(parsed, ActionInput) else None,
-            obj(parsed.model_dump(mode="json", by_alias=True)),
+            # Partial edits distinguish omitted fields (preserve) from explicit null
+            # (clear). Keep legacy normalization for existing full-input operations.
+            obj(parsed.model_dump(mode="json", by_alias=True, exclude_unset=preserve_unset)),
             execute,
         )
 
