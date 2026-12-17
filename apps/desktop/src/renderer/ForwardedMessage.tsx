@@ -25,7 +25,7 @@ export function ForwardedMessage({ message, onOpenPost, animateText = false, mot
     {origin.kind === "feed" ? <button type="button" className="message-feed-preview" disabled={!origin.available || !onOpenPost || !origin.postId}
       onClick={() => { if (origin.available && origin.postId) void onOpenPost?.(origin.postId); }}>
       <News20Regular aria-hidden="true" /><span><strong>{origin.available ? origin.title : "Оригинал недоступен"}</strong>
-        {origin.available && <small><MessageTextAnimate key={`${message.id}:${animateText}`} enabled={animateText} disabled={motionDisabled}>{message.body}</MessageTextAnimate></small>}<em>{origin.available ? "Открыть в ленте →" : "Объявление удалено или доступ ограничен"}</em></span>
+        {origin.available && <small><MessageTextAnimate key={`${message.id}:${animateText}`} enabled={animateText} disabled={motionDisabled} interactiveLinks={false}>{message.body}</MessageTextAnimate></small>}<em>{origin.available ? "Открыть в ленте →" : "Объявление удалено или доступ ограничен"}</em></span>
     </button> : <p className="message-text" data-message-text><MessageTextAnimate entities={message.entities} key={`${message.id}:${animateText}`} enabled={animateText} disabled={motionDisabled}>{message.body}</MessageTextAnimate></p>}
   </section>;
 }
