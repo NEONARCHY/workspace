@@ -40,8 +40,8 @@ export function PhotoRosterExports({ token, userIds, disabled = false }: {
     }
   };
   return <section className="photo-roster-exports" aria-label="Скачивание фотокарточек">
-    <div className="photo-roster-export-row"><div><h3>Скачать найденных сотрудников · {userIds.length}</h3><p>Весь найденный список, включая другие страницы. Фото и сведения берутся из сохранённых профилей и объективок.</p></div>
-      <div className="dossier-actions" role="group" aria-label="Формат фотокарточек">{formats.map(format => <Button key={format.kind} icon={<ArrowDownload20Regular />} disabled={disabled || Boolean(busy) || !userIds.length || userIds.length > 500} aria-label={`Скачать фотокарточки в ${format.label}`} onClick={() => void download(format)}>{format.label}</Button>)}</div></div>
+    <div className="photo-roster-export-row"><div><h3>Скачать актуальные фотокарточки</h3><p>Сотрудников во всех найденных страницах: {userIds.length}. Данные обновляются при скачивании.</p></div>
+      <div className="dossier-actions" role="group" aria-label="Формат фотокарточек">{formats.map(format => <Button key={format.kind} icon={<ArrowDownload20Regular />} disabled={disabled || Boolean(busy) || !userIds.length || userIds.length > 500} aria-label={`Скачать фотокарточки в ${format.label}`} onClick={() => void download(format)}>{format.label} · {format.extension.toUpperCase()}</Button>)}</div></div>
     {userIds.length > 500 ? <WorkspaceNotice tone="warning">За один раз можно скачать до 500 сотрудников. Выберите подразделение или уточните поиск.</WorkspaceNotice> : null}
     {busy ? <p role="status">Готовим {formats.find(format => format.kind === busy)?.label} с фотографиями…</p> : null}
     {error ? <WorkspaceNotice tone="error" role="alert">{error} Файл не скачан. Можно повторить действие; при недоступности PDF остаются Word и Excel.</WorkspaceNotice> : null}

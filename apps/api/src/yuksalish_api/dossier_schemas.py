@@ -165,6 +165,7 @@ class PhotoRosterExport(DossierModel):
 class DossierContext(DossierModel):
     can_manage_access: bool
     can_view_photo_roster: bool
+    can_view_talent_pool: bool = False
 
 
 class DossierAccessRule(DossierModel):
@@ -208,6 +209,7 @@ class DossierReminder(DossierModel):
     period: str
     due_date: date
     due: bool
+    needs_first_submission: bool = False
     status: Literal["pending", "update_requested", "no_changes", "skipped", "updated"]
     responded_at: datetime | None = None
 

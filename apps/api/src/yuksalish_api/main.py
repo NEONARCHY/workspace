@@ -63,6 +63,7 @@ from .routers import (
     runtime,
     support,
     surveys,
+    talent_pool,
     task_plans,
     task_proposals,
     telegram_access,
@@ -282,6 +283,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hr.router, prefix=runtime_settings.api_prefix)
     application.include_router(dossiers.router, prefix=runtime_settings.api_prefix)
     application.include_router(hr_hiring.router, prefix=runtime_settings.api_prefix)
+    application.include_router(talent_pool.router, prefix=runtime_settings.api_prefix)
     application.include_router(leaves.router, prefix=runtime_settings.api_prefix)
     application.include_router(modules.router, prefix=runtime_settings.api_prefix)
     application.include_router(authentication.router, prefix=runtime_settings.api_prefix)

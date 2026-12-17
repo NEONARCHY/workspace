@@ -4,7 +4,7 @@ import type { DossierDetail, DossierFields, DossierHistory, WorkspacePerson } fr
 import { Badge, Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Textarea } from "@fluentui/react-components";
 import { Dismiss24Regular } from "@fluentui/react-icons";
 import { Input } from "./WorkspaceInput";
-import { WorkspaceDialog } from "./WorkspaceDialog";
+import { focusWorkspaceDialog, WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { TaskPersonAvatar } from "./TaskPersonAvatar";
 import { downloadDossierPdf, downloadDossierWord, loadDossier, loadDossierHistory, saveDossier } from "./workspace-api";
@@ -35,6 +35,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
   const saving = useRef(false);
   const downloadingRef = useRef(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const focusSaveResult = useRef(false);
   useEffect(() => {
     if (!busy && focusSaveResult.current) {
@@ -81,8 +82,9 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
     } catch (value) { setError(message(value)); }
     finally { downloadingRef.current = false; setDownloading(false); }
   };
-  return <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open) close(); }}>
-    <DialogSurface className="dossier-dialog" aria-label="Объективка сотрудника"><DialogBody>
+  return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surfaceRef.current)}
+    onOpenChange={(_, data) => { if (!data.open) close(); }}>
+    <DialogSurface ref={surfaceRef} className="dossier-dialog" aria-label="Объективка сотрудника"><DialogBody>
       <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть объективку" disabled={busy || downloading} onClick={close} />}>Объективка</DialogTitle>
       <DialogContent>
         {!record && !error ? <p role="status">Загружаем личную анкету…</p> : null}

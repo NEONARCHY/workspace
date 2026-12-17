@@ -120,7 +120,7 @@ it("refreshes completion only after a successful final save, not a draft or fail
   fireEvent.click(await screen.findByRole("button", { name: "Обновить объективку" }));
   const field = await screen.findByRole("textbox", { name: "Место рождения" });
   fireEvent.change(field, { target: { value: "Город" } });
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Сохранить черновик" }));
   await screen.findByText("Объективка сохранена. Версия 2.");
   expect(loadDossierReminder).toHaveBeenCalledTimes(1);
   // Tabster restores the modal's accessibility after focus moves off the disabled form.
@@ -148,4 +148,13 @@ it("does not interrupt the workspace after a background API failure and retries 
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   fireEvent.focus(window);
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
+});
+
+it("offers first-time Word upload without recording a monthly answer", async () => {
+  vi.mocked(loadDossierReminder).mockResolvedValue({ ...pending, due: false, needsFirstSubmission: true });
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Загрузить объективку" }));
+  expect(await screen.findByLabelText("Выбрать объективку Word")).toBeInTheDocument();
+  expect(loadDossier).toHaveBeenCalledWith("token", "self");
+  expect(answerDossierReminder).not.toHaveBeenCalled();
 });

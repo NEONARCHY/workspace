@@ -70,8 +70,10 @@ class TenantRuntimeMiddleware:
             return
         writable = policy.writable(datetime.now(UTC))
         security = security_write(method, relative)
+        search = (method, relative) == ("POST", "/hr/talent-pool/search")
         scope.setdefault("state", {})["saas_read_only"] = not writable and not security
-        if not writable and method not in {"GET", "HEAD", "OPTIONS", "WEBSOCKET"} and not security:
+        if (not writable and method not in {"GET", "HEAD", "OPTIONS", "WEBSOCKET"}
+                and not security and not search):
             await self.deny(scope, receive, send, 403, "subscription_read_only",
                             "Подписка закончилась. Доступны только просмотр и скачивание файлов.")
             return
@@ -93,7 +95,7 @@ class TenantRuntimeMiddleware:
             if rejected:
                 return
             if (message["type"] == "http.response.start" and message["status"] < 400
-                    and method not in {"GET", "HEAD", "OPTIONS"} and not security):
+                    and method not in {"GET", "HEAD", "OPTIONS"} and not security and not search):
                 connection = scope.get("state", {}).get("saas_connection")
                 if connection is not None and connection.in_transaction():
                     try:

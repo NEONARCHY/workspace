@@ -14,6 +14,7 @@ function validReminder(value: unknown): value is DossierReminder {
     && "period" in value && typeof value.period === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value.period)
     && "dueDate" in value && value.dueDate === `${value.period}-25`
     && "due" in value && typeof value.due === "boolean"
+    && (!("needsFirstSubmission" in value) || typeof value.needsFirstSubmission === "boolean")
     && "status" in value && typeof value.status === "string"
     && ["pending", "update_requested", "no_changes", "skipped", "updated"].includes(value.status)
     && "respondedAt" in value && (value.respondedAt === null || typeof value.respondedAt === "string");
@@ -101,6 +102,10 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
   };
 
   return <>
+    {state?.needsFirstSubmission && !paused && !editing && !editorQueued ? <aside className="dossier-reminder-resume" aria-label="Первая объективка">
+      <span>Загрузите свою объективку Word. После сохранения напомним проверить изменения 25-го числа.</span>
+      <Button appearance="primary" onClick={() => setEditing(true)}>Загрузить объективку</Button>
+    </aside> : null}
     {state?.due && deferredPeriod === state.period && !editing && !editorQueued && !open ? <aside className="dossier-reminder-resume" aria-label="Проверка объективки не завершена">
       <span>Проверка объективки ещё не завершена. Черновик не считается обновлением.</span>
       <Button onClick={() => { setDeferredPeriod(""); setOpen(true); }}>Продолжить проверку</Button>

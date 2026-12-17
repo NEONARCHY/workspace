@@ -28,6 +28,7 @@ export_slots = asyncio.Semaphore(2)
 class RosterSource:
     cards: list[PhotoCard]
     photos: list[bytes | None]
+    avatars: dict[UUID, tuple[str | None, datetime | None]]
 
 
 async def _selected(
@@ -49,19 +50,25 @@ async def _selected(
     return [card for card in allowed if card.user_id in requested]
 
 
+async def _avatars(
+    connection: AsyncConnection, identities: list[UUID],
+) -> dict[UUID, tuple[str | None, datetime | None]]:
+    rows = (await connection.execute(select(
+        users.c.id, users.c.avatar_storage_key, users.c.avatar_updated_at,
+    ).where(users.c.id.in_(identities)))).mappings()
+    return {row["id"]: (row["avatar_storage_key"], row["avatar_updated_at"]) for row in rows}
+
+
 async def source(
     connection: AsyncConnection, actor: AuthenticatedUser, payload: PhotoRosterExport,
     storage: ObjectStorage,
 ) -> RosterSource:
     cards = await _selected(connection, actor, payload.user_ids)
-    rows = (await connection.execute(select(users.c.id, users.c.avatar_storage_key).where(
-        users.c.id.in_(payload.user_ids),
-    ))).mappings()
-    keys: dict[UUID, str | None] = {row["id"]: row["avatar_storage_key"] for row in rows}
+    avatars = await _avatars(connection, payload.user_ids)
     photos: list[bytes | None] = []
     total = 0
     for card in cards:
-        key = keys.get(card.user_id)
+        key, _ = avatars.get(card.user_id, (None, None))
         raw = await storage.get(key) if key else None
         try:
             photo = await asyncio.to_thread(portrait_jpeg, raw) if raw is not None else None
@@ -73,7 +80,7 @@ async def source(
         if total > MAX_EXPORT_BYTES:
             raise WorkspaceRepositoryError(422, "Список слишком большой. Выберите подразделение")
         photos.append(photo)
-    return RosterSource(cards, photos)
+    return RosterSource(cards, photos, avatars)
 
 
 async def render(roster: RosterSource, kind: Format) -> bytes:
@@ -88,8 +95,9 @@ async def render(roster: RosterSource, kind: Format) -> bytes:
 async def finish(
     connection: AsyncConnection, actor: AuthenticatedUser, roster: RosterSource, kind: Format,
 ) -> None:
-    current = await _selected(connection, actor, [card.user_id for card in roster.cards])
-    if current != roster.cards:
+    identities = [card.user_id for card in roster.cards]
+    current = await _selected(connection, actor, identities)
+    if current != roster.cards or await _avatars(connection, identities) != roster.avatars:
         raise WorkspaceRepositoryError(
             409, "Сведения изменились во время выгрузки. Обновите список",
         )
