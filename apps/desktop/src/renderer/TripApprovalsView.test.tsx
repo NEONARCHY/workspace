@@ -812,3 +812,44 @@ describe("Trip approvals interaction", async () => {
     expect(dialog.querySelector(".trip-detail > header")).not.toBeNull();
   });
 });
+
+it("opens the subsidy certificate, and HR can retry saving the back without losing input", async () => {
+  const trip: TripRequest = {
+    ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
+    statusLabel: "Утверждено", hasOrderPdf: true, hasTravelCertificate: true,
+    canEditTravelCertificate: true, allowedActions: [],
+  };
+  const emptyMark = { departurePlace: "", arrivalPlace: "", departureDate: null, arrivalDate: null };
+  const state = { orderVersion: "qa-order", revision: 0, marks: [emptyMark, emptyMark, emptyMark] };
+  const download = vi.fn(async () => new Blob(["pdf"], { type: "application/pdf" }));
+  vi.spyOn(workspaceApi, "loadTripArchive").mockResolvedValue({ items: [trip], offset: 0, total: 1 });
+  vi.spyOn(workspaceApi, "loadWorkspaceTripCertificate").mockResolvedValue(state);
+  const save = vi.spyOn(workspaceApi, "saveWorkspaceTripCertificate")
+    .mockRejectedValueOnce(new Error("Сервер временно недоступен"))
+    .mockResolvedValue({ ...state, revision: 1 });
+  installSpatialGeometry();
+  render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="hr-token"
+    archiveCounts={{ completed: 1, cancelled: 0 }} requests={[]}
+    people={people} currentUser={people[0]!} onCreate={vi.fn()}
+    onUpdate={vi.fn()} onAction={vi.fn()} onDownloadDocument={download} /></FluentProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Командировочное удостоверение" }));
+  expect(await screen.findByRole("button", { name: "Скачать Word" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Показать файл" }));
+  await waitFor(() => expect(download).toHaveBeenCalledWith(trip.id, "certificate",
+    expect.any(AbortSignal), true));
+  fireEvent.click(await screen.findByRole("button", { name: "Редактировать оборот" }));
+  const editor = await screen.findByRole("dialog", { name: "Отметки на обороте удостоверения" });
+  const marks = await within(editor).findByRole("group", { name: "Отметка 1" });
+  const place = within(marks).getByLabelText("Место прибытия");
+  fireEvent.change(place, { target: { value: "Самарканд" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Сохранить отметки" }));
+  expect(await within(editor).findByRole("alert")).toHaveTextContent("Сервер временно недоступен");
+  expect(place).toHaveValue("Самарканд");
+  fireEvent.click(await within(editor).findByRole("button", { name: "Сохранить отметки" }));
+  expect(await screen.findByText("Отметки на обороте сохранены.")).toBeInTheDocument();
+  expect(save).toHaveBeenLastCalledWith("hr-token", trip.id, {
+    ...state, marks: [{ ...emptyMark, arrivalPlace: "Самарканд" }, emptyMark, emptyMark],
+  });
+});

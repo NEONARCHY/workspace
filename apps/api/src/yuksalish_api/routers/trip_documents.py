@@ -22,6 +22,8 @@ from yuksalish_api.file_preview import OfficePreview, preview_office
 from yuksalish_api.object_storage import ObjectStorage, ObjectStorageError
 from yuksalish_api.office_pdf_preview import render_word_pdf
 from yuksalish_api.repository import get_trip_request
+from yuksalish_api.trip_certificate import CertificateState, CertificateWrite, render_certificate
+from yuksalish_api.trip_certificate_service import certificate
 from yuksalish_api.trip_document_service import (
     MAX_ATTACHMENT_BYTES,
     MAX_SIGNATURE_BYTES,
@@ -161,6 +163,33 @@ async def preview_brief_attachment(
         raise HTTPException(422, "Документ недоступен для просмотра", headers=PRIVATE) from error
 
 
+@router.get("/{request_id}/certificate", response_model=CertificateState)
+async def read_certificate(
+    request_id: UUID, user: User, connection: Connection, response: Response,
+) -> CertificateState:
+    await ensure_module_action(connection, user, "trip_approvals", "view")
+    try:
+        _, state = await certificate(connection, user, request_id)
+    except WorkspaceRepositoryError as error:
+        raise _failure(error) from error
+    response.headers.update(PRIVATE)
+    return state
+
+
+@router.put("/{request_id}/certificate", response_model=CertificateState)
+async def update_certificate(
+    request_id: UUID, payload: CertificateWrite, user: User, connection: Connection,
+    response: Response,
+) -> CertificateState:
+    await ensure_module_action(connection, user, "trip_approvals", "edit")
+    try:
+        _, state = await certificate(connection, user, request_id, changes=payload)
+    except WorkspaceRepositoryError as error:
+        raise _failure(error) from error
+    response.headers.update(PRIVATE)
+    return state
+
+
 @router.get("/{request_id}/documents/{kind}")
 async def download_trip_document(
     request_id: UUID,
@@ -173,10 +202,19 @@ async def download_trip_document(
 ) -> Response:
     await ensure_module_action(connection, user, "trip_approvals", "view")
     try:
-        content, media_type, file_name = await read_document(
-            connection, user, _storage(request), request_id, kind, preview=preview,
-            **({"revision_id": revision_id} if revision_id else {}),
-        )
+        if kind == "certificate":
+            front, state = await certificate(connection, user, request_id)
+            content = await run_in_threadpool(render_certificate, front, state.marks)
+            if preview:
+                return await render_word_pdf(
+                    request.app.state.settings, "travel-certificate.docx", content,
+                )
+            media_type, file_name = WORD_MIME, "Командировочное удостоверение.docx"
+        else:
+            content, media_type, file_name = await read_document(
+                connection, user, _storage(request), request_id, kind, preview=preview,
+                **({"revision_id": revision_id} if revision_id else {}),
+            )
     except (WorkspaceRepositoryError, ObjectStorageError) as error:
         raise _failure(error) from error
     return Response(content, media_type=media_type, headers={

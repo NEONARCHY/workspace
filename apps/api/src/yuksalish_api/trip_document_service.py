@@ -33,6 +33,8 @@ from .tables import (
     trip_requests,
     users,
 )
+from .trip_certificate import covers_subsidy
+from .trip_certificate_records import save_issued_people
 from .trip_order_pdf import brief_pdf, order_pdf
 
 MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
@@ -40,7 +42,8 @@ MAX_SIGNATURE_BYTES = 1024 * 1024
 _LOCAL = ZoneInfo("Asia/Tashkent")
 _EDITABLE = {"draft", "needs_revision"}
 DocumentKind = Literal[
-    "attachment", "brief", "brief-preview", "order", "order-preview", "revision-brief", "archived",
+    "attachment", "brief", "brief-preview", "order", "order-preview", "revision-brief",
+    "archived", "certificate",
 ]
 
 
@@ -385,14 +388,14 @@ async def issue_order(
         order_signer_user_id=user.id,
         order_issued_at=issued.astimezone(UTC),
     ))
+    if covers_subsidy(row["expense_source"], row["brief_text"]):
+        await save_issued_people(connection, request_id, people, str(chair))
 
 
-async def read_document(
-    connection: AsyncConnection, user: AuthenticatedUser, storage: ObjectStorage,
-    request_id: UUID, kind: DocumentKind, *, preview: bool = False,
-    revision_id: UUID | None = None,
-) -> tuple[bytes, str, str]:
-    row = await _row(connection, request_id)
+async def ensure_document_access(
+    connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping,
+) -> UUID | None:
+    request_id = row["id"]
     chair_id = await connection.scalar(select(hr_settings.c.chair_user_id).where(
         hr_settings.c.id == 1,
     ))
@@ -419,6 +422,17 @@ async def read_document(
         and not (row["status"] in {"approved", "annulled"} and user.id in participants)
     ):
         raise Error(404, "Документ поездки не найден")
+    return chair_id
+
+
+async def read_document(
+    connection: AsyncConnection, user: AuthenticatedUser, storage: ObjectStorage,
+    request_id: UUID, kind: DocumentKind, *, preview: bool = False,
+    revision_id: UUID | None = None,
+) -> tuple[bytes, str, str]:
+    row = await _row(connection, request_id)
+    chair_id = await ensure_document_access(connection, user, row)
+    revision_snapshot = row.get("order_revision_snapshot") or {}
     if kind == "revision-brief":
         if row.get("order_revision_stage") != "hr":
             raise Error(409, "Новая резолюция ещё не оформлена")

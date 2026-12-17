@@ -108,6 +108,7 @@ from .tables import (
 )
 from .task_visibility import task_visibility_condition
 from .trip_brief_generator import generate_trip_brief, validate_edited_trip_brief
+from .trip_certificate import has_certificate
 from .workday_service import working_user_ids
 from .workspace_schemas import (
     CHAT_MESSAGE_PAGE_SIZE,
@@ -997,6 +998,12 @@ def _trip_request(
     hr_user_id: UUID | None = None,
     document_versions: Sequence[TripDocumentVersionResponse] = (),
 ) -> TripRequestResponse:
+    visible_certificate = has_certificate(row) and (
+        current_user.role == "superadmin" or current_user.id in (
+            row["requester_user_id"], row.get("hr_processor_user_id"),
+            hr_user_id, chair_user_id, deputy_user_id, *employee_ids,
+        ) or str(current_user.id) == (row.get("order_revision_snapshot") or {}).get("hrUserId")
+    )
     return TripRequestResponse(
         id=str(row["id"]),
         number=_trip_number(row["id"]),
@@ -1032,6 +1039,8 @@ def _trip_request(
         order_number=row["order_number"],
         order_issued_at=row["order_issued_at"],
         has_order_pdf=bool(row["order_pdf_key"]),
+        has_travel_certificate=visible_certificate,
+        can_edit_travel_certificate=visible_certificate and hr_user_id == current_user.id,
         stage=row["stage"],
         stage_label=(
             "Аннулировано" if row["status"] == "annulled"

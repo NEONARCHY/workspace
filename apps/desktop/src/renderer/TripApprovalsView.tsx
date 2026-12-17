@@ -38,6 +38,7 @@ import { TripBriefEditor } from "./TripBriefEditor";
 import { TripHrOrderForm } from "./TripHrOrderForm";
 import { tripCyrillic } from "./trip-cyrillic";
 import type { TripDocumentKind, TripOrderInput } from "@yuksalish/contracts";
+import { TripCertificateEditor } from "./TripCertificateEditor";
 
 const ExternalFileViewer = lazy(() => import("./FileViewer").then(module => ({ default: module.ExternalFileViewer })));
 const TripWorldMap = lazy(() => import("./TripWorldMap").then(module => ({ default: module.TripWorldMap })));
@@ -346,10 +347,14 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     finally { busyRef.current = false; setBusy(false); }
   };
 
+  const [certificateEditorId, setCertificateEditorId] = useState<string>();
+  const [savedCertificateId, setSavedCertificateId] = useState<string>();
   const loadDocumentPreview = useCallback(async (file: FileViewerSource, signal?: AbortSignal) => {
     const content = documentPreview?.isResolution
       ? await onDownloadDocument?.(file.id, "brief", signal, true)
-      : await onDownloadDocument?.(file.id, documentPreview?.kind ?? "attachment", signal);
+      : documentPreview?.kind === "certificate"
+        ? await onDownloadDocument?.(file.id, "certificate", signal, true)
+        : await onDownloadDocument?.(file.id, documentPreview?.kind ?? "attachment", signal);
     if (!content) throw new Error("Не удалось открыть документ поездки");
     return content;
   }, [onDownloadDocument, documentPreview]);
@@ -365,6 +370,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
       isResolution: kind === "brief" && request.hasResolution === true,
       fileName: original ? request.briefAttachmentName ?? "bildirgi" : kind === "brief" ? "bildirgi.pdf" : kind === "brief-preview" ? "bildirgi-preview.pdf"
         : kind === "revision-brief" ? "bildirgi-revision.pdf"
+        : kind === "certificate" ? "Командировочное удостоверение.pdf"
         : kind === "order" ? `prikaz-${request.orderNumber ?? request.number}.pdf` : "prikaz-preview.pdf",
       contentType: original ? request.briefAttachmentType ?? "" : "application/pdf",
       byteSize: original ? request.briefAttachmentSize ?? 0 : 0,
@@ -387,6 +393,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
         : kind === "brief" ? request.originalSignatureConfirmed && !request.hasResolution ? request.briefAttachmentName ?? "bildirgi" : "bildirgi.pdf"
           : kind === "brief-preview" ? "bildirgi-preview.pdf"
           : kind === "revision-brief" ? "bildirgi-revision.pdf"
+          : kind === "certificate" ? "Командировочное удостоверение.docx"
           : kind === "archived" ? `document-${revisionId}.pdf`
           : kind === "order" ? `prikaz-${request.orderNumber ?? request.number}.pdf`
             : "prikaz-preview.pdf";
@@ -565,7 +572,15 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
                 {(selected.hasResolution || selected.hasSignedBrief || selected.hrProcessingRequired && selected.stage !== "launch") ? <Button ref={resolutionBriefRef} type="button" disabled={busy} onClick={() => openDocument(selected, "brief")}>{selected.hasResolution ? "Билдирги с резолюцией председателя" : selected.hrProcessingRequired ? "Открыть билдирги PDF" : selected.originalSignatureConfirmed ? "Открыть прежний подписанный оригинал" : "Открыть билдирги PDF"}</Button> : null}
                 {selected.stage === "manager_approval" && !selected.hrProcessingRequired ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "order-preview")}>Предпросмотр приказа</Button> : null}
                 {selected.hasOrderPdf ? <Button type="button" appearance="primary" disabled={busy} onClick={() => openDocument(selected, "order")}>Открыть утверждённый приказ PDF</Button> : null}
+                {selected.hasTravelCertificate ? <Button type="button" disabled={busy}
+                  onClick={() => openDocument(selected, "certificate")}>Командировочное удостоверение</Button> : null}
+                {selected.canEditTravelCertificate && token ? <Button type="button" disabled={busy}
+                  onClick={() => { setSavedCertificateId(undefined); setCertificateEditorId(selected.id); }}>
+                  Редактировать оборот
+                </Button> : null}
               </div>
+              {savedCertificateId === selected.id && selected.hasTravelCertificate ?
+                <WorkspaceNotice role="status" tone="success">Отметки на обороте сохранены.</WorkspaceNotice> : null}
               {selected.canEdit && needsBriefForSubmission(selected) ? <WorkspaceNotice tone="warning" className="trip-document-reminder">Перед отправкой напишите текст билдирги, сохраните черновик и проверьте PDF. Для старых заявок с прикреплённым оригиналом действуют прежние требования к подписи.</WorkspaceNotice> : null}
               {selected.status === "approved" ? <WorkspaceNotice tone="success" role="status" className="trip-document-approved">{selected.hrProcessingRequired ? "Кадровое оформление завершено. Приказ зарегистрирован; участникам направлены уведомления." : "Приказ зарегистрирован и подписан председателем. Участникам направлены уведомления."}</WorkspaceNotice> : null}
               {selected.status === "approved" && selected.hasOrderPdf && !selected.hasResolution ? <>
@@ -659,7 +674,11 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
           </form>) : null}
         </DialogSurface>
       </Dialog>
-      {documentPreview ? <Suspense fallback={<span role="status">Открываем документ…</span>}><ExternalFileViewer key={`${documentPreview.id}:${documentPreview.kind}:${documentPreview.updatedAt}`} attachment={documentPreview} onClose={() => setDocumentPreview(undefined)} onLoad={loadDocumentPreview} onLoadOffice={loadBriefOffice} onDownload={() => { const request = selected?.id === documentPreview.id ? selected : requests.find(item => item.id === documentPreview.id); if (request) return downloadDocument(request, documentPreview.kind); }} downloadLabel={documentPreview.isResolution ? "Скачать оригинал" : undefined} onEdit={documentPreview.kind === "brief-preview" && selected?.id === documentPreview.id && selected.canEdit ? () => { setDocumentPreview(undefined); setBriefEditorRequest(selected); } : undefined} editLabel="Редактировать билдирги" /></Suspense> : null}
+      {documentPreview ? <Suspense fallback={<span role="status">Открываем документ…</span>}><ExternalFileViewer key={`${documentPreview.id}:${documentPreview.kind}:${documentPreview.updatedAt}`} attachment={documentPreview} onClose={() => setDocumentPreview(undefined)} onLoad={loadDocumentPreview} onLoadOffice={loadBriefOffice} onDownload={() => { const request = selected?.id === documentPreview.id ? selected : requests.find(item => item.id === documentPreview.id); if (request) return downloadDocument(request, documentPreview.kind); }} downloadLabel={documentPreview.kind === "certificate" ? "Скачать Word"
+          : documentPreview.isResolution ? "Скачать оригинал" : undefined} onEdit={documentPreview.kind === "brief-preview" && selected?.id === documentPreview.id && selected.canEdit ? () => { setDocumentPreview(undefined); setBriefEditorRequest(selected); } : undefined} editLabel="Редактировать билдирги" /></Suspense> : null}
+      {certificateEditorId && token ? <TripCertificateEditor key={certificateEditorId} token={token}
+        requestId={certificateEditorId} onClose={() => setCertificateEditorId(undefined)}
+        onSaved={() => { setSavedCertificateId(certificateEditorId); setCertificateEditorId(undefined); }} /> : null}
       {briefEditorRequest && <TripBriefEditor key={briefEditorRequest.id} request={briefEditorRequest} onClose={() => setBriefEditorRequest(undefined)} onSave={onUpdate} onSaved={saved => { setBriefEditorRequest(undefined); setSelectedSnapshot(saved); setSelectedId(saved.id); setArchiveRevision((revision) => revision + 1); openDocument(saved, "brief-preview"); }} />}
     </section>
   );

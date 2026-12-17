@@ -2458,7 +2458,20 @@ export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit"
   | "update_order_details"
   | "revise_order" | "approve_revision" | "complete_revision" | "cancel_revision";
 
-export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived";
+export interface TripCertificateMark {
+  readonly departurePlace: string;
+  readonly departureDate: string | null;
+  readonly arrivalPlace: string;
+  readonly arrivalDate: string | null;
+}
+
+export interface TripCertificateState {
+  readonly orderVersion: string;
+  readonly revision: number;
+  readonly marks: readonly TripCertificateMark[];
+}
+
+export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived" | "certificate";
 
 export interface TripDocumentVersion {
   readonly id: string;
@@ -2520,6 +2533,8 @@ export interface TripRequest {
   readonly orderNumber?: string | null;
   readonly orderIssuedAt?: string | null;
   readonly hasOrderPdf?: boolean;
+  readonly hasTravelCertificate?: boolean;
+  readonly canEditTravelCertificate?: boolean;
   readonly stage: TripStage;
   readonly stageLabel: string;
   readonly status: TripStatus;
