@@ -85,7 +85,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
   return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surfaceRef.current)}
     onOpenChange={(_, data) => { if (!data.open) close(); }}>
     <DialogSurface ref={surfaceRef} className="dossier-dialog" aria-label="Объективка сотрудника"><DialogBody>
-      <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть объективку" disabled={busy || downloading} onClick={close} />}>Объективка</DialogTitle>
+      <DialogTitle action={<Button type="button" appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть объективку" disabled={busy || downloading} onClick={close} />}>Объективка</DialogTitle>
       <DialogContent>
         {!record && !error ? <p role="status">Загружаем личную анкету…</p> : null}
         {record && fields ? <>
@@ -140,7 +140,21 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
         {success ? <WorkspaceNotice tone="success" role="status">Объективка сохранена. Версия {record?.revision}.</WorkspaceNotice> : null}
         {discard ? <WorkspaceNotice tone="warning" role="alert" actions={<><Button onClick={onClose}>Закрыть без сохранения</Button><Button onClick={() => setDiscard(false)}>Продолжить редактирование</Button></>}>Есть несохранённые изменения.</WorkspaceNotice> : null}
       </div>
-      <DialogActions><Button disabled={busy || downloading} onClick={close}>Закрыть</Button>{record ? <><Button disabled={busy || downloading || dirty || !record.revision} onClick={() => void download("word")}>Скачать Word</Button><Button disabled={busy || downloading || dirty || !record.revision} onClick={() => void download("pdf")}>Скачать PDF</Button></> : null}{record?.permissions.canEdit ? <><Button disabled={busy || downloading || !dirty} onClick={() => void save("draft")}>Сохранить черновик</Button><Button appearance="primary" type="submit" form={`${prefix}-form`} disabled={busy || downloading || (!dirty && record.status === "saved")}>{busy ? "Сохраняем…" : "Сохранить объективку"}</Button></> : null}</DialogActions>
+      <DialogActions>
+        <div className="dossier-action-group">
+          <Button type="button" disabled={busy || downloading} onClick={close}>Закрыть</Button>
+          {record?.revision ? <>
+            <Button disabled={busy || downloading || dirty} onClick={() => void download("word")}>Скачать Word</Button>
+            <Button disabled={busy || downloading || dirty} onClick={() => void download("pdf")}>Скачать PDF</Button>
+          </> : null}
+        </div>
+        {record?.permissions.canEdit ? <div className="dossier-action-group">
+          <Button disabled={busy || downloading || !dirty} onClick={() => void save("draft")}>Сохранить черновик</Button>
+          <Button appearance="primary" type="submit" form={`${prefix}-form`} disabled={busy || downloading || (!dirty && record.status === "saved")}>
+            {busy ? "Сохраняем…" : "Сохранить объективку"}
+          </Button>
+        </div> : null}
+      </DialogActions>
     </DialogBody></DialogSurface>
   </WorkspaceDialog>;
 }
