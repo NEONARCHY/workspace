@@ -4,11 +4,11 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from html import escape
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 from unicodedata import normalize
-from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from pydantic import ConfigDict, Field, StringConstraints
@@ -146,7 +146,7 @@ def render_certificate(front: CertificateFront, marks: Sequence[CertificateMark]
             content = source.read(path)
             if path == "word/document.xml":
                 content = SLOT.sub(
-                    lambda slot: escape(XML_CONTROLS.sub("", values[slot[1]])),
+                    lambda slot: escape(XML_CONTROLS.sub("", values[slot[1]]), quote=False),
                     content.decode("utf-8"),
                 ).encode("utf-8")
             result.writestr(path, content)
