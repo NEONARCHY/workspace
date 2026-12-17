@@ -12,7 +12,7 @@ import {
 } from "@fluentui/react-icons";
 import { saveReferentBlob } from "./AIReferentFiles";
 import { russianDateTimeFormatter } from "./date-time-format";
-import { WorkspaceDialog } from "./WorkspaceDialog";
+import { focusWorkspaceDialog, WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceFileDropzone } from "./WorkspaceFileDropzone";
 import { Input } from "./WorkspaceInput";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -138,6 +138,8 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
+  const surface = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
   const formId = useId();
 
   useEffect(() => {
@@ -152,6 +154,13 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
     });
     return () => controller.abort();
   }, [token, id, isNew, retry]);
+
+  useEffect(() => {
+    if (!busy && restoreFocus.current) {
+      restoreFocus.current = false;
+      focusWorkspaceDialog(surface.current);
+    }
+  }, [busy]);
 
   const change = <K extends keyof TalentCandidateFields>(key: K, value: TalentCandidateFields[K]) => {
     setFields(current => current && { ...current, [key]: value }); setDirty(true);
@@ -178,8 +187,9 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
     });
   };
 
-  return <WorkspaceDialog open onOpenChange={(_, value) => { if (!value.open) close(); }}>
-    <DialogSurface className="talent-candidate-dialog">
+  return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surface.current)}
+    onOpenChange={(_, value) => { if (!value.open) close(); }}>
+    <DialogSurface ref={surface} className="talent-candidate-dialog">
       <DialogBody>
         <DialogTitle>{isNew ? "Новый кандидат" : "Карточка кандидата"}</DialogTitle>
         <DialogContent>
@@ -221,9 +231,12 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
               </div> : null}
             </fieldset>
           </form> : null}
-          {record ? <Button appearance="subtle" icon={<ArrowDownload20Regular />} disabled={busy}
+          {record ? <Button appearance="subtle" icon={<ArrowDownload20Regular />} disabledFocusable={busy}
             onClick={() => void run(async () => {
-              saveReferentBlob(await downloadTalentCandidateResume(token, id, record.revision), record.resumeName);
+              try {
+                const file = await downloadTalentCandidateResume(token, id, record.revision);
+                saveReferentBlob(file, record.resumeName);
+              } finally { restoreFocus.current = true; }
             })}>Скачать резюме · {record.resumeName}</Button> : null}
           {discard ? <WorkspaceNotice tone="warning">В карточке есть несохранённые изменения.</WorkspaceNotice> : null}
         </DialogContent>
