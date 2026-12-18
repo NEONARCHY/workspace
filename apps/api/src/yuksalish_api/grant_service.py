@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, or_, select, true, update
+from sqlalchemy import and_, func, insert, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -31,7 +31,13 @@ from .grant_schemas import (
     GrantStatus,
     GrantSummary,
 )
-from .grant_tables import grant_deadline_requests, grant_events, grant_requests, grant_settings
+from .grant_tables import (
+    grant_deadline_requests,
+    grant_events,
+    grant_history_viewers,
+    grant_requests,
+    grant_settings,
+)
 from .repository import _active_user_id, _attachment, _sync_context_chat, _upsert_notification
 from .tables import attachments, audit_events, hr_settings, users, workspace_notifications
 
@@ -103,12 +109,12 @@ async def access_grant(
     lock: bool = False,
 ) -> RowMapping:
     await ensure_module_action(connection, user, "grants", "view")
-    statement = select(grant_requests).where(grant_requests.c.id == grant_id)
+    statement = select(grant_requests).where(
+        grant_requests.c.id == grant_id, grant_visibility_condition(user),
+    )
     row = await connection.execute(statement.with_for_update() if lock else statement)
     record = row.mappings().first()
-    if record is None or (
-        user.role not in {"admin", "superadmin"} and user.id not in participants(record)
-    ):
+    if record is None:
         raise WorkspaceRepositoryError(404, "Заявка на грант недоступна")
     return record
 
@@ -197,6 +203,13 @@ def grant_visibility_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
         grant_requests.c.leader_user_id == user.id,
         grant_requests.c.chair_user_id == user.id,
         grant_requests.c.co_assignee_ids.contains([str(user.id)]),
+        and_(
+            grant_requests.c.workflow_version == 3,
+            select(grant_history_viewers.c.grant_id).where(
+                grant_history_viewers.c.grant_id == grant_requests.c.id,
+                grant_history_viewers.c.user_id == user.id,
+            ).exists(),
+        ),
     )
 
 

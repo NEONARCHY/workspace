@@ -51,6 +51,7 @@ async def run(
         print(json.dumps({
             "mode": "preview" if expected_new is None else "applied",
             "new": sum(not match.existing for match in result),
+            "viewer_grants": sum(match.viewers_to_add for match in result),
             "records": [asdict(match) for match in result],
         }, ensure_ascii=False, default=str))
     finally:
