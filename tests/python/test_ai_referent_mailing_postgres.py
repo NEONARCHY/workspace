@@ -34,7 +34,7 @@ def anyio_backend():
 
 @pytest.mark.anyio
 @pytest.mark.postgres
-@pytest.mark.parametrize("delivery", ["complete", "reconcile", "stop", "stop_in_flight"])
+@pytest.mark.parametrize("delivery", ["complete", "reconcile", "stop", "stop_in_flight", "automatic"])
 async def test_mailing_http_shared_approval_and_independent_delivery(retry_engine, delivery):
     reconcile = delivery == "reconcile"
     stop_in_flight = delivery == "stop_in_flight"
@@ -174,6 +174,22 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         assert await claim() is None
         await action("send", operator, expected=409)
         await action("release_delivery", author)
+        dispatch = await claim()
+        assert dispatch["kind"] == "dispatch" and dispatch["mailing"]
+        assert dispatch["signedFile"]["id"] == (await call("GET", path, operator))["finalPdfFileId"]
+        await complete(dispatch, "ready", autoSend=delivery == "automatic")
+        if delivery == "automatic":
+            job = await claim(grouped=1)
+            assert job["kind"] == "send_group"
+            await call("POST", f"/agent/jobs/{job['id']}/heartbeat", expected=204, json={
+                "agentId": "mailing-test", "leaseToken": job["leaseToken"],
+            })
+            await complete(job, "sent")
+            delivered = await call("GET", path, operator)
+            assert [item["status"] for item in delivered["mailingRecipients"][:2]] == [
+                "sent", "sent",
+            ]
+            return
         if not reconcile and not stop_in_flight:
             single = await call("POST", "/letters", author, expected=201, json={
                 "subject": "Synthetic single letter", "route": "exat",

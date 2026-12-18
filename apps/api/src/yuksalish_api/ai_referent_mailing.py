@@ -82,14 +82,16 @@ async def load_recipients_for_letter(
 
 async def enqueue_recipient(
     connection: AsyncConnection, letter: RowMapping, recipient: AIReferentMailingRecipient,
-    actor_id: UUID,
+    actor_id: UUID, *, auto_dispatch_id: UUID | None = None,
 ) -> None:
     now = datetime.now(UTC)
     await connection.execute(insert(commands).values(
         id=uuid4(), letter_id=letter["id"], recipient_id=recipient.id,
         requested_by=actor_id, approved_pdf_id=letter["final_pdf_file_id"],
         route=recipient.route, status="pending", kind="send",
-        idempotency_key=f"recipient:{recipient.id}:attempt:{recipient.attempts + 1}",
+        idempotency_key=_delivery_key(
+            f"recipient:{recipient.id}:attempt:{recipient.attempts + 1}", auto_dispatch_id,
+        ),
         created_at=now, updated_at=now,
     ))
     await set_recipient_status(connection, recipient.id, "queued", "")
@@ -98,24 +100,27 @@ async def enqueue_recipient(
 async def enqueue_mailing(
     connection: AsyncConnection, letter: RowMapping,
     mailing: Sequence[AIReferentMailingRecipient], actor_id: UUID,
+    *, auto_dispatch_id: UUID | None = None,
 ) -> None:
     groups: dict[str, list[AIReferentMailingRecipient]] = {}
     for recipient in mailing:
         if EMAIL.fullmatch(recipient.address):
             groups.setdefault(recipient.route, []).append(recipient)
     queued_routes = set()
+    options = {"auto_dispatch_id": auto_dispatch_id} if auto_dispatch_id else {}
     for recipient in mailing:
         group = groups.get(recipient.route, [])
         if len(group) < 2 or not EMAIL.fullmatch(recipient.address):
-            await enqueue_recipient(connection, letter, recipient, actor_id)
+            await enqueue_recipient(connection, letter, recipient, actor_id, **options)
         elif recipient.route not in queued_routes:
-            await _enqueue_group(connection, letter, group, actor_id)
+            await _enqueue_group(connection, letter, group, actor_id, **options)
             queued_routes.add(recipient.route)
 
 
 async def _enqueue_group(
     connection: AsyncConnection, letter: RowMapping,
     group: Sequence[AIReferentMailingRecipient], actor_id: UUID,
+    *, auto_dispatch_id: UUID | None = None,
 ) -> None:
     job_id, now = uuid4(), datetime.now(UTC)
     route = group[0].route
@@ -124,13 +129,18 @@ async def _enqueue_group(
     await connection.execute(insert(commands).values(
         id=job_id, letter_id=letter["id"], requested_by=actor_id,
         approved_pdf_id=letter["final_pdf_file_id"], route=route, status="pending", kind=GROUP_SEND,
-        idempotency_key=f"group:{letter['id']}:{route}:{fingerprint}",
+        idempotency_key=_delivery_key(f"group:{letter['id']}:{route}:{fingerprint}", auto_dispatch_id),
         created_at=now, updated_at=now,
     ))
     await connection.execute(insert(command_recipients), [
         {"command_id": job_id, "recipient_id": recipient.id} for recipient in group
     ])
     await set_recipient_statuses(connection, [item.id for item in group], "queued", "")
+
+
+def _delivery_key(key: str, dispatch_id: UUID | None) -> str:
+    # Record the server-issued authority for automatic jobs without changing the schema.
+    return f"auto:{dispatch_id}:{sha256(key.encode()).hexdigest()}" if dispatch_id else key
 
 
 async def load_command_recipients(
@@ -222,6 +232,23 @@ async def may_send_recipient(
     checks: tuple[tuple[UUID | None, Literal["admin", "edit"]], ...] = (
         (job["requested_by"], "admin"), (letter["created_by_user_id"], "edit"),
     )
+    key = str(job.get("idempotency_key") or "")
+    if key.startswith("auto:"):
+        try:
+            dispatch_id = UUID(key.split(":", 2)[1])
+        except ValueError:
+            return False
+        if job["requested_by"] != letter["created_by_user_id"]:
+            return False
+        result = await connection.scalar(select(commands.c.result).where(
+            commands.c.id == dispatch_id, commands.c.letter_id == letter["id"],
+            commands.c.kind == "dispatch", commands.c.status == "completed",
+            commands.c.requested_by == job["requested_by"],
+            commands.c.approved_pdf_id == job["approved_pdf_id"],
+        ))
+        if not isinstance(result, dict) or result.get("autoSend") is not True or result.get("outcome") != "ready":
+            return False
+        checks = ((letter["created_by_user_id"], "edit"),)
     for user_id, action in checks:
         if user_id is None:
             return False

@@ -1155,10 +1155,7 @@ async def act_on_letter(
                 raise AIReferentServiceError(422, "Укажите причину возврата на доработку.")
             next_status = "needs_revision"
         else:
-            if mailing is None:
-                next_status, command_kind = "queued", "dispatch"
-            else:
-                next_status = "referent_review_pending"
+            next_status, command_kind = "queued", "dispatch"
     elif action in {
         "send",
         "confirm_sent",
@@ -1286,6 +1283,8 @@ async def act_on_letter(
                 status="pending",
                 idempotency_key=f"letter:{letter_id}:revision:{next_revision}",
                 kind=command_kind or "prepare",
+                requested_by=current_user.id if command_kind == "dispatch" and mailing is not None else None,
+                approved_pdf_id=row["final_pdf_file_id"] if command_kind == "dispatch" and mailing is not None else None,
                 claimed_by=None,
                 lease_until=None,
                 attempt_count=0,
