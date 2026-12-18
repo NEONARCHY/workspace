@@ -36,11 +36,12 @@ export interface GrantSummary extends Omit<GrantFields, "checklist"> {
   readonly id: string;
   readonly authorUserId: string | null;
   readonly initiatorUserId: string;
-  readonly workflowVersion: 1 | 2;
+  readonly workflowVersion: 1 | 2 | 3;
   readonly launchApprovedAt: string | null;
   readonly launchApprovedByUserId: string | null;
-  readonly leaderUserId: string;
-  readonly chairUserId: string;
+  readonly leaderUserId: string | null;
+  readonly chairUserId: string | null;
+  readonly historicalParticipantNames?: Readonly<Record<string, string>> | null;
   readonly status: GrantStatus;
   readonly revision: number;
   readonly checklist: readonly GrantChecklistItem[];

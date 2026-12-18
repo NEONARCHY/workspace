@@ -2,7 +2,7 @@
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -56,8 +56,8 @@ def participants(row: RowMapping) -> set[UUID]:
         row["initiator_user_id"],
         *([row["author_user_id"]] if row["author_user_id"] else []),
         row["assignee_id"],
-        row["leader_user_id"],
-        row["chair_user_id"],
+        *([row["leader_user_id"]] if row["leader_user_id"] else []),
+        *([row["chair_user_id"]] if row["chair_user_id"] else []),
         *(UUID(item) for item in row["co_assignee_ids"]),
     }
 
@@ -135,6 +135,7 @@ async def _summary(
     user: AuthenticatedUser,
     rights: Mapping[ModuleAction, bool] | None = None,
     pending: RowMapping | None = None,
+    historical_names: Mapping[str, str] | None = None,
 ) -> GrantSummary:
     return GrantSummary(
         registry=GrantRegistry.model_validate(row["registry"]) if row["registry"] else None,
@@ -150,9 +151,14 @@ async def _summary(
         ),
         assignee_id=str(row["assignee_id"]),
         co_assignee_ids=row["co_assignee_ids"],
-        leader_user_id=str(row["leader_user_id"]),
-        chair_user_id=str(row["chair_user_id"]),
-        due_at=row["due_at"],
+        leader_user_id=str(row["leader_user_id"]) if row["leader_user_id"] else None,
+        chair_user_id=str(row["chair_user_id"]) if row["chair_user_id"] else None,
+        historical_participant_names={
+            person_id: historical_names[person_id]
+            for person_id in [str(row["assignee_id"]), *row["co_assignee_ids"]]
+            if person_id in historical_names
+        } if historical_names is not None and row["workflow_version"] == 3 else None,
+        due_at=row["due_at"] or "",
         status=row["status"],
         revision=row["revision"],
         checklist=row["checklist"],
@@ -163,6 +169,22 @@ async def _summary(
         allowed_actions=await _actions(connection, row, user, rights, pending),
         pending_deadline_request=grant_deadlines.response(pending) if pending is not None else None,
     )
+
+
+async def _historical_names(
+    connection: AsyncConnection, rows: Sequence[RowMapping],
+) -> dict[str, str]:
+    ids = {
+        person_id
+        for row in rows if row["workflow_version"] == 3
+        for person_id in (row["assignee_id"], *(UUID(value) for value in row["co_assignee_ids"]))
+    }
+    if not ids:
+        return {}
+    people = await connection.execute(select(users.c.id, users.c.full_name).where(
+        users.c.id.in_(ids),
+    ))
+    return {str(person.id): person.full_name for person in people}
 
 
 def grant_visibility_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
@@ -193,7 +215,8 @@ async def list_grants(
         grant_deadline_requests.c.status == "pending",
     ))).mappings().all()
     pending_by_grant = {item["grant_id"]: item for item in pending_rows}
-    return [await _summary(connection, row, user, rights, pending_by_grant.get(row["id"]))
+    names = await _historical_names(connection, rows)
+    return [await _summary(connection, row, user, rights, pending_by_grant.get(row["id"]), names)
             for row in rows]
 
 
@@ -247,7 +270,10 @@ async def get_grant(
         .all()
     )
     return GrantDetail(
-        **(await _summary(connection, row, user, pending=pending)).model_dump(),
+        **(await _summary(
+            connection, row, user, pending=pending,
+            historical_names=await _historical_names(connection, [row]),
+        )).model_dump(),
         deadline_requests=[grant_deadlines.response(item) for item in deadlines],
         events=[
             GrantEvent(
