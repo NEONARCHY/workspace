@@ -1013,6 +1013,9 @@ def test_mcp_opt_in_modules_share_live_workspace_visibility():
                         assert hidden_event not in {item["id"] for item in body["data"]}
                         continue
                     expected = {records[method][0]}
+                    if method == "grants":
+                        # A grant participant can read the register, including the other grant.
+                        expected.update(records[method])
                     if method == "payments":
                         expected.add(records[method][2])
                         payment = next(

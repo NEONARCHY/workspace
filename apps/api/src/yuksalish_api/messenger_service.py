@@ -185,7 +185,7 @@ async def chat_access(
     if chat["context_type"] == "grant":
         from .grant_service import access_grant
 
-        await access_grant(connection, user, chat["context_id"])
+        await access_grant(connection, user, chat["context_id"], participant_only=True)
     return chat, member
 
 
