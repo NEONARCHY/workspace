@@ -104,45 +104,77 @@ def test_imports_submitted_history_atomically_without_new_workflow_or_duplicates
             )) == 0
             with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
                 await grant_service.get_grant(connection, outside, imported_id)
-            shared_batch = batch.model_copy(update={"viewer_ids": frozenset({outside.id})})
-            shared_plan = await import_historical_grants(connection, admin, shared_batch)
-            assert [match.viewers_to_add for match in shared_plan] == [1, 0]
-            assert all(card.id != detail.id for card in await grant_service.list_grants(
-                connection, outside,
-            ))
-            assert await import_historical_grants(
-                connection, admin, shared_batch, expected_new=0,
-            ) == shared_plan
-            assert [card.id for card in await grant_service.list_grants(connection, outside)] == [
-                detail.id,
-            ]
-            viewer_detail = await grant_service.get_grant(connection, outside, imported_id)
-            assert viewer_detail.status == "completed"
-            assert viewer_detail.allowed_actions == []
-            assert viewer_detail.co_assignee_ids == detail.co_assignee_ids
-            with pytest.raises(WorkspaceRepositoryError) as error:
-                await grant_registry_service.update_registry(
-                    connection, outside, imported_id, GrantRegistryWrite(
-                        expected_revision=viewer_detail.revision, stage="submitted",
-                        donor="Другой фонд", reason="Проверка доступа",
-                    ),
-                )
-            assert error.value.status_code == 403
-            assert await connection.scalar(select(chat_members.c.user_id).where(
-                chat_members.c.chat_id == UUID(detail.chat_id),
-                chat_members.c.user_id == outside.id,
-            )) is None
-            with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
-                await grant_service.get_grant(connection, outside, UUID(existing.id))
-            with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
-                await grant_service.get_grant(connection, existing_owner, imported_id)
-            retry = await import_historical_grants(connection, admin, shared_batch, expected_new=0)
+            retry = await import_historical_grants(connection, admin, batch, expected_new=0)
             assert all(match.existing for match in retry)
-            assert [match.viewers_to_add for match in retry] == [0, 0]
             assert retry[0].grant_id == imported_id
             assert (await grant_service.get_grant(connection, admin, UUID(existing.id))).status == (
                 existing.status
             )
+
+    asyncio.run(run())
+
+
+def test_register_viewers_and_grant_participants_see_all_cards_with_local_actions():
+    async def run():
+        async with scenario() as (connection, actors):
+            historical_owner, assignee, unrelated, _, _, admin, viewer = actors
+            regular = await grant_service.create_grant(connection, admin, draft(
+                assignee, unrelated, coAssigneeIds=[],
+            ))
+            batch = HistoricalBatch.model_validate({
+                "source": "Тестовый исторический реестр",
+                "items": [{
+                    "key": "one", "title": "Поданная заявка", "description": "Подано 7 ноября",
+                    "assignee_id": historical_owner.id,
+                    "registry": {"stage": "submitted", "donor": "Тестовый фонд"},
+                }],
+            })
+            (historical,) = await import_historical_grants(connection, admin, batch, expected_new=1)
+            expected = {regular.id, str(historical.grant_id)}
+            for member in (historical_owner, assignee):
+                visible = await grant_service.list_grants(connection, member)
+                assert {card.id for card in visible} == expected
+            other_card = await grant_service.get_grant(
+                connection, historical_owner, UUID(regular.id),
+            )
+            assert other_card.allowed_actions == []
+            with pytest.raises(WorkspaceRepositoryError, match="Чат недоступен"):
+                await messenger_service.chat_access(
+                    connection, historical_owner, UUID(regular.chat_id),
+                )
+            with pytest.raises(WorkspaceRepositoryError, match="администратор"):
+                await grant_service.grant_register_access(connection, assignee, {viewer.id})
+            assert not await grant_service.list_grants(connection, viewer)
+            assert await grant_service.grant_register_access(
+                connection, admin, {viewer.id},
+            ) == [viewer.id]
+            with pytest.raises(WorkspaceRepositoryError, match="Ожидалось"):
+                await grant_service.grant_register_access(
+                    connection, admin, {viewer.id}, expected_new=0,
+                )
+            assert not await grant_service.list_grants(connection, viewer)
+            assert await grant_service.grant_register_access(
+                connection, admin, {viewer.id}, expected_new=1,
+            ) == [viewer.id]
+            assert await grant_service.grant_register_access(
+                connection, admin, {viewer.id}, expected_new=0,
+            ) == []
+            assert {card.id for card in await grant_service.list_grants(connection, viewer)} == (
+                expected
+            )
+            detail = await grant_service.get_grant(connection, viewer, historical.grant_id)
+            assert detail.status == "completed" and detail.allowed_actions == []
+            with pytest.raises(WorkspaceRepositoryError) as error:
+                await grant_registry_service.update_registry(
+                    connection, viewer, historical.grant_id, GrantRegistryWrite(
+                        expected_revision=detail.revision, stage="submitted",
+                        donor="Другой фонд", reason="Проверка доступа",
+                    ),
+                )
+            assert error.value.status_code == 403
+            assert not await grant_service.list_grants(connection, unrelated)
+            with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
+                await grant_service.get_grant(connection, unrelated, historical.grant_id)
 
     asyncio.run(run())
 
@@ -581,8 +613,10 @@ def test_settings_snapshots_edit_membership_and_attachment_privacy():
                     expected_revision=grant.revision,
                 ),
             )
-            with pytest.raises(WorkspaceRepositoryError):
-                await grant_service.get_grant(connection, coexecutor, grant_id)
+            # The coexecutor still participates in the other grant and can read the register.
+            former_member = await grant_service.get_grant(connection, coexecutor, grant_id)
+            assert former_member.allowed_actions == []
+            assert str(coexecutor.id) not in former_member.co_assignee_ids
             with pytest.raises(WorkspaceRepositoryError):
                 await messenger_service.chat_access(connection, coexecutor, UUID(grant.chat_id))
             await connection.execute(

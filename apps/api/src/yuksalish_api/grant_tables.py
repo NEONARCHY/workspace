@@ -56,10 +56,9 @@ grant_events = sa.Table(
     sa.Column("due_at", sa.DateTime(timezone=True)),
 )
 
-grant_history_viewers = sa.Table(
-    "grant_history_viewers",
+grant_register_viewers = sa.Table(
+    "grant_register_viewers",
     metadata,
-    sa.Column("grant_id", uuid_type, primary_key=True),
     sa.Column("user_id", uuid_type, primary_key=True),
     sa.Column("granted_by_user_id", uuid_type),
     sa.Column("granted_at", sa.DateTime(timezone=True)),

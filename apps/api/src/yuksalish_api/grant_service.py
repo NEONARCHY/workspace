@@ -6,11 +6,12 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, insert, or_, select, true, update
+from sqlalchemy import func, insert, or_, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import FromClause
 
 from . import grant_deadlines
 from .access_control import ModuleAction, ensure_module_action, module_permissions_for_user
@@ -34,7 +35,7 @@ from .grant_schemas import (
 from .grant_tables import (
     grant_deadline_requests,
     grant_events,
-    grant_history_viewers,
+    grant_register_viewers,
     grant_requests,
     grant_settings,
 )
@@ -107,10 +108,15 @@ async def access_grant(
     grant_id: UUID,
     *,
     lock: bool = False,
+    participant_only: bool = False,
 ) -> RowMapping:
     await ensure_module_action(connection, user, "grants", "view")
+    visible = (
+        grant_participation_condition(user)
+        if participant_only else grant_visibility_condition(user)
+    )
     statement = select(grant_requests).where(
-        grant_requests.c.id == grant_id, grant_visibility_condition(user),
+        grant_requests.c.id == grant_id, visible,
     )
     row = await connection.execute(statement.with_for_update() if lock else statement)
     record = row.mappings().first()
@@ -193,24 +199,76 @@ async def _historical_names(
     return {str(person.id): person.full_name for person in people}
 
 
-def grant_visibility_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
+def grant_participation_condition(
+    user: AuthenticatedUser, table: FromClause = grant_requests,
+) -> ColumnElement[bool]:
     if user.role in {"admin", "superadmin"}:
         return true()
     return or_(
-        grant_requests.c.author_user_id == user.id,
-        grant_requests.c.initiator_user_id == user.id,
-        grant_requests.c.assignee_id == user.id,
-        grant_requests.c.leader_user_id == user.id,
-        grant_requests.c.chair_user_id == user.id,
-        grant_requests.c.co_assignee_ids.contains([str(user.id)]),
-        and_(
-            grant_requests.c.workflow_version == 3,
-            select(grant_history_viewers.c.grant_id).where(
-                grant_history_viewers.c.grant_id == grant_requests.c.id,
-                grant_history_viewers.c.user_id == user.id,
-            ).exists(),
-        ),
+        table.c.author_user_id == user.id,
+        table.c.initiator_user_id == user.id,
+        table.c.assignee_id == user.id,
+        table.c.leader_user_id == user.id,
+        table.c.chair_user_id == user.id,
+        table.c.co_assignee_ids.contains([str(user.id)]),
     )
+
+
+def grant_visibility_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
+    if user.role in {"admin", "superadmin"}:
+        return true()
+    membership = grant_requests.alias("grant_membership")
+    return or_(
+        select(membership.c.id).where(grant_participation_condition(user, membership)).exists(),
+        select(grant_register_viewers.c.user_id).where(
+            grant_register_viewers.c.user_id == user.id,
+        ).exists(),
+    )
+
+
+async def grant_register_access(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    viewer_ids: set[UUID],
+    *,
+    expected_new: int | None = None,
+) -> list[UUID]:
+    """Plan or grant register-wide viewing without changing assignment or workflow."""
+    if user.role not in {"admin", "superadmin"}:
+        raise WorkspaceRepositoryError(403, "Доступ к реестру настраивает администратор")
+    await ensure_module_action(connection, user, "grants", "view")
+    if expected_new is not None:
+        await connection.execute(text(
+            "LOCK TABLE grant_register_viewers IN SHARE ROW EXCLUSIVE MODE",
+        ))
+    active = (await connection.execute(select(users.c.id).where(
+        users.c.id.in_(viewer_ids), users.c.status == "active",
+    ))).scalars().all()
+    if len(active) != len(viewer_ids):
+        raise WorkspaceRepositoryError(422, "Для просмотра нужны активные учётные записи")
+    existing = (await connection.execute(select(grant_register_viewers.c.user_id).where(
+        grant_register_viewers.c.user_id.in_(viewer_ids),
+    ))).scalars().all()
+    missing = sorted(viewer_ids.difference(existing))
+    if expected_new is None:
+        return missing
+    if len(missing) != expected_new:
+        raise WorkspaceRepositoryError(
+            409, f"Ожидалось новых разрешений: {expected_new}. Найдено: {len(missing)}.",
+        )
+    if missing:
+        now = datetime.now(UTC)
+        await connection.execute(insert(grant_register_viewers), [
+            {"user_id": viewer_id, "granted_by_user_id": user.id, "granted_at": now}
+            for viewer_id in missing
+        ])
+        await connection.execute(insert(audit_events), [
+            {"id": uuid4(), "actor_user_id": user.id, "action": "grant.register_view_access",
+             "target_type": "user", "target_id": viewer_id, "created_at": now,
+             "details": {"permission": "view"}}
+            for viewer_id in missing
+        ])
+    return missing
 
 
 async def list_grants(
