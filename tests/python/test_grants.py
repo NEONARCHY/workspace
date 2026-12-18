@@ -17,6 +17,7 @@ from yuksalish_api.access_control import request_module_action
 from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.errors import WorkspaceRepositoryError
 from yuksalish_api.grant_files_service import GrantInitialFile, create_with_files
+from yuksalish_api.grant_history_import import HistoricalBatch, import_historical_grants
 from yuksalish_api.grant_schemas import (
     GrantAction,
     GrantCreate,
@@ -34,6 +35,7 @@ from yuksalish_api.repository import (
 )
 from yuksalish_api.seed import seed_demo_data
 from yuksalish_api.tables import (
+    audit_events,
     chat_members,
     chats,
     module_access_rules,
@@ -41,6 +43,74 @@ from yuksalish_api.tables import (
     users,
     workspace_notifications,
 )
+
+
+def test_imports_submitted_history_atomically_without_new_workflow_or_duplicates():
+    async def run():
+        async with scenario() as (connection, actors):
+            applicant, archived, existing_owner, _, _, admin, outside = actors
+            await connection.execute(update(users).where(users.c.id == archived.id).values(
+                status="archived",
+            ))
+            existing = await grant_service.create_grant(connection, admin, draft(
+                existing_owner, applicant, title="Already entered / title",
+            ))
+            batch = HistoricalBatch.model_validate({
+                "source": "Синтетический реестр поданных заявок",
+                "items": [{
+                    "key": "add", "title": "Историческая поданная заявка",
+                    "description": "Подано 7 ноября", "assignee_id": archived.id,
+                    "co_assignee_ids": [applicant.id],
+                    "registry": {"stage": "submitted", "donor": "Тестовый фонд"},
+                }, {
+                    "key": "skip", "title": "Alternate historical title",
+                    "title_aliases": ["already entered title"],
+                    "description": "Подано 5 декабря", "assignee_id": existing_owner.id,
+                    "registry": {"stage": "submitted", "donor": "Тестовый фонд"},
+                }],
+            })
+            with pytest.raises(WorkspaceRepositoryError, match="администратору"):
+                await import_historical_grants(connection, outside, batch, expected_new=1)
+            plan = await import_historical_grants(connection, admin, batch)
+            assert [match.existing for match in plan] == [False, True]
+            assert str(plan[1].grant_id) == existing.id
+            imported_id = plan[0].grant_id
+            with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
+                await grant_service.get_grant(connection, admin, imported_id)
+            with pytest.raises(WorkspaceRepositoryError, match="Ожидалось"):
+                await import_historical_grants(connection, admin, batch, expected_new=2)
+            applied = await import_historical_grants(connection, admin, batch, expected_new=1)
+            assert applied == plan
+            detail = await grant_service.get_grant(connection, applicant, imported_id)
+            assert detail.status == "completed"
+            assert detail.registry is not None and detail.registry.stage == "submitted"
+            assert detail.workflow_version == 3 and detail.due_at == ""
+            assert detail.author_user_id is None
+            assert detail.launch_approved_at is None
+            assert detail.chair_user_id is None
+            assert detail.historical_participant_names == {
+                str(archived.id): archived.full_name, str(applicant.id): applicant.full_name,
+            }
+            assert [event.action for event in detail.events] == ["historical_import"]
+            assert (await connection.scalar(select(func.count()).select_from(audit_events).where(
+                audit_events.c.target_id == imported_id,
+                audit_events.c.action == "grant.historical_import",
+            ))) == 1
+            assert (await connection.scalar(
+                select(func.count()).select_from(workspace_notifications).where(
+                    workspace_notifications.c.entity_id == imported_id,
+                ),
+            )) == 0
+            with pytest.raises(WorkspaceRepositoryError, match="недоступна"):
+                await grant_service.get_grant(connection, outside, imported_id)
+            retry = await import_historical_grants(connection, admin, batch, expected_new=0)
+            assert all(match.existing for match in retry)
+            assert retry[0].grant_id == imported_id
+            assert (await grant_service.get_grant(connection, admin, UUID(existing.id))).status == (
+                existing.status
+            )
+
+    asyncio.run(run())
 
 
 @asynccontextmanager
