@@ -2099,6 +2099,10 @@ export interface TaskProposalWrite {
   readonly task: WorkspaceTaskCreateInput;
 }
 
+export interface TaskProposalContext {
+  readonly chairmanAuthorId: string | null;
+}
+
 export interface TaskProposalImportContext {
   readonly canImport: boolean;
   readonly chairUserId: string | null;

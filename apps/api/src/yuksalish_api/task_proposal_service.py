@@ -4,13 +4,15 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from sqlalchemy import insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from .access_control import ensure_module_action
+from .access_control import ensure_module_action, module_permissions_for_user
 from .auth import AuthenticatedUser, load_authenticated_user
+from .position_policy import is_executive_leader
 from .repository import (
     WorkspaceRepositoryError,
     _active_user_id,
@@ -19,8 +21,10 @@ from .repository import (
     _upsert_notification,
     create_task,
 )
-from .tables import audit_events, task_proposals, workspace_notifications
+from .saas_access import settings_from_connection
+from .tables import audit_events, hr_settings, task_proposals, workspace_notifications
 from .task_proposal_schemas import (
+    TaskProposalContext,
     TaskProposalDecision,
     TaskProposalResponse,
     TaskProposalWrite,
@@ -61,6 +65,49 @@ async def _audit(
     ))
 
 
+async def configured_task_chair(connection: AsyncConnection) -> AuthenticatedUser:
+    identifier = await connection.scalar(
+        select(hr_settings.c.chair_user_id).where(hr_settings.c.id == 1),
+    )
+    person = await load_authenticated_user(connection, identifier) if identifier else None
+    if person is None or not is_executive_leader(person.job_title):
+        raise WorkspaceRepositoryError(409, "Настройте действующего председателя в разделе HR")
+    await ensure_module_action(connection, person, "tasks", "create")
+    return person
+
+
+def _has_chairman_delegation(connection: AsyncConnection, user: AuthenticatedUser) -> bool:
+    settings = settings_from_connection(connection)
+    return settings is not None and user.id in settings.chairman_task_proposer_ids
+
+
+async def proposal_context(
+    connection: AsyncConnection, user: AuthenticatedUser,
+) -> TaskProposalContext:
+    await ensure_module_action(connection, user, "tasks", "view")
+    if not _has_chairman_delegation(connection, user):
+        return TaskProposalContext()
+    if not (await module_permissions_for_user(connection, user))["tasks"]["create"]:
+        return TaskProposalContext()
+    try:
+        chair = await configured_task_chair(connection)
+    except (WorkspaceRepositoryError, HTTPException):
+        return TaskProposalContext()
+    return TaskProposalContext(chairman_author_id=str(chair.id) if chair.id != user.id else None)
+
+
+async def _ensure_chairman_delegation(
+    connection: AsyncConnection, creator: AuthenticatedUser, author_id: UUID,
+) -> None:
+    if not _has_chairman_delegation(connection, creator):
+        raise WorkspaceRepositoryError(422, "Исполнителем заявки должны быть вы сами")
+    chair = await configured_task_chair(connection)
+    if chair.id != author_id:
+        raise WorkspaceRepositoryError(
+            422, "Заявку на другого ответственного может одобрить действующий председатель",
+        )
+
+
 async def _validate(
     connection: AsyncConnection, creator: AuthenticatedUser, task: CreateTaskRequest,
     *, allow_other_assignee: bool = False,
@@ -72,10 +119,8 @@ async def _validate(
 
         await validate_task_plan_ids(connection, creator, task.plan_ids)
     if allow_other_assignee:
-        if creator.role not in {"admin", "superadmin"}:
-            raise WorkspaceRepositoryError(403, "Импорт заявок доступен только администраторам")
         if not task.assignee_id and not allow_unassigned_pending:
-            raise WorkspaceRepositoryError(422, "Выберите исполнителя каждой заявки")
+            raise WorkspaceRepositoryError(422, "Выберите ответственного за задачу")
         if task.assignee_id:
             await _active_user_id(connection, task.assignee_id)
     elif task.assignee_id != str(creator.id):
@@ -154,7 +199,10 @@ async def propose_task(
     if author is None:
         raise WorkspaceRepositoryError(422, "Выберите активного постановщика")
     await ensure_module_action(connection, author, "tasks", "create")
-    await _validate(connection, user, payload.task)
+    delegated = payload.task.assignee_id != str(user.id)
+    if delegated:
+        await _ensure_chairman_delegation(connection, user, author.id)
+    await _validate(connection, user, payload.task, allow_other_assignee=delegated)
     inserted = await connection.scalar(pg_insert(task_proposals).values(
         id=payload.request_id, creator_user_id=user.id, author_user_id=author.id,
         status="pending", payload=snapshot, task_id=None, reason="",
@@ -173,7 +221,10 @@ async def propose_task(
         body=f"{user.full_name}: {payload.task.title}", section="tasks",
         entity_id=payload.request_id, requires_action=True, occurred_at=datetime.now(UTC),
     )
-    await _audit(connection, user, payload.request_id, "submitted")
+    await _audit(
+        connection, user, payload.request_id, "submitted",
+        details={"chairmanDelegation": True} if delegated else None,
+    )
     return _response(await _row(connection, payload.request_id))
 
 
@@ -219,14 +270,15 @@ async def decide_proposal(
         if creator is None:
             raise WorkspaceRepositoryError(409, "Создатель заявки больше не активен")
         draft = CreateTaskRequest.model_validate(row["payload"])
-        if row.get("import_batch_id"):
+        imported = bool(row.get("import_batch_id"))
+        if imported:
             from .task_proposal_import_service import validate_import_decision
 
             if not payload.import_reviewed:
                 raise WorkspaceRepositoryError(
                     409, "Обновите Workspace и проверьте исполнителя импортированной заявки",
                 )
-            await validate_import_decision(connection, user, row)
+            await validate_import_decision(connection, user, creator, row)
             decision_details["importReviewed"] = True
             if "assignee_id" in changed_fields:
                 previous = draft.assignee_id
@@ -242,8 +294,11 @@ async def decide_proposal(
                                         if payload.due_at else None)
                 draft.due_at = payload.due_at
             approved_payload = draft.model_dump(mode="json", by_alias=True)
-        await _validate(connection, creator, draft,
-                        allow_other_assignee=bool(row.get("import_batch_id")))
+        delegated = not imported and draft.assignee_id != str(creator.id)
+        if delegated:
+            await _ensure_chairman_delegation(connection, creator, user.id)
+            decision_details["chairmanDelegation"] = True
+        await _validate(connection, creator, draft, allow_other_assignee=imported or delegated)
         # The employee remains the recorded creation actor; the approver becomes
         # the task author only through this access-checked, locked transition.
         task = await create_task(connection, creator, draft, author_user_id=user.id)

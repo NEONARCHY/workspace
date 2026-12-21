@@ -10,12 +10,14 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api import task_proposal_service
 from yuksalish_api.access_control import request_module_action
 from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.main import create_app
+from yuksalish_api.position_policy import EXECUTIVE_LEADER_POSITION_NAME
 from yuksalish_api.repository import WorkspaceRepositoryError, load_workspace
 from yuksalish_api.seed import seed_demo_data
 from yuksalish_api.settings import Settings
@@ -23,6 +25,7 @@ from yuksalish_api.tables import (
     audit_events,
     chat_members,
     chats,
+    hr_settings,
     task_checklist_items,
     task_cycles,
     task_efficiency_events,
@@ -33,7 +36,12 @@ from yuksalish_api.tables import (
     workspace_notifications,
 )
 from yuksalish_api.task_proposal_schemas import TaskProposalDecision, TaskProposalWrite
-from yuksalish_api.task_proposal_service import decide_proposal, list_proposals, propose_task
+from yuksalish_api.task_proposal_service import (
+    decide_proposal,
+    list_proposals,
+    proposal_context,
+    propose_task,
+)
 from yuksalish_api.workspace_schemas import CreateTaskRequest
 
 
@@ -82,7 +90,74 @@ def draft(creator, author, **changes):
 def test_proposal_module_gate():
     assert request_module_action("/api/v1/task-proposals", "POST") == ("tasks", "create")
     assert request_module_action("/api/v1/task-proposals", "GET") == ("tasks", "view")
+    assert request_module_action("/api/v1/task-proposals/context", "GET") == ("tasks", "view")
     assert request_module_action("/api/v1/task-proposals/id/decision", "POST") == ("tasks", "view")
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_only_designated_requester_can_propose_another_assignee_to_the_chairman():
+    async with scenario() as (connection, actors):
+        requester, chair, admin, assignee = actors
+        await connection.execute(update(users).where(users.c.id == chair.id).values(
+            job_title=EXECUTIVE_LEADER_POSITION_NAME,
+        ))
+        await connection.execute(
+            pg_insert(hr_settings).values(
+                id=1, chair_user_id=chair.id, updated_by_user_id=admin.id,
+                updated_at=datetime.now(UTC),
+            ).on_conflict_do_update(index_elements=[hr_settings.c.id], set_={
+                "chair_user_id": chair.id,
+            })
+        )
+        assert (await proposal_context(connection, requester)).chairman_author_id is None
+
+        settings = Settings(chairman_task_proposer_ids=[requester.id])
+        connection.info["workspace_settings"] = settings
+        assert (await proposal_context(connection, requester)).chairman_author_id == str(chair.id)
+        assert (await proposal_context(connection, admin)).chairman_author_id is None
+        count = select(func.count()).select_from(tasks)
+        before = await connection.scalar(count)
+
+        for actor, author in ((admin, chair), (requester, admin)):
+            with pytest.raises(WorkspaceRepositoryError) as denied:
+                await propose_task(
+                    connection, actor, draft(actor, author, assigneeId=str(assignee.id)),
+                )
+            assert denied.value.status_code == 422
+
+        payload = draft(requester, chair, assigneeId=str(assignee.id))
+        proposal = await propose_task(connection, requester, payload)
+        assert proposal.status == "pending" and proposal.task_id is None
+        assert proposal.task.assignee_id == str(assignee.id)
+        assert await connection.scalar(count) == before
+        assert (await propose_task(connection, requester, payload)).id == proposal.id
+        assert not await list_proposals(connection, assignee)
+
+        approve = TaskProposalDecision(action="approve")
+        for actor in (requester, admin, assignee):
+            with pytest.raises(WorkspaceRepositoryError) as denied:
+                await decide_proposal(connection, actor, UUID(proposal.id), approve)
+            assert denied.value.status_code == 403
+
+        connection.info["workspace_settings"] = Settings()
+        with pytest.raises(WorkspaceRepositoryError) as revoked:
+            await decide_proposal(connection, chair, UUID(proposal.id), approve)
+        assert revoked.value.status_code == 422
+        assert await connection.scalar(count) == before
+        connection.info["workspace_settings"] = settings
+
+        approved = await decide_proposal(connection, chair, UUID(proposal.id), approve)
+        assert approved.task_id
+        task = (await connection.execute(
+            select(tasks).where(tasks.c.id == UUID(approved.task_id)),
+        )).mappings().one()
+        assert task["author_user_id"] == chair.id
+        assert task["primary_assignee_user_id"] == assignee.id
+        assert (await decide_proposal(connection, chair, UUID(proposal.id), approve)).task_id == (
+            approved.task_id
+        )
+        assert await connection.scalar(count) == before + 1
 
 
 @pytest.mark.anyio

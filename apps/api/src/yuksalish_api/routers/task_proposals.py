@@ -3,7 +3,7 @@ from uuid import UUID
 from zipfile import BadZipFile
 
 from defusedxml.common import DefusedXmlException
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
 from openpyxl.utils.exceptions import InvalidFileException  # type: ignore[import-untyped]
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.concurrency import run_in_threadpool
@@ -20,6 +20,7 @@ from ..task_proposal_import_service import (
     import_result,
 )
 from ..task_proposal_schemas import (
+    TaskProposalContext,
     TaskProposalDecision,
     TaskProposalImportContext,
     TaskProposalImportPreview,
@@ -28,7 +29,7 @@ from ..task_proposal_schemas import (
     TaskProposalResponse,
     TaskProposalWrite,
 )
-from ..task_proposal_service import decide_proposal, list_proposals, propose_task
+from ..task_proposal_service import decide_proposal, list_proposals, proposal_context, propose_task
 
 router = APIRouter(prefix="/task-proposals", tags=["tasks"])
 User = Annotated[AuthenticatedUser, Depends(require_user)]
@@ -48,6 +49,14 @@ async def _publish(request: Request, result: TaskProposalResponse) -> None:
 @router.get("", response_model=list[TaskProposalResponse])
 async def get_proposals(user: User, connection: Connection) -> list[TaskProposalResponse]:
     return await list_proposals(connection, user)
+
+
+@router.get("/context", response_model=TaskProposalContext)
+async def get_proposal_context(
+    user: User, connection: Connection, response: Response
+) -> TaskProposalContext:
+    response.headers["Cache-Control"] = "no-store"
+    return await proposal_context(connection, user)
 
 
 @router.post("", response_model=TaskProposalResponse, status_code=201)
