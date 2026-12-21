@@ -31,6 +31,18 @@ class ApprovalArchiveCounts(ApiModel):
     cancelled: int = 0
 
 
+class PaymentArchiveYearTotal(ApiModel):
+    year: int
+    status: Literal["completed", "cancelled"]
+    currency: str
+    amount: str
+
+
+class PaymentArchiveYears(ApiModel):
+    current_year: int
+    totals: list[PaymentArchiveYearTotal]
+
+
 class WorkspaceApprovalArchiveCounts(ApiModel):
     payments: ApprovalArchiveCounts
     trips: ApprovalArchiveCounts

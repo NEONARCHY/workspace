@@ -9,7 +9,7 @@ import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
 import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
 import type { ChairmanMemo, ChairmanMemoContext, ChairmanMemoFields, ChairmanMemoRegistry } from "@yuksalish/contracts";
 import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
-import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, TripMapEntry } from "@yuksalish/contracts";
+import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, PaymentArchiveYears, TripMapEntry } from "@yuksalish/contracts";
 
 import type { TeamApprovalInbox, TeamApprovalInboxKind } from "@yuksalish/contracts";
 import type { TalentCandidateDetail, TalentCandidateFields, TalentCandidatePage, TalentCandidateSearch } from "@yuksalish/contracts";
@@ -1594,8 +1594,14 @@ function archiveQuery(options: Pick<ApprovalArchiveQuery, "q" | "scope"> & Parti
   return query.toString();
 }
 
-export function loadPaymentArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<ApprovalRequestSummary>> {
-  return apiRequest(`/approval-requests/archive?${archiveQuery(options)}`, { signal }, token);
+export function loadPaymentArchive(token: string, options: ApprovalArchiveQuery & { readonly year?: number }, signal?: AbortSignal): Promise<ArchivePage<ApprovalRequestSummary>> {
+  const query = new URLSearchParams(archiveQuery(options));
+  if (options.year !== undefined) query.set("year", String(options.year));
+  return apiRequest(`/approval-requests/archive?${query}`, { signal }, token);
+}
+
+export function loadPaymentArchiveYears(token: string, signal?: AbortSignal): Promise<PaymentArchiveYears> {
+  return apiRequest("/approval-requests/archive/years", { signal }, token);
 }
 
 export function loadTripArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<TripRequest>> {
