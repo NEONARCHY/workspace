@@ -1,9 +1,10 @@
 import os
 from collections.abc import AsyncIterator
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +19,7 @@ from yuksalish_api.repository import (
     _sync_trip_calendar_event,
     load_payment_archive,
     load_payment_archive_counts,
+    load_payment_archive_years,
     load_trip_archive,
     load_trip_archive_counts,
     load_trip_map,
@@ -37,6 +39,7 @@ from yuksalish_api.tables import (
 from yuksalish_api.workspace_schemas import (
     ApprovalRequestResponse,
     ArchivePage,
+    PaymentArchiveYears,
     TripMapResponse,
     TripRequestResponse,
 )
@@ -102,18 +105,25 @@ async def test_archive_paths_parse_filters_and_reserve_static_routes(
         items=[], total=0, offset=0,
     ))
     trip_map = AsyncMock(return_value=TripMapResponse(items=[]))
+    years = AsyncMock(return_value=PaymentArchiveYears(current_year=2026, totals=[]))
     monkeypatch.setattr(workspace_router, "load_payment_archive", payment_archive)
+    monkeypatch.setattr(workspace_router, "load_payment_archive_years", years)
     monkeypatch.setattr(workspace_router, "load_trip_archive", trip_archive)
     monkeypatch.setattr(workspace_router, "load_trip_map", trip_map)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/approval-requests/archive", params={
-            "status": "finished", "scope": "mine", "q": "archive", "offset": 15,
+            "status": "finished", "scope": "mine", "q": "archive", "offset": 15, "year": 2026,
         })
         assert response.status_code == 200, response.text
         assert response.json() == {"items": [], "total": 31, "offset": 15}
         payment_archive.assert_awaited_once_with(
-            connection, reader, "finished", "archive", "mine", 15,
+            connection, reader, "finished", "archive", "mine", 15, 2026,
         )
+        response = await client.get("/approval-requests/archive/years")
+        assert response.json() == {"currentYear": 2026, "totals": []}
+        years.assert_awaited_once_with(connection, reader)
+        invalid_year = await client.get("/approval-requests/archive?status=completed&year=9999")
+        assert invalid_year.status_code == 422
         invalid = await client.get("/trip-requests/archive?status=completed&offset=-1")
         assert invalid.status_code == 422
         trip_archive.assert_not_awaited()
@@ -192,6 +202,59 @@ async def test_payment_archive_pages_counts_and_legacy_bootstrap(
     assert links[str(approved_ids[0])].details.project_id == str(project_id)
     assert links[str(approved_ids[0])].stage_label == "Выполнено"
     assert str(approved_ids[1]) not in links
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_payment_archive_year_totals_use_visible_terminal_rows_and_local_boundary(
+    archive_db: AsyncConnection,
+) -> None:
+    owner = await _actor(archive_db)
+    other = await _actor(archive_db)
+    template = await archive_db.scalar(select(approval_templates.c.id).where(
+        approval_templates.c.template_key == "payment", approval_templates.c.status == "published",
+    ))
+    assert template is not None
+    timezone = ZoneInfo("Asia/Tashkent")
+    year = datetime.now(timezone).year
+    midnight = datetime(year, 1, 1, tzinfo=timezone).astimezone(UTC)
+    previous = midnight - timedelta(seconds=1)
+    rows = [
+        (owner.id, "approved", 7, "UZS", previous, midnight),
+        (owner.id, "approved", 9_007_199_254_740_001, "UZS", midnight, midnight),
+        (owner.id, "approved", 999, "UZS", midnight, midnight),
+        (owner.id, "approved", 20, "USD", midnight, midnight),
+        (owner.id, "rejected", 15, "UZS", midnight, midnight),
+        (owner.id, "cancelled", 10, "UZS", None, midnight),
+        (owner.id, "running", 500, "UZS", None, midnight),
+        (other.id, "approved", 600, "EUR", midnight, midnight),
+    ]
+    await archive_db.execute(insert(approval_requests), [
+        {
+            "id": uuid4(), "template_id": template, "requester_user_id": user_id,
+            "responsible_user_id": user_id, "title": "Annual archive fixture", "status": status,
+            "payload": {"amount": amount, "currency": currency},
+            "active_node_keys": [], "actor_overrides": {},
+            "created_at": previous, "updated_at": updated, "finished_at": finished,
+        }
+        for user_id, status, amount, currency, finished, updated in rows
+    ])
+
+    archive = await load_payment_archive_years(archive_db, owner)
+    assert archive.current_year == year
+    sums = {(total.year, total.status, total.currency): total.amount for total in archive.totals}
+    assert sums == {
+        (year - 1, "completed", "UZS"): "7",
+        (year, "completed", "UZS"): "9007199254741000",
+        (year, "completed", "USD"): "20",
+        (year, "cancelled", "UZS"): "25",
+    }
+    previous_page = await load_payment_archive(
+        archive_db, owner, "completed", "", "all", 0, year - 1,
+    )
+    current_page = await load_payment_archive(archive_db, owner, "completed", "", "all", 0, year)
+    assert previous_page.total == 1 and previous_page.items[0].amount == 7
+    assert current_page.total == 3
 
 
 @pytest.mark.anyio

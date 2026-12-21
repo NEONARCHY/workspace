@@ -30,6 +30,7 @@ import type {
   ApprovalNodeKind,
   ApprovalRequestSummary,
   CalendarEvent,
+  PaymentArchiveYears,
   PaymentRequestDetails,
   PaymentProjectTargets,
   WorkflowDefinition,
@@ -85,7 +86,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { AttachmentPanel, PendingFilePicker } from "./AttachmentPanel";
-import { loadPaymentArchive, loadPaymentRequestDetail, loadPaymentProjectTargets, type PaymentRequestInput } from "./workspace-api";
+import { loadPaymentArchive, loadPaymentArchiveYears, loadPaymentRequestDetail, loadPaymentProjectTargets, type PaymentRequestInput } from "./workspace-api";
 import {
   approvalCardStatusPresentation,
   approvalColumnTotals,
@@ -107,6 +108,7 @@ export function ApprovalMoveHint({ text }: { text: string }) {
 }
 const isTerminalApproval = (request: ApprovalRequestSummary) => ["approved", "rejected", "cancelled"].includes(request.status);
 type ArchiveMode = "completed" | "cancelled" | "finished";
+const paymentArchiveYearFormat = new Intl.DateTimeFormat("en", { timeZone: "Asia/Tashkent", year: "numeric" });
 type ApprovalDetailTab = "overview" | "route" | "files" | "activity";
 interface ApprovalEdgeData extends Record<string, unknown> {
   readonly outcome: string;
@@ -784,7 +786,7 @@ const deadlineEventLabels = {
 } as const;
 
 const moneyFormat = new Intl.NumberFormat("ru-RU");
-function formatMoney(amount: number, currency: string): string {
+function formatMoney(amount: number | bigint, currency: string): string {
   return `${moneyFormat.format(amount)} ${currency}`;
 }
 
@@ -1134,6 +1136,23 @@ export function ApprovalsView({
   useEffect(() => { selectedRequestIdRef.current = selectedRequestId; }, [selectedRequestId]);
   const [archiveMode, setArchiveMode] = useState<ArchiveMode | null>(null);
   const [archiveRevision, setArchiveRevision] = useState(0);
+  const [requestedArchiveYear, setRequestedArchiveYear] = useState<number>();
+  const [archiveYearsRetry, setArchiveYearsRetry] = useState(0);
+  const [archiveYearsSnapshot, setArchiveYearsSnapshot] = useState<{ key: string; data?: PaymentArchiveYears }>();
+  const archiveYearsKey = JSON.stringify([token, archiveRevision, archiveYearsRetry]);
+  const annualMode = !dialogOnly && mode === "requests" && (archiveMode === "completed" || archiveMode === "cancelled")
+    ? archiveMode : null;
+  const showArchiveYears = annualMode !== null;
+  useEffect(() => {
+    if (!showArchiveYears) return;
+    const controller = new AbortController();
+    void loadPaymentArchiveYears(token, controller.signal).then(data => {
+      if (!controller.signal.aborted) setArchiveYearsSnapshot({ key: archiveYearsKey, data });
+    }).catch(() => {
+      if (!controller.signal.aborted) setArchiveYearsSnapshot({ key: archiveYearsKey });
+    });
+    return () => controller.abort();
+  }, [showArchiveYears, archiveYearsKey, token]);
   const [detailRetry, setDetailRetry] = useState(0);
   const [detailFailureKey, setDetailFailureKey] = useState<string>();
   const detailKey = JSON.stringify([selectedRequestId, token, detailRetry]);
@@ -1240,7 +1259,18 @@ export function ApprovalsView({
   }, [archiveCounts, requests]);
   const { counts: loadedArchiveCounts, loading: archiveCountsLoading } = useApprovalArchiveCounts(token, "payments", requestQuery, "all", fallbackArchiveCounts, archiveRevision);
   const archiveCountValues = requestQuery.trim() && archiveCountsLoading ? undefined : loadedArchiveCounts;
-  const loadArchivePage = useCallback((offset: number, signal: AbortSignal) => loadPaymentArchive(token, { status: archiveMode ?? "finished", q: requestQuery.trim() || undefined, scope: "all", offset }, signal), [token, archiveMode, requestQuery]);
+  const archiveYears = archiveYearsSnapshot?.key === archiveYearsKey ? archiveYearsSnapshot : undefined;
+  const currentArchiveYear = archiveYears?.data?.currentYear ?? Number(paymentArchiveYearFormat.format(new Date()));
+  const annualTotals = archiveYears?.data?.totals.filter(total => total.status === annualMode) ?? [];
+  const archiveYearOptions = [currentArchiveYear, ...new Set(annualTotals.map(total => total.year)
+    .filter(year => year < currentArchiveYear))].sort((a, b) => b - a);
+  const selectedArchiveYear = requestedArchiveYear !== undefined && archiveYearOptions.includes(requestedArchiveYear)
+    ? requestedArchiveYear : currentArchiveYear;
+  const selectedAnnualTotals = annualTotals.filter(total => total.year === selectedArchiveYear);
+  const archivePageYear = showArchiveYears ? selectedArchiveYear : undefined;
+  const loadArchivePage = useCallback((offset: number, signal: AbortSignal) => loadPaymentArchive(token, {
+    status: archiveMode ?? "finished", q: requestQuery.trim() || undefined, scope: "all", offset, year: archivePageYear,
+  }, signal), [token, archiveMode, requestQuery, archivePageYear]);
   const filterCounts = useMemo(() => ({
     all: matchingRequests.length,
     actionable: matchingRequests.filter(request => approvalRequestNeedsAction(request, currentUserId)).length,
@@ -1901,6 +1931,7 @@ export function ApprovalsView({
               <button type="button" className={!archiveMode && presentation === "kanban" ? "active" : ""} aria-pressed={!archiveMode && presentation === "kanban"} onClick={() => { setArchiveMode(null); setPresentation("kanban"); }}>Канбан</button>
               <button type="button" className={!archiveMode && presentation === "list" ? "active" : ""} aria-pressed={!archiveMode && presentation === "list"} onClick={() => { setArchiveMode(null); setPresentation("list"); }}>Список</button>
             </SlidingSegmented>
+            <div className="approval-filter-row">
             <SlidingSegmented className="ws2-segmented workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтр заявок">
               {([
                 ["all", "Все", filterCounts.all],
@@ -1922,8 +1953,23 @@ export function ApprovalsView({
                 </button>
               ))}
             </SlidingSegmented>
+            {showArchiveYears && <div className="approval-year-summary">
+              <WorkspaceSelect aria-label="Год архива" value={selectedArchiveYear}
+                disabled={archiveYearOptions.length < 2} onChange={event => setRequestedArchiveYear(Number(event.target.value))}>
+                {archiveYearOptions.map(year => <option key={year} value={year}>{year}</option>)}
+              </WorkspaceSelect>
+              {archiveYears && !archiveYears.data ? (
+                <Button size="small" onClick={() => setArchiveYearsRetry(revision => revision + 1)}>Повторить загрузку суммы</Button>
+              ) : <div className="approval-year-amount" aria-live="polite">
+                <span>{annualMode === "completed" ? "Сумма выполненных" : "Экономия по отменённым"}</span>
+                {!archiveYears ? <strong aria-label="Сумма загружается">…</strong> : selectedAnnualTotals.length
+                  ? selectedAnnualTotals.map(total => <strong key={total.currency}>{formatMoney(BigInt(total.amount), total.currency)}</strong>)
+                  : <strong>0</strong>}
+              </div>}
+            </div>}
+            </div>
             <div className="approval-archive-actions" role="group" aria-label="Архив заявок">
-              {([ ["completed", "Выполненные"], ["cancelled", "Отменённые"] ] as const).map(([archive, label]) => <button type="button" key={archive} className={archiveMode === archive ? "active" : ""} aria-pressed={archiveMode === archive} onClick={() => setArchiveMode(archive)}>{label}<span className="approval-filter-count" aria-hidden="true">{archiveCountValues?.[archive] ?? (archiveCountsLoading ? "…" : "—")}</span></button>)}
+              {([ ["completed", "Выполненные"], ["cancelled", "Отменённые"] ] as const).map(([archive, label]) => <button type="button" key={archive} className={archiveMode === archive ? "active" : ""} aria-pressed={archiveMode === archive} onClick={() => { if (archiveMode !== archive) setRequestedArchiveYear(undefined); setArchiveMode(archive); }}>{label}<span className="approval-filter-count" aria-hidden="true">{archiveCountValues?.[archive] ?? (archiveCountsLoading ? "…" : "—")}</span></button>)}
             </div>
             </div>
             <Input contentBefore={<Search20Regular />} className="approval-search" aria-label="Поиск заявок" placeholder="Номер, название или проект" value={requestQuery} onChange={(_event, data) => setRequestQuery(data.value)} />
@@ -1939,7 +1985,7 @@ export function ApprovalsView({
 
           {archiveMode ? <WindowedArchiveList<ApprovalRequestSummary>
             ariaLabel="Архив заявок"
-            resetKey={`${archiveMode}:${requestQuery}:${archiveRevision}`}
+            resetKey={`${archiveMode}:${archivePageYear ?? ""}:${requestQuery}:${archiveRevision}`}
             loadPage={loadArchivePage}
             getKey={(request) => request.id}
             renderItem={renderRequestRow}
