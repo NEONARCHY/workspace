@@ -19,16 +19,7 @@ from yuksalish_api.repository import _notification_values
 from yuksalish_api.tables import users, workspace_notifications
 from yuksalish_api.workspace_schemas import ApiModel
 
-
-def _require_internal_workspace(request: Request) -> None:
-    if request.app.state.settings.saas_enabled:
-        raise HTTPException(404, "Раздел недоступен.")
-
-
-router = APIRouter(
-    prefix="/leadership-suggestions", tags=["leadership suggestions"],
-    dependencies=[Depends(_require_internal_workspace)],
-)
+router = APIRouter(prefix="/leadership-suggestions", tags=["leadership suggestions"])
 _INBOX_PAGE_SIZE = 20
 
 Connection = Annotated[AsyncConnection, Depends(get_connection)]
