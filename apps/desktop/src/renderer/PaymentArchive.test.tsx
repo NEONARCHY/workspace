@@ -18,6 +18,9 @@ describe("payment archive", () => {
     const archive = vi.spyOn(api, "loadPaymentArchive").mockResolvedValue({ items: [completed], total: 1, offset: 0 });
     vi.spyOn(api, "loadPaymentRequestDetail").mockResolvedValue({ request: completed, attachments: [] });
     vi.spyOn(api, "loadPaymentArchiveCounts").mockResolvedValue({ completed: 1, cancelled: 0 });
+    vi.spyOn(api, "loadPaymentArchiveYears").mockResolvedValue({ currentYear: 2026, totals: [
+      { year: 2026, status: "completed", currency: "UZS", amount: "110000" },
+    ] });
     surface();
     expect(screen.getByRole("region", { name: "Доска заявок по стадиям" }).querySelector(".column-end")).toBeNull();
     expect(within(screen.getByRole("region", { name: "Доска заявок по стадиям" })).queryByText("Архивный платёж")).not.toBeInTheDocument();
@@ -25,7 +28,9 @@ describe("payment archive", () => {
     fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
     expect(screen.queryByLabelText("Список заявок")).not.toBeInTheDocument();
     expect(await screen.findByText("Архивный платёж")).toBeInTheDocument();
-    expect(archive).toHaveBeenCalledWith("qa", expect.objectContaining({ status: "completed", offset: 0 }), expect.any(AbortSignal));
+    expect(archive).toHaveBeenCalledWith("qa", expect.objectContaining({ status: "completed", year: 2026, offset: 0 }), expect.any(AbortSignal));
+    expect(await screen.findByText(/110\s000 UZS/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Год архива" })).toBeDisabled();
     fireEvent.click(screen.getByText("Архивный платёж"));
     expect(await screen.findByRole("dialog", { name: "Архивный платёж" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Закрыть карточку заявки" }));
@@ -33,6 +38,38 @@ describe("payment archive", () => {
     expect(screen.getByLabelText("Список заявок")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Завершённые" }));
     await waitFor(() => expect(archive).toHaveBeenCalledWith("qa", expect.objectContaining({ status: "finished", offset: 0 }), expect.any(AbortSignal)));
+  });
+
+  it("changes the year for the total and list and shows cancelled savings separately", async () => {
+    const archive = vi.spyOn(api, "loadPaymentArchive").mockResolvedValue({ items: [], total: 0, offset: 0 });
+    vi.spyOn(api, "loadPaymentArchiveCounts").mockResolvedValue({ completed: 2, cancelled: 1 });
+    const years = vi.spyOn(api, "loadPaymentArchiveYears").mockResolvedValue({ currentYear: 2026, totals: [
+      { year: 2026, status: "completed", currency: "UZS", amount: "9007199254741001" },
+      { year: 2026, status: "completed", currency: "USD", amount: "120" },
+      { year: 2025, status: "completed", currency: "UZS", amount: "42000" },
+      { year: 2026, status: "cancelled", currency: "UZS", amount: "22000" },
+    ] });
+    surface();
+    expect(years).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    expect(await screen.findByText(/9\s007\s199\s254\s741\s001 UZS/)).toBeVisible();
+    expect(screen.getByText("120 USD")).toBeVisible();
+
+    const chooser = screen.getByRole("combobox", { name: "Год архива" });
+    fireEvent.click(chooser);
+    fireEvent.click(await screen.findByRole("option", { name: "2025" }));
+    expect(await screen.findByText(/42\s000 UZS/)).toBeVisible();
+    expect(screen.queryByText("120 USD")).not.toBeInTheDocument();
+    await waitFor(() => expect(archive).toHaveBeenCalledWith("qa",
+      expect.objectContaining({ status: "completed", year: 2025, offset: 0 }), expect.any(AbortSignal)));
+
+    fireEvent.click(screen.getByRole("button", { name: /Отменённые/ }));
+    expect(screen.getByText("Экономия по отменённым")).toBeVisible();
+    expect(screen.getByText(/22\s000 UZS/)).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Год архива" })).toBeDisabled();
+    await waitFor(() => expect(archive).toHaveBeenCalledWith("qa",
+      expect.objectContaining({ status: "cancelled", year: 2026, offset: 0 }), expect.any(AbortSignal)));
+    expect(years).toHaveBeenCalledTimes(1);
   });
 
   it("shows pending and failed search counts without inventing zeroes", async () => {
