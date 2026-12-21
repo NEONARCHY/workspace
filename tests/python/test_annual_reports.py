@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api import annual_report_service as service
@@ -17,6 +17,7 @@ from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.grant_files_service import GrantInitialFile
 from yuksalish_api.monthly_report_tables import cycles, members, reports
 from yuksalish_api.object_storage import InMemoryObjectStorage
+from yuksalish_api.repository import _sync_notifications_for_user
 from yuksalish_api.tables import audit_events, users, workspace_notifications
 
 
@@ -117,6 +118,67 @@ def test_annual_reports_and_daily_reminders_are_separate_from_monthly_payroll(mo
                     == 0
                 )
                 assert await service.materialize_annual_report_reminders(c, day_one) == 2
+                assert await service.materialize_annual_report_reminders(c, day_one) == 0
+                today = workspace_notifications.c.event_key == f"{prefix}{day_one.date()}"
+                owner_notice = (
+                    (
+                        await c.execute(
+                            select(workspace_notifications).where(
+                                today,
+                                workspace_notifications.c.user_id == owner.id,
+                            )
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
+                await _sync_notifications_for_user(
+                    c,
+                    owner,
+                    task_rows=[],
+                    request_rows=[],
+                    stages_by_request={},
+                    trip_rows=[],
+                )
+                still_open = await c.scalar(
+                    select(workspace_notifications.c.id).where(
+                        today,
+                        workspace_notifications.c.user_id == owner.id,
+                        workspace_notifications.c.resolved_at.is_(None),
+                    )
+                )
+                assert still_open == owner_notice["id"]
+                # Recover a notification closed by a pre-fix web bootstrap without duplicating it.
+                await c.execute(
+                    update(workspace_notifications)
+                    .where(
+                        workspace_notifications.c.id == owner_notice["id"],
+                    )
+                    .values(resolved_at=day_one, read_at=day_one)
+                )
+                await c.execute(
+                    update(workspace_notifications)
+                    .where(
+                        today,
+                        workspace_notifications.c.user_id == pending.id,
+                    )
+                    .values(resolved_at=day_one, dismissed_at=day_one)
+                )
+                assert await service.materialize_annual_report_reminders(c, day_one) == 1
+                restored = (
+                    (
+                        await c.execute(
+                            select(workspace_notifications).where(
+                                today,
+                                workspace_notifications.c.user_id == owner.id,
+                            )
+                        )
+                    )
+                    .mappings()
+                    .one()
+                )
+                assert restored["id"] == owner_notice["id"]
+                assert restored["resolved_at"] is None and restored["read_at"] == day_one
                 assert await service.materialize_annual_report_reminders(c, day_one) == 0
                 await c.commit()
 

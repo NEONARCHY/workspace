@@ -2711,6 +2711,8 @@ async def _sync_notifications_for_user(
         and not item["event_key"].startswith("hr:")
         and not item["event_key"].startswith("ai-letter:")
         and not item["event_key"].startswith("hisobot:")
+        # Report collection owns the lifecycle of its reminders and payroll notices.
+        and item["section"] != "ai_monthly_reports"
         and not item["event_key"].startswith("support:")
         and not item["event_key"].startswith("task-proposal:")
         and not item["event_key"].startswith("grant:")

@@ -277,6 +277,8 @@ async def materialize_annual_report_reminders(
         await _ensure_roster(c, current)
         notified = select(workspace_notifications.c.user_id).where(
             workspace_notifications.c.event_key == event_key,
+            workspace_notifications.c.resolved_at.is_(None)
+            | workspace_notifications.c.dismissed_at.is_not(None),
         )
         submitted = select(annual_reports.c.user_id).where(annual_reports.c.year == YEAR)
         candidates = (
@@ -314,6 +316,22 @@ async def materialize_annual_report_reminders(
             if await c.scalar(
                 submitted.where(annual_reports.c.user_id == user.id)
             ) or await c.scalar(notified.where(workspace_notifications.c.user_id == user.id)):
+                continue
+            # Recover today's reminders closed by older workspace synchronization.
+            # Keep the original notification and its read and delivery state.
+            reopened = await c.scalar(
+                update(workspace_notifications)
+                .where(
+                    workspace_notifications.c.user_id == user.id,
+                    workspace_notifications.c.event_key == event_key,
+                    workspace_notifications.c.resolved_at.is_not(None),
+                    workspace_notifications.c.dismissed_at.is_(None),
+                )
+                .values(resolved_at=None)
+                .returning(workspace_notifications.c.id)
+            )
+            if reopened:
+                created += 1
                 continue
             await _upsert_notification(
                 c,
