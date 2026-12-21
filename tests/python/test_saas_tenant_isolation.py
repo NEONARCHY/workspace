@@ -1,5 +1,6 @@
 """Real PostgreSQL isolation proof; only the explicit CI/test database URL is eligible."""
 
+import asyncio
 import base64
 import json
 import os
@@ -9,6 +10,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -27,9 +29,12 @@ from sqlalchemy.pool import NullPool
 
 from yuksalish_api.auth import InvalidTokenError, issue_access_token, read_access_token
 from yuksalish_api.database import create_database_engine, get_connection
+from yuksalish_api.object_storage import MinioObjectStorage, ObjectStorageError
 from yuksalish_api.saas_middleware import TenantRuntimeMiddleware
 from yuksalish_api.saas_policy import canonical_payload, validate_tenant_deployment
+from yuksalish_api.saas_storage_quota import StorageQuotaExceeded
 from yuksalish_api.settings import Settings
+from yuksalish_api.tables import metadata, saas_storage_charges, saas_storage_usage
 
 NAMESPACE = re.compile(r"workspace_[a-f0-9]{32}")
 bearer = HTTPBearer(auto_error=False)
@@ -419,3 +424,117 @@ async def test_real_databases_roles_tokens_hosts_and_expiry_isolate_two_tenants(
         assert changed_b.status_code == 200
         assert await stored_marker(tenant_b, object_id) == "tenant-b-active-write"
         assert await stored_marker(tenant_a, object_id) == "tenant-a-active-write"
+
+
+class QuotaBucket:
+    def __init__(self, initial_size):
+        self.objects = {"existing": b"a" * initial_size}
+        self.inventories = 0
+        self.ambiguous_key = None
+
+    def list_objects(self, _bucket, *, recursive):
+        assert recursive
+        self.inventories += 1
+        for key, content in self.objects.copy().items():
+            yield SimpleNamespace(object_name=key, size=len(content))
+
+    def put_object(self, _bucket, key, content, length, *, content_type):
+        self.objects[key] = content.read()
+        assert len(self.objects[key]) == length
+        if key == self.ambiguous_key:
+            raise TimeoutError("Result unknown after write")
+
+    def stat_object(self, _bucket, key):
+        size = len(self.objects[key])
+        return SimpleNamespace(size=size, etag=f"synthetic-{size}")
+
+    def copy_object(self, bucket, target, source):
+        etag = self.stat_object(bucket, source.object_name).etag
+        assert source.gen_copy_headers()["x-amz-copy-source-if-match"] == f'"{etag}"'
+        self.objects[target] = self.objects[source.object_name]
+
+    def remove_object(self, _bucket, key):
+        self.objects.pop(key, None)
+
+    def get_object(self, _bucket, key):
+        return SimpleNamespace(
+            read=lambda: self.objects[key],
+            close=lambda: None,
+            release_conn=lambda: None,
+        )
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_quota_counts_existing_files_and_serializes_tenant_writers(
+    tenant_pair,
+    monkeypatch,
+) -> None:
+    (tenant_a, tenant_b), owner, _ = tenant_pair
+
+    def change_limit(tenant, amount):
+        payload = json.loads(tenant.policy_path.read_text())["payload"]
+        payload["revision"] += 1
+        payload["storageQuotaBytes"] = amount
+        write_policy(tenant.policy_path, payload, owner)
+
+    for tenant in (tenant_a, tenant_b):
+        change_limit(tenant, 10)
+        async with tenant.engine.begin() as connection:
+            await connection.run_sync(
+                lambda sync: metadata.create_all(
+                    sync,
+                    tables=[saas_storage_usage, saas_storage_charges],
+                ),
+            )
+    bucket_a, bucket_b = QuotaBucket(6), QuotaBucket(1)
+    settings_a = tenant_a.settings.model_copy(update={"s3_access_key": "test-tenant-a"})
+    settings_b = tenant_b.settings.model_copy(update={"s3_access_key": "test-tenant-b"})
+    buckets = {settings_a.s3_access_key: bucket_a, settings_b.s3_access_key: bucket_b}
+    # The fake SDK is only an in-memory replacement. Each quota writer has a
+    # distinct SQLAlchemy engine and takes the real database advisory lock.
+    monkeypatch.setattr(
+        "yuksalish_api.object_storage.Minio",
+        lambda *_args, **kw: buckets[kw["access_key"]],
+    )
+    a = MinioObjectStorage(settings_a)
+    same_tenant_worker = MinioObjectStorage(settings_a)
+    b = MinioObjectStorage(settings_b)
+    with pytest.raises(StorageQuotaExceeded):
+        await a.copy("existing", "too-large-copy")
+    await a.put("existing", b"ab", "application/octet-stream")
+    await a.copy("existing", "copy")
+    assert bucket_a.objects["copy"] == b"ab"
+
+    results = await asyncio.gather(
+        a.put("writer-api", b"1234", "application/octet-stream"),
+        same_tenant_worker.put("writer-worker", b"5678", "application/octet-stream"),
+        b.put("other", b"123456789", "application/octet-stream"),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, StorageQuotaExceeded) for result in results) == 1
+    assert results[2] is None
+    written = [key for key in bucket_a.objects if key.startswith("writer-")]
+    assert len(written) == 1
+    assert bucket_a.inventories == bucket_b.inventories == 1
+
+    change_limit(tenant_a, 2)
+    assert await a.get("copy") == b"ab"
+    with pytest.raises(StorageQuotaExceeded):
+        await same_tenant_worker.put("blocked", b"x", "application/octet-stream")
+    await a.delete(written[0])
+    await a.delete("copy")
+    change_limit(tenant_a, 8)
+
+    bucket_a.ambiguous_key = "uncertain"
+    with pytest.raises(ObjectStorageError):
+        await a.put("uncertain", b"123", "application/octet-stream")
+    await same_tenant_worker.delete("uncertain")
+    # An incomplete PUT can still have reached remote storage. An observed delete
+    # cannot prove that it will not arrive afterwards, so keep the reservation.
+    with pytest.raises(StorageQuotaExceeded):
+        await same_tenant_worker.put("reserved", b"1234", "application/octet-stream")
+    await a.put("within-limit", b"123", "application/octet-stream")
+    assert "reserved" not in bucket_a.objects
+    assert "other" not in bucket_a.objects
+    assert await b.get("other") == b"123456789"

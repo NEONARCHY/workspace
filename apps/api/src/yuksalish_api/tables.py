@@ -1859,3 +1859,18 @@ ai_referent_files = sa.Table(
     sa.Column("content_type", sa.String(160)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
 )
+
+saas_storage_usage = sa.Table(
+    "saas_storage_usage", metadata,
+    sa.Column("id", sa.Integer(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.CheckConstraint("id = 1 AND charged_bytes >= 0", name="ck_saas_storage_usage_singleton"),
+)
+
+saas_storage_charges = sa.Table(
+    "saas_storage_charges", metadata,
+    sa.Column("storage_key", sa.Text(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.Column("unsettled", sa.Boolean(), nullable=False),
+    sa.CheckConstraint("charged_bytes >= 0", name="ck_saas_storage_charge_nonnegative"),
+)
