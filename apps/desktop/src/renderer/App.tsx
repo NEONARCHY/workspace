@@ -2251,9 +2251,12 @@ export function App() {
   const hiddenNavigationKeys = chairmanHome
     ? (workspace.personalPreferences.hiddenNavigationKeys ?? []).filter((key) => key !== "team_overview")
     : workspace.personalPreferences.hiddenNavigationKeys ?? [];
+  const workspaceNavigationLabels = isSaasBuild()
+    ? { ...navigationLabels, incoming_letters: "Документооборот" }
+    : navigationLabels;
   const orderedNavItems = visibleNavigation(workspace.personalPreferences.navigationOrder, hiddenNavigationKeys, canView)
     .filter((key) => key !== "project_funding" && key !== "notifications" && (!chairmanHome || key !== "home"))
-    .map((key) => navItems.find((item) => item.key === key)!);
+    .map((key) => ({ ...navItems.find((item) => item.key === key)!, label: workspaceNavigationLabels[key] }));
   if (chairmanHome) {
     const teamHomeIndex = orderedNavItems.findIndex((item) => item.key === "team_overview");
     if (teamHomeIndex > 0) orderedNavItems.unshift(...orderedNavItems.splice(teamHomeIndex, 1));
@@ -2383,7 +2386,7 @@ export function App() {
               }}><Edit16Regular /></button>
           </div>
           {navigationEditing ? <NavigationEditor key={workspace.currentUser.id}
-            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={navigationLabels}
+            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={workspaceNavigationLabels}
             hiddenKeys={["projects", "project_funding", ...(chairmanHome ? (["home"] as const) : []), ...hiddenNavigationKeys, ...navItems.filter((item) => !canView(item.key)).map((item) => item.key)]}
             icons={Object.fromEntries(navItems.map((item) => [item.key, item.icon]))}
             badges={badgeBySection}
@@ -2744,6 +2747,8 @@ export function App() {
                 currentUserId={workspace.currentUser.id}
                 canEdit={modulePermissions.incoming_letters?.edit ?? false}
                 canManageAccess={isAdmin && !readOnly}
+                manualRegistry={isSaasBuild()}
+                canRegister={isSaasBuild() && !readOnly && modulePermissions.incoming_letters?.create === true}
                 onOpenTask={async (taskId) => {
                   await refreshWorkspace(session.accessToken);
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
@@ -2899,12 +2904,14 @@ export function App() {
             ) : null}
             {displayedSection === "calendar" ? (
               <CalendarView
-                key={focusTarget?.revision}
+                key={`${focusTarget?.revision ?? 0}:${readOnly}`}
                 token={session.accessToken}
+                readOnly={readOnly}
                 canLinkProjects={canView("project_hub")}
+                canViewPaymentRequests={canView("payment_requests")}
                 canInviteCalendarAudience={workspace.canInviteCalendarAudience === true}
                 events={workspace.calendarEvents}
-                createFromChat={calendarChatDraft}
+                createFromChat={readOnly ? undefined : calendarChatDraft}
                 tasks={workspace.tasks}
                 requests={linkedPaymentReferences}
                 onOpenTask={(taskId) => {
@@ -2922,8 +2929,8 @@ export function App() {
                 onCreate={handleCreateCalendarEvent}
                 onUpdate={handleUpdateCalendarEvent}
                 onCancel={handleCancelCalendarEvent}
-                onRespond={handleCalendarResponse}
-                onCreateTask={handleCreateTask}
+                onRespond={readOnly ? undefined : handleCalendarResponse}
+                onCreateTask={isSaasBuild() && !modulePermissions.tasks?.create ? undefined : handleCreateTask}
                 canCreatePaymentRequest={workspace.canCreatePaymentRequests}
                 onCreatePayment={handleCreateApproval}
                 focusEventId={focusTarget?.section === "calendar" ? focusTarget.entityId : undefined}

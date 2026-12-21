@@ -28,6 +28,14 @@ NOW = datetime(2026, 12, 14, tzinfo=UTC)
 PASSPHRASE = "ephemeral-test-passphrase-only"
 IMAGE = "example.invalid/workspace@sha256:" + "a" * 64
 PREVIEW_IMAGE = "example.invalid/preview@sha256:" + "b" * 64
+DOCUMENTS_PILOT_MODULES = [
+    "calendar",
+    "employees",
+    "home",
+    "incoming_letters",
+    "tasks",
+    "team_overview",
+]
 
 
 @pytest.fixture
@@ -66,6 +74,29 @@ def owner_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     }
 
 
+@pytest.fixture
+def provision_command(owner_inputs: dict) -> list[str]:
+    expiry = datetime.now(UTC) + timedelta(days=30)
+    options = {
+        "output-root": owner_inputs["output_root"],
+        "slug": owner_inputs["slug"],
+        "origin": owner_inputs["origin"],
+        "company-name": owner_inputs["company_name"],
+        "product-name": owner_inputs["product_name"],
+        "expires-at": expiry.isoformat(),
+        "image": owner_inputs["image"],
+        "preview-image": owner_inputs["preview_image"],
+        "key-id": owner_inputs["key_id"],
+        "private-key": owner_inputs["private_key"],
+        "passphrase-env": owner_inputs["passphrase_env"],
+        "trusted-keys": owner_inputs["public_keys"],
+    }
+    command = ["provision"]
+    for name, value in options.items():
+        command.extend((f"--{name}", str(value)))
+    return command
+
+
 def environment(directory: Path) -> dict[str, str]:
     return {
         key: value[1:-1]
@@ -94,6 +125,55 @@ def configuration_arguments(directory: Path, owner_inputs: dict) -> dict:
     arguments = renewal_arguments(directory, owner_inputs)
     arguments.pop("expires_at")
     return arguments
+
+
+@pytest.mark.parametrize(
+    ("module_options", "expected_modules"),
+    [
+        (["--profile", "documents-pilot"], DOCUMENTS_PILOT_MODULES),
+        (
+            ["--enabled-module", "tasks", "--enabled-module", "projects"],
+            ["home", "projects", "tasks"],
+        ),
+        ([], ["home"]),
+    ],
+)
+def test_provision_cli_signs_selected_modules(
+    provision_command: list[str],
+    owner_inputs: dict,
+    module_options: list[str],
+    expected_modules: list[str],
+) -> None:
+    assert main([*provision_command, *module_options]) == 0
+    directory = owner_inputs["output_root"] / owner_inputs["slug"]
+    payload = verify_policy(load_policy(directory), trusted_keys(owner_inputs["public_keys"]))
+    assert payload["enabledModules"] == expected_modules
+
+
+def test_provision_cli_rejects_combining_profile_and_modules(
+    provision_command: list[str],
+    owner_inputs: dict,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    with pytest.raises(SystemExit) as rejected:
+        main([*provision_command, "--profile", "documents-pilot", "--enabled-module", "tasks"])
+    assert rejected.value.code == 2
+    assert "not allowed with argument --profile" in capsys.readouterr().err
+    assert not (owner_inputs["output_root"] / owner_inputs["slug"]).exists()
+
+
+def test_profile_preview_needs_no_keys_and_writes_no_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["profile", "documents-pilot"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "name": "documents-pilot",
+        "enabledModules": DOCUMENTS_PILOT_MODULES,
+    }
+    assert not list(tmp_path.iterdir())
 
 
 def test_tenant_resources_and_credentials_are_unique_and_private(owner_inputs: dict) -> None:

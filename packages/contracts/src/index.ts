@@ -1469,6 +1469,7 @@ export interface AIReferentJournalFile {
 export type AIReferentIncomingSource = "exat" | "webmail" | "import";
 
 export type IncomingDocumentFilter = "all" | "unassigned" | "active" | "review" | "completed" | "overdue";
+export type DocumentRegistryDirection = "incoming" | "outgoing";
 
 export interface IncomingDocumentExecution {
   readonly taskId: string;
@@ -1482,12 +1483,14 @@ export interface IncomingDocumentExecution {
 export interface IncomingDocument {
   readonly id: string;
   readonly revision: number;
+  readonly direction?: DocumentRegistryDirection;
   readonly number: string;
   readonly subject: string;
   readonly sender: string;
   readonly receivedAt: string | null;
   /** Registration timestamp supplied by the source; never inferred from import time. */
   readonly registeredAt?: string | null;
+  readonly registrationDate?: string | null;
   /** First persisted in Workspace; unchanged by later source synchronizations. */
   readonly addedAt?: string | null;
   readonly source: string;
@@ -1526,6 +1529,16 @@ export interface IncomingDocumentPage {
   readonly total: number;
   readonly offset: number;
   readonly limit: number;
+  readonly canRegister?: boolean;
+}
+
+export interface DocumentRegistryRegistration {
+  readonly operationId: string;
+  readonly direction: DocumentRegistryDirection;
+  readonly number: string;
+  readonly subject: string;
+  readonly counterparty: string;
+  readonly registrationDate: string;
 }
 
 export interface IncomingDocumentAssign {

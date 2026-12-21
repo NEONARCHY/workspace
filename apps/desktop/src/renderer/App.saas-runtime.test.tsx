@@ -4,6 +4,8 @@ import { moduleKeys } from "@yuksalish/contracts";
 import { App } from "./App";
 import { render, mockServer, loginToWorkspace } from "./app-test-harness";
 import { acceptWorkspaceRuntime, clearWorkspaceRuntime, getRuntimeSnapshot, markRuntimeReadOnly, subscriptionReadOnlyMessage } from "./workspace-runtime";
+import "./IncomingLettersView";
+import "./TasksView";
 
 beforeEach(() => {
   vi.stubEnv("VITE_WORKSPACE_SAAS", "true"); clearWorkspaceRuntime();
@@ -51,4 +53,31 @@ it("hides private modules and background requests for a company administrator an
   act(() => markRuntimeReadOnly());
   expect(await screen.findByText(subscriptionReadOnlyMessage)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Мессенджер/ })).toBeEnabled();
+});
+
+it("opens the isolated pilot registry and removes its create action on expiry", async () => {
+  act(() => acceptWorkspaceRuntime({ ...getRuntimeSnapshot().runtime!,
+    entitledModules: ["home", "employees", "incoming_letters", "tasks", "calendar", "team_overview"] }));
+  const server = mockServer({ superadminLogin: true });
+  const original = server.getMockImplementation()!;
+  server.mockImplementation(async (input, options) => {
+    if (String(input).includes("/incoming-documents")) {
+      return Response.json({ documents: [], total: 0, offset: 0, limit: 30, canRegister: true });
+    }
+    return original(input, options);
+  });
+
+  render(<App />);
+  await loginToWorkspace("aziza", "home");
+  fireEvent.click(screen.getByRole("button", { name: "Документооборот" }));
+  expect(await screen.findByRole("tab", { name: "Входящие" })).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Исходящие" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Зарегистрировать письмо" })).toBeInTheDocument();
+  expect(screen.queryByRole("tab", { name: "Письма из ЭДО" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Заявки на оплату/ })).not.toBeInTheDocument();
+  expect(server.mock.calls.some(([input]) => /\/incoming-letters(?:[/?]|$)/.test(String(input)))).toBe(false);
+
+  act(() => markRuntimeReadOnly());
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Зарегистрировать письмо" })).not.toBeInTheDocument());
+  expect(screen.getByRole("tab", { name: "Входящие" })).toBeInTheDocument();
 });

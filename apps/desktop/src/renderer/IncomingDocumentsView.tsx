@@ -1,7 +1,10 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Combobox, DialogBody, DialogContent, DialogSurface, DialogTitle, Option, useRestoreFocusTarget } from "@fluentui/react-components";
-import { Document20Regular } from "@fluentui/react-icons";
-import type { IncomingDocument, IncomingDocumentDetail, IncomingDocumentFile, IncomingDocumentFilter, IncomingDocumentPage, WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts";
+import { Add20Regular, Document20Regular } from "@fluentui/react-icons";
+import type {
+  DocumentRegistryDirection, IncomingDocument, IncomingDocumentDetail, IncomingDocumentFile, IncomingDocumentFilter,
+  IncomingDocumentPage, WorkspaceDepartment, WorkspacePerson,
+} from "@yuksalish/contracts";
 import { Input } from "./WorkspaceInput";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -18,6 +21,9 @@ import { IncomingDocumentActivity } from "./IncomingDocumentActivity";
 import { isTaskOverdue } from "./task-deadline";
 import { useTaskDeadlineClock } from "./useTaskDeadlineClock";
 import { focusWorkspaceDialog, WorkspaceDialog } from "./WorkspaceDialog";
+import { DocumentRegistrationDialog } from "./DocumentRegistrationDialog";
+import { runtimeReadOnly } from "./workspace-runtime";
+import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 import "./incoming-documents.css";
 
 const ExternalFileViewer = lazy(() => import("./FileViewer").then(module => ({ default: module.ExternalFileViewer })));
@@ -43,21 +49,34 @@ function dateLabel(value: string | null | undefined) {
   return Number.isNaN(date.getTime()) ? "Invalid Date" : russianDateTimeFormatter({ dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
+function registryDateLabel(date: string) {
+  const [year, month, day] = date.split("-");
+  return `${day}.${month}.${year}`;
+}
+
 const IncomingDocumentRows = memo(function IncomingDocumentRows({ documents, selectedId, people, token, now, onSelect }: {
   readonly documents: readonly IncomingDocument[]; readonly selectedId?: string;
   readonly people: readonly WorkspacePerson[]; readonly token: string; readonly now: number;
   readonly onSelect: (document: IncomingDocument) => void;
 }) {
-  return documents.map(document => <button type="button" className="incoming-document-row"
-    key={document.id} aria-pressed={document.id === selectedId} onClick={() => onSelect(document)}>
-    <span className="incoming-document-row-meta"><strong>№ {document.number}</strong><IncomingDocumentStatus status={document.execution?.status} /></span>
-    <strong>{document.subject}</strong><span>{document.sender || "Отправитель не указан"}</span>
-    <span className="incoming-document-row-date">В Workspace: {document.addedAt ? <time dateTime={document.addedAt}>{dateLabel(document.addedAt)}</time> : "Дата не передана"}</span>
-    {document.execution ? <span className="incoming-document-row-execution">
-      <DocumentPerson id={document.execution.assigneeId} name={document.execution.assigneeName} people={people} token={token} />
-      <small data-overdue={isTaskOverdue(document.execution, now)}>{dateLabel(document.execution.dueAt)}{isTaskOverdue(document.execution, now) ? " · Срок истёк" : ""}</small>
-    </span> : null}
-  </button>);
+  return documents.map(document => {
+    const outgoing = document.direction === "outgoing";
+    return <button type="button" className="incoming-document-row"
+      key={document.id} aria-pressed={document.id === selectedId} onClick={() => onSelect(document)}>
+      <span className="incoming-document-row-meta"><strong>№ {document.number}</strong>
+        {!outgoing ? <IncomingDocumentStatus status={document.execution?.status} /> : null}</span>
+      <strong>{document.subject}</strong>
+      <span>{document.sender || (outgoing ? "Получатель не указан" : "Отправитель не указан")}</span>
+      <span className="incoming-document-row-date">
+        {document.registrationDate ? <time dateTime={document.registrationDate}>{registryDateLabel(document.registrationDate)}</time>
+          : <>В Workspace: {document.addedAt ? <time dateTime={document.addedAt}>{dateLabel(document.addedAt)}</time> : "Дата не передана"}</>}
+      </span>
+      {document.execution ? <span className="incoming-document-row-execution">
+        <DocumentPerson id={document.execution.assigneeId} name={document.execution.assigneeName} people={people} token={token} />
+        <small data-overdue={isTaskOverdue(document.execution, now)}>{dateLabel(document.execution.dueAt)}{isTaskOverdue(document.execution, now) ? " · Срок истёк" : ""}</small>
+      </span> : null}
+    </button>;
+  });
 });
 
 function errorLabel(error: unknown) {
@@ -198,17 +217,19 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
   </form>;
 }
 
-const DocumentCard = memo(function DocumentCard({ token, detail, people, departments, now, onSaved, onOpenTask }: {
+const DocumentCard = memo(function DocumentCard({ token, detail, people, departments, now, onSaved, onOpenTask, readOnly }: {
   readonly token: string; readonly detail: IncomingDocumentDetail; readonly people: readonly WorkspacePerson[];
   readonly onSaved: (detail: IncomingDocumentDetail) => void; readonly onOpenTask?: (taskId: string) => Promise<void>;
   readonly now: number;
   readonly departments?: readonly WorkspaceDepartment[];
+  readonly readOnly: boolean;
 }) {
   const [assigning, setAssigning] = useState(false);
   const [preview, setPreview] = useState<IncomingDocumentFile>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const document = detail.document;
+  const outgoing = document.direction === "outgoing";
   const restoreFocusTarget = useRestoreFocusTarget();
   const execution = document.execution;
   const openTask = async () => {
@@ -219,13 +240,23 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
     finally { setBusy(false); }
   };
   return <article className="incoming-document-card" aria-label={`Письмо № ${document.number}`}>
-    <div className="incoming-section-heading"><span className="incoming-document-eyebrow">Входящее № {document.number}</span><IncomingDocumentStatus status={execution?.status} /></div>
-    <h2>{document.subject}</h2><p>{document.sender || "Отправитель не указан"}</p>
-    <dl><div><dt>Получено</dt><dd>{dateLabel(document.receivedAt)}</dd></div>
-      <div><dt>Добавлено в Workspace</dt><dd>{dateLabel(document.addedAt)}</dd></div>
-      {document.registeredAt ? <div><dt>Регистрация в источнике</dt><dd>{dateLabel(document.registeredAt)}</dd></div> : null}
-      <div><dt>Канал</dt><dd>{document.source === "exat" ? "E-XAT" : document.source === "webmail" ? "Электронная почта" : "Импорт"}</dd></div></dl>
-    {execution ? <IncomingDocumentExecution token={token} detail={detail} people={people} now={now} onSaved={onSaved} /> : null}
+    <div className="incoming-section-heading">
+      <span className="incoming-document-eyebrow">{outgoing ? "Исходящее" : "Входящее"} № {document.number}</span>
+      {!outgoing ? <IncomingDocumentStatus status={execution?.status} /> : null}
+    </div>
+    <h2>{document.subject}</h2>
+    {document.registrationDate ? <dl>
+      <div><dt>{outgoing ? "Получатель" : "Отправитель"}</dt><dd>{document.sender}</dd></div>
+      <div><dt>Дата регистрации</dt><dd><time dateTime={document.registrationDate}>{registryDateLabel(document.registrationDate)}</time></dd></div>
+    </dl> : <>
+      <p>{document.sender || "Отправитель не указан"}</p>
+      <dl><div><dt>Получено</dt><dd>{dateLabel(document.receivedAt)}</dd></div>
+        <div><dt>Добавлено в Workspace</dt><dd>{dateLabel(document.addedAt)}</dd></div>
+        {document.registeredAt ? <div><dt>Регистрация в источнике</dt><dd>{dateLabel(document.registeredAt)}</dd></div> : null}
+        <div><dt>Канал</dt><dd>{document.source === "exat" ? "E-XAT" : document.source === "webmail" ? "Электронная почта" : "Импорт"}</dd></div>
+      </dl>
+    </>}
+    {execution ? <IncomingDocumentExecution token={token} detail={detail} people={people} now={now} onSaved={onSaved} readOnly={readOnly} /> : null}
     <details className="incoming-originals" open={!execution}>
     <summary>Документы письма <span>{detail.files.length}</span></summary>
     {detail.files.length ? <ul className="incoming-document-files">{detail.files.map(file => <li key={file.id}>
@@ -236,25 +267,31 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
       {document.filesExpected ? "Оригиналы ещё не переданы референтом. Обновите карточку после загрузки файлов." : "Вложения к этому письму не переданы."}
     </WorkspaceNotice>}
     </details>
-    {execution ? <>
-      {document.canOpenTask && onOpenTask ? <div className="incoming-advanced-action"><Button appearance="subtle" disabled={busy} onClick={() => void openTask()}>Открыть поручение</Button></div> : null}
-    </> : assigning ? <AssignmentForm token={token} detail={detail} people={people} departments={departments}
-      onSaved={next => { setAssigning(false); onSaved(next); }} onRefreshed={onSaved} onCancel={() => setAssigning(false)} />
-      : <section className="incoming-document-execution"><h3>Исполнение пока не назначено</h3>
-        {document.canAssign ? <Button appearance="primary" disabled={document.filesExpected && !detail.files.length}
-          onClick={() => setAssigning(true)}>Назначить исполнение</Button>
-          : <p className="incoming-document-help">Назначение доступно сотруднику с правами на это письмо и создание поручений.</p>}
-      </section>}
+    {!outgoing ? <>
+      {execution ? <>
+        {document.canOpenTask && onOpenTask ? <div className="incoming-advanced-action"><Button appearance="subtle" disabled={busy} onClick={() => void openTask()}>Открыть поручение</Button></div> : null}
+      </> : assigning && !readOnly ? <AssignmentForm token={token} detail={detail} people={people} departments={departments}
+        onSaved={next => { setAssigning(false); onSaved(next); }} onRefreshed={onSaved} onCancel={() => setAssigning(false)} />
+        : <section className="incoming-document-execution"><h3>Исполнение пока не назначено</h3>
+          {!readOnly && document.canAssign ? <Button appearance="primary" disabled={document.filesExpected && !detail.files.length}
+            onClick={() => setAssigning(true)}>Назначить исполнение</Button>
+            : !readOnly ? <p className="incoming-document-help">Назначение доступно сотруднику с правами на это письмо и создание поручений.</p> : null}
+        </section>}
+      <IncomingDocumentActivity token={token} detail={detail} />
+    </> : null}
     {error ? <WorkspaceNotice tone="error">{error}</WorkspaceNotice> : null}
-    <IncomingDocumentActivity token={token} detail={detail} />
     {preview ? <DocumentViewer token={token} documentId={document.id} file={preview} onClose={() => setPreview(undefined)} /> : null}
   </article>;
 });
 
-export function IncomingDocumentsView({ token, people, departments, onOpenTask, personal = false, refreshKey }: {
+export function IncomingDocumentsView({
+  token, people, departments, onOpenTask, personal = false, refreshKey, direction, canRegister = false,
+}: {
   readonly token: string; readonly people: readonly WorkspacePerson[]; readonly onOpenTask?: (taskId: string) => Promise<void>;
   readonly personal?: boolean; readonly refreshKey?: string;
   readonly departments?: readonly WorkspaceDepartment[];
+  readonly direction?: DocumentRegistryDirection;
+  readonly canRegister?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -269,6 +306,11 @@ export function IncomingDocumentsView({ token, people, departments, onOpenTask, 
   const [detailLoading, setDetailLoading] = useState(false);
   const [revision, setRevision] = useState(0);
   const [detailRevision, setDetailRevision] = useState(0);
+  const [registering, setRegistering] = useState(false);
+  const restoreFocusTarget = useRestoreFocusTarget();
+  const outgoing = direction === "outgoing";
+  const readOnly = runtimeReadOnly(useWorkspaceRuntime());
+  const registrationAllowed = Boolean(direction && canRegister && !personal && !readOnly && page?.canRegister);
   const executions = useMemo(() => page?.documents.flatMap(document => document.execution ? [document.execution] : []) ?? [], [page]);
   const now = useTaskDeadlineClock(executions);
   useEffect(() => {
@@ -280,12 +322,12 @@ export function IncomingDocumentsView({ token, people, departments, onOpenTask, 
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    void loadIncomingDocuments(token, query, filter, offset, controller.signal, personal)
+    void loadIncomingDocuments(token, query, filter, offset, controller.signal, personal, direction)
       .then(next => { if (active) { setPage(next); setError(""); } })
       .catch(reason => { if (active) { setPage(undefined); setError(errorLabel(reason)); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [token, query, filter, offset, revision, personal, refreshKey]);
+  }, [token, query, filter, offset, revision, personal, refreshKey, direction]);
   useEffect(() => {
     if (!selectedId) return;
     const controller = new AbortController();
@@ -305,17 +347,39 @@ export function IncomingDocumentsView({ token, people, departments, onOpenTask, 
     setDetail(undefined); setDetailError(""); setDetailLoading(true); setSelectedId(document.id);
   }, [selectedId]);
   const acceptDetail = useCallback((next: IncomingDocumentDetail) => { setDetail(next); setRevision(current => current + 1); }, []);
-  return <section className="workspace-view workspace-queue incoming-documents" aria-label="Документооборот Workspace">
+  const acceptRegistration = (next: IncomingDocumentDetail) => {
+    setRegistering(false);
+    setSearch("");
+    setQuery("");
+    setFilter("all");
+    setOffset(0);
+    setLoading(true);
+    setDetailError("");
+    setSelectedId(next.document.id);
+    acceptDetail(next);
+  };
+  const title = personal ? "Мои письма" : outgoing ? "Исходящие письма" : "Входящие письма";
+  return <section className="workspace-view workspace-queue incoming-documents" data-registry={direction}
+    aria-label={direction ? title : "Документооборот Workspace"}>
     <WorkspaceSectionHeader motif="messages" className="incoming-documents-header"><div>
-      <h1>{personal ? "Мои письма" : "Входящие письма"}</h1>
-      <p>{personal ? "Поручения по письмам с вашим участием — сроки, документы и результаты." : "Письма референта, исполнители и контроль сроков."}</p></div>
-      <Button disabled={loading || detailLoading} onClick={refresh}>Обновить</Button></WorkspaceSectionHeader>
+      <h1>{title}</h1>
+      {personal ? <p>Поручения по письмам с вашим участием — сроки, документы и результаты.</p>
+        : outgoing ? <p>Регистрационные данные и файлы исходящих писем.</p>
+          : <p>{direction ? "Регистрация писем, поручения и контроль сроков." : "Письма референта, исполнители и контроль сроков."}</p>}
+    </div>
+      <div className="incoming-documents-header-actions">
+        <Button disabled={loading || detailLoading} onClick={refresh}>Обновить</Button>
+        {registrationAllowed ? <Button {...restoreFocusTarget} className="ws-section-header-primary" appearance="primary" icon={<Add20Regular />}
+          onClick={() => setRegistering(true)}>Зарегистрировать письмо</Button> : null}
+      </div>
+    </WorkspaceSectionHeader>
     <div className="incoming-documents-controls">
-      <label>Поиск по письмам<Input value={search} placeholder="Номер, тема или отправитель" onChange={event => setSearch(event.target.value)} /></label>
-      <label>Исполнение<WorkspaceSelect value={filter} onChange={event => { setFilter(event.target.value as IncomingDocumentFilter); setOffset(0); setLoading(true); }}>
+      <label>Поиск по письмам<Input value={search} placeholder={outgoing ? "Номер, тема или получатель" : "Номер, тема или отправитель"}
+        onChange={event => setSearch(event.target.value)} /></label>
+      {!outgoing ? <label>Исполнение<WorkspaceSelect value={filter} onChange={event => { setFilter(event.target.value as IncomingDocumentFilter); setOffset(0); setLoading(true); }}>
         {Object.entries(filters).filter(([value]) => !personal || value !== "unassigned")
           .map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-      </WorkspaceSelect></label>
+      </WorkspaceSelect></label> : null}
       <span className="incoming-document-count" aria-live="polite">{page ? `Найдено: ${page.total}` : "—"}</span>
     </div>
     <div className="incoming-documents-body">
@@ -323,7 +387,7 @@ export function IncomingDocumentsView({ token, people, departments, onOpenTask, 
         {loading ? <LoadingSkeleton layout="rows" rows={5} label="Загружаем письма" />
           : error ? <WorkspaceNotice tone="error" actions={<Button onClick={refresh}>Повторить</Button>}>{error}</WorkspaceNotice>
             : page?.documents.length ? <IncomingDocumentRows documents={page.documents} selectedId={selectedId} people={people} token={token} now={now} onSelect={select} /> : <p className="incoming-document-empty">Писем по выбранным условиям нет.</p>}
-        {page && page.total > page.limit ? <nav className="incoming-document-actions" aria-label="Страницы входящих писем">
+        {page && page.total > page.limit ? <nav className="incoming-document-actions" aria-label="Страницы журнала">
           <Button disabled={loading || offset === 0} onClick={() => { setLoading(true); setOffset(current => Math.max(0, current - page.limit)); }}>Назад</Button>
           <span>{Math.floor(offset / page.limit) + 1} / {Math.max(1, Math.ceil(page.total / page.limit))}</span>
           <Button disabled={loading || offset + page.limit >= page.total} onClick={() => { setLoading(true); setOffset(current => current + page.limit); }}>Далее</Button>
@@ -332,10 +396,12 @@ export function IncomingDocumentsView({ token, people, departments, onOpenTask, 
       <div className="incoming-documents-detail" aria-busy={detailLoading}>
         {detailError ? <WorkspaceNotice tone="error" actions={<Button onClick={refresh}>Повторить</Button>}>{detailError}</WorkspaceNotice> : null}
         {detailLoading && !detail ? <LoadingSkeleton layout="rows" rows={6} label="Открываем письмо" />
-          : detail ? <DocumentCard key={detail.document.id} token={token} detail={detail} people={people} departments={departments} now={now} onOpenTask={onOpenTask}
+          : detail ? <DocumentCard key={detail.document.id} token={token} detail={detail} people={people} departments={departments} now={now} onOpenTask={onOpenTask} readOnly={readOnly}
               onSaved={acceptDetail} />
-              : !detailError ? <p className="incoming-document-empty">Выберите письмо, чтобы открыть документы и исполнение.</p> : null}
+              : !detailError ? <p className="incoming-document-empty">{outgoing ? "Выберите письмо, чтобы открыть документы." : "Выберите письмо, чтобы открыть документы и исполнение."}</p> : null}
       </div>
     </div>
+    {registering && direction ? <DocumentRegistrationDialog token={token} direction={direction} canRegister={registrationAllowed}
+      onClose={() => setRegistering(false)} onRegistered={acceptRegistration} /> : null}
   </section>;
 }
