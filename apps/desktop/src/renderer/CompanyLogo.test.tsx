@@ -1,19 +1,37 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompanyLogo } from "./CompanyLogo";
 import { LoginView } from "./LoginView";
+import { acceptWorkspaceRuntime, clearWorkspaceRuntime } from "./workspace-runtime";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); clearWorkspaceRuntime(); vi.unstubAllEnvs(); });
 describe("Company branding", () => {
-  it("uses original local variants with preserved proportions and an accessible name", () => {
+  it("uses the supplied original on both surfaces with preserved proportions", () => {
     const { rerender } = render(<CompanyLogo tone="white" className="auth-brand" />);
     const logo = screen.getByRole("img", { name: "Yuksalish" });
-    expect(logo).toHaveAttribute("src", expect.stringContaining("yuksalish-logo-white.png"));
-    expect(logo).toHaveAttribute("width", "3058");
-    expect(logo).toHaveAttribute("height", "1010");
+    expect(logo).toHaveAttribute("src", expect.stringContaining("yuksalish-logo.png"));
+    expect(logo).toHaveAttribute("width", "1907");
+    expect(logo).toHaveAttribute("height", "825");
     expect(logo).toHaveAttribute("draggable", "false");
+    expect(logo).toHaveAttribute("data-contrast-surface");
+    const source = logo.getAttribute("src");
     rerender(<CompanyLogo tone="color" />);
-    expect(logo).toHaveAttribute("src", expect.stringContaining("yuksalish-logo-color.png"));
+    expect(logo).toHaveAttribute("src", source);
+  });
+
+  it("reserves customer branding before and after the SaaS runtime resolves", () => {
+    vi.stubEnv("VITE_WORKSPACE_SAAS", "true");
+    render(<CompanyLogo tone="white" />);
+    expect(screen.queryByRole("img", { name: "Yuksalish" })).not.toBeInTheDocument();
+    act(() => acceptWorkspaceRuntime({
+      deploymentMode: "saas", tenant: { id: "client", slug: "client", origin: "https://client.example.invalid" },
+      branding: { companyName: "Client Company", productName: "Workspace", logoUrl: "/api/v1/runtime/logo" },
+      serverNow: new Date().toISOString(), subscriptionExpiresAt: null, readOnly: false,
+      entitledModules: ["home"], revision: 1,
+    }));
+    const logo = screen.getByRole("img", { name: "Client Company" });
+    expect(logo).toHaveAttribute("src", "https://client.example.invalid/api/v1/runtime/logo");
+    expect(logo).not.toHaveAttribute("data-contrast-surface");
   });
   it("removes only the requested paragraph in every login mode and keeps the logo", () => {
     const onLogin = vi.fn();

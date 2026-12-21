@@ -2023,6 +2023,7 @@ class WorkspaceBootstrapResponse(ApiModel):
     can_create_payment_requests: bool
     can_invite_calendar_audience: bool = False
     can_reopen_completed_tasks: bool = False
+    owner_console_url: str | None = None
     people: list[PersonResponse]
     departments: list["WorkspaceDepartmentResponse"]
     positions: list[WorkflowPositionResponse]

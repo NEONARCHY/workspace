@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { moduleKeys } from "@yuksalish/contracts";
 import { App } from "./App";
-import { render, mockServer, loginToWorkspace } from "./app-test-harness";
+import { clickWithFocus, render, mockServer, loginToWorkspace, response } from "./app-test-harness";
 import { acceptWorkspaceRuntime, clearWorkspaceRuntime, getRuntimeSnapshot, markRuntimeReadOnly, subscriptionReadOnlyMessage } from "./workspace-runtime";
 import "./IncomingLettersView";
 import "./TasksView";
@@ -44,9 +44,18 @@ afterEach(() => { vi.unstubAllEnvs(); clearWorkspaceRuntime(); });
 
 it("hides private modules and background requests for a company administrator and announces readonly", async () => {
   const server = mockServer({ superadminLogin: true });
+  const original = server.getMockImplementation()!;
+  server.mockImplementation(async (input, options) => {
+    const result = await original(input, options);
+    if (!String(input).includes("/workspace/bootstrap")) return result;
+    return response({ ...await result.json(), ownerConsoleUrl: "https://owners.example.invalid" });
+  });
   render(<App />);
-  await loginToWorkspace("aziza", "home");
+  await loginToWorkspace("malika", "home");
   expect(screen.getByRole("img", { name: "Company A" })).toBeInTheDocument();
+  clickWithFocus(screen.getByRole("button", { name: /^Открыть меню профиля:/ }));
+  expect(await screen.findByRole("button", { name: "Выйти" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Управление организациями" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /AI Referent|AI Hisobot|Аналитика опросов|Telegram-доступ|Ежемесячные отчёты/ })).not.toBeInTheDocument();
   expect(document.querySelector('[data-navigation-key="ai_modules"]')).toBeNull();
   await waitFor(() => expect(server.mock.calls.some(([input]) => /\/(assistant|ai-referent|hisobot|monthly-reports|survey-analyses)(?:\/|\?|$)/.test(String(input)))).toBe(false));
