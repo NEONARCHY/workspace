@@ -84,6 +84,7 @@ from .saas_policy import (
     tenant_is_saas,
     validate_tenant_deployment,
 )
+from .saas_storage_quota import StorageQuotaExceeded
 from .seed import seed_demo_data
 from .settings import Settings, get_settings
 from .workday_service import close_overdue_sessions
@@ -241,6 +242,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def tenant_write_disabled(_request: Request, _error: TenantWriteDisabled) -> JSONResponse:
         return JSONResponse({"detail": {"code": "subscription_read_only",
             "message": "Подписка закончилась. Изменения не сохранены."}}, status_code=403)
+
+    @application.exception_handler(StorageQuotaExceeded)
+    async def storage_quota_exceeded(
+        _request: Request, _error: StorageQuotaExceeded,
+    ) -> JSONResponse:
+        return JSONResponse({"detail": {
+            "code": "storage_quota_exceeded",
+            "message": "Лимит хранилища организации исчерпан. Удалите лишние файлы "
+                       "или попросите увеличить лимит.",
+        }}, status_code=413)
 
     @application.exception_handler(TenantPolicyError)
     async def tenant_policy_unavailable(

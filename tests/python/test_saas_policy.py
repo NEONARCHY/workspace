@@ -89,6 +89,21 @@ def test_valid_tenant_and_exact_expiry_boundary(signed_tenant):
     assert not tenant_can_write(settings, "assistant")
 
 
+def test_existing_and_new_signed_quota_values(signed_tenant):
+    settings, _, _, write = signed_tenant
+    assert current_tenant_policy(settings).storage_quota_bytes == 5_000_000_000
+    write({"storageQuotaBytes": 9_876_543_210})
+    assert current_tenant_policy(settings).storage_quota_bytes == 9_876_543_210
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, "5000000000", True, 2**53, None])
+def test_invalid_signed_quota_fails_closed(signed_tenant, limit):
+    settings, _, _, write = signed_tenant
+    write({"storageQuotaBytes": limit})
+    with pytest.raises(TenantPolicyError):
+        current_tenant_policy(settings)
+
+
 def test_wrong_tenant_signature_and_tampering_fail_closed(signed_tenant):
     settings, _payload, keys, write = signed_tenant
     data = write()

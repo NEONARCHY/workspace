@@ -25,6 +25,8 @@ PRIVATE_MODULES = frozenset({
     "telegram_access", "members",
 })
 MAX_POLICY_BYTES = 64 * 1024
+DEFAULT_STORAGE_QUOTA_BYTES = 5_000_000_000
+MAX_STORAGE_QUOTA_BYTES = 2**53 - 1
 
 
 class TenantPolicyError(ValueError):
@@ -54,6 +56,10 @@ class TenantPolicy(BaseModel):
     product_name: str = Field(alias="productName", min_length=1, max_length=100)
     subscription_expires_at: datetime = Field(alias="subscriptionExpiresAt")
     enabled_modules: tuple[str, ...] = Field(alias="enabledModules", max_length=100)
+    storage_quota_bytes: int = Field(
+        DEFAULT_STORAGE_QUOTA_BYTES, alias="storageQuotaBytes", ge=1,
+        le=MAX_STORAGE_QUOTA_BYTES, strict=True,
+    )
     revision: int = Field(ge=1, strict=True)
     issued_at: datetime = Field(alias="issuedAt")
 

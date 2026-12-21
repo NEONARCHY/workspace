@@ -1,26 +1,35 @@
 import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from threading import Barrier
 from uuid import UUID
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from scripts.saas.manage import (
+    DEFAULT_STORAGE_QUOTA_BYTES,
     PRIVATE_MODULES,
+    PolicyOperationConflict,
+    PolicyRevisionConflict,
     ProvisioningError,
     canonical_json,
     configure,
     create_owner_key,
     main,
     provision,
+    read_tenant_policy,
     renew,
+    sign_policy,
     trusted_keys,
+    unlock_private_key,
     verify_policy,
 )
 
@@ -148,6 +157,7 @@ def test_provision_cli_signs_selected_modules(
     directory = owner_inputs["output_root"] / owner_inputs["slug"]
     payload = verify_policy(load_policy(directory), trusted_keys(owner_inputs["public_keys"]))
     assert payload["enabledModules"] == expected_modules
+    assert payload["storageQuotaBytes"] == 5_000_000_000
 
 
 def test_provision_cli_rejects_combining_profile_and_modules(
@@ -825,8 +835,12 @@ def test_configure_interrupted_completion_is_recovered_by_renewal(
         with pytest.raises(OSError):
             configure(**configuration_arguments(directory, owner_inputs), add_modules=["feed"])
     assert load_policy(directory)["payload"]["revision"] == 2
+    audit_file = directory / "audit.jsonl"
+    before_read = audit_file.read_bytes()
+    assert read_tenant_policy(directory, public_keys=owner_inputs["public_keys"])["revision"] == 2
+    assert audit_file.read_bytes() == before_read
     assert renew(**renewal_arguments(directory, owner_inputs))["revision"] == 3
-    records = [json.loads(line) for line in (directory / "audit.jsonl").read_bytes().splitlines()]
+    records = [json.loads(line) for line in audit_file.read_bytes().splitlines()]
     recovered = [record for record in records if record.get("recovered")]
     assert len(recovered) == 1
     assert recovered[0]["event"] == "modules.configured"
@@ -860,3 +874,124 @@ def test_configure_cli_changes_modules_and_refuses_expiry_arguments(
     assert rejected.value.code == 2
     output = capsys.readouterr()
     assert PASSPHRASE not in output.out + output.err
+
+    assert main([*command[:-2], "--storage-quota-bytes", "8000000000"]) == 0
+    assert load_policy(directory)["payload"]["storageQuotaBytes"] == 8_000_000_000
+
+
+def test_cli_provisions_with_an_explicit_storage_quota(
+    owner_inputs: dict, provision_command: list[str]
+) -> None:
+    assert main([*provision_command, "--storage-quota-bytes", "20000000000"]) == 0
+    policy = read_tenant_policy(
+        owner_inputs["output_root"] / owner_inputs["slug"], public_keys=owner_inputs["public_keys"]
+    )
+    assert policy["storageQuotaBytes"] == 20_000_000_000
+
+
+def test_legacy_envelope_is_verified_before_projecting_default_quota(owner_inputs: dict) -> None:
+    directory = provision(**owner_inputs)
+    policy_path = directory / "policy" / "saas-policy.json"
+    audit_path = directory / "audit.jsonl"
+    trust = trusted_keys(owner_inputs["public_keys"])
+    key = unlock_private_key(owner_inputs["private_key"], PASSPHRASE.encode())
+    payload = load_policy(directory)["payload"]
+    del payload["storageQuotaBytes"]
+    envelope = sign_policy(payload, owner_inputs["key_id"], key, trust)
+    signed_bytes = canonical_json(envelope)
+    policy_path.write_bytes(signed_bytes + b"\n")
+    audit = json.loads(audit_path.read_bytes())
+    audit["policySha256"] = hashlib.sha256(signed_bytes).hexdigest()
+    audit_bytes = canonical_json(audit) + b"\n"
+    audit_path.write_bytes(audit_bytes)
+
+    assert verify_policy(load_policy(directory), trust) == payload
+    assert read_tenant_policy(directory, public_keys=owner_inputs["public_keys"]) == {
+        **payload,
+        "storageQuotaBytes": DEFAULT_STORAGE_QUOTA_BYTES,
+    }
+    assert policy_path.read_bytes() == signed_bytes + b"\n"
+    assert audit_path.read_bytes() == audit_bytes
+
+
+def test_owner_mutations_accept_session_key_and_fence_stale_revisions(owner_inputs: dict) -> None:
+    key = unlock_private_key(owner_inputs["private_key"], PASSPHRASE.encode())
+    provision_args = {
+        name: value
+        for name, value in owner_inputs.items()
+        if name not in {"private_key", "passphrase_env"}
+    }
+    directory = provision(**provision_args, signing_key=key)
+    owner = {
+        "tenant_dir": directory,
+        "key_id": owner_inputs["key_id"],
+        "signing_key": key,
+        "public_keys": owner_inputs["public_keys"],
+        "now": NOW,
+    }
+
+    configured = configure(
+        **owner, add_modules=["feed"], storage_quota_bytes=10_000_000_000, expected_revision=1
+    )
+    assert configured["revision"] == 2
+    assert configured["storageQuotaBytes"] == 10_000_000_000
+    assert "feed" in configured["enabledModules"]
+    assert configured["subscriptionExpiresAt"] == owner_inputs["expires_at"]
+    assert read_tenant_policy(directory, public_keys=owner_inputs["public_keys"]) == configured
+
+    audit_before = (directory / "audit.jsonl").read_bytes()
+    with pytest.raises(PolicyRevisionConflict):
+        renew(**owner, period="month", expected_revision=1)
+    with pytest.raises(PolicyRevisionConflict):
+        configure(**owner, storage_quota_bytes=50, expected_revision=1)
+    assert (directory / "audit.jsonl").read_bytes() == audit_before
+
+    renewed = renew(**owner, period="month", expected_revision=2)
+    assert renewed["storageQuotaBytes"] == configured["storageQuotaBytes"]
+    assert renewed["subscriptionExpiresAt"] == "2027-02-14T00:00:00Z"
+
+
+@pytest.mark.parametrize("quota", [0, -1, True, 1.5, "5000000000", 9_007_199_254_740_992])
+def test_storage_quota_must_be_a_bounded_whole_number(owner_inputs: dict, quota: object) -> None:
+    with pytest.raises(ProvisioningError, match="Storage quota"):
+        provision(**owner_inputs, storage_quota_bytes=quota)
+    directory = provision(**owner_inputs)
+    previous = load_policy(directory)
+    with pytest.raises(ProvisioningError, match="Storage quota"):
+        configure(**configuration_arguments(directory, owner_inputs), storage_quota_bytes=quota)
+    assert load_policy(directory) == previous
+
+
+def test_platform_reader_rejects_a_bundle_from_other_owners(owner_inputs: dict) -> None:
+    directory = provision(**owner_inputs)
+    other_trust = owner_inputs["output_root"] / "other-platform.json"
+    other_trust.write_bytes(
+        canonical_json(
+            {
+                owner_id: base64.b64encode(
+                    Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+                ).decode()
+                for owner_id in ["owner-1", "owner-2"]
+            }
+        )
+    )
+    with pytest.raises(ProvisioningError, match="platform owners"):
+        read_tenant_policy(directory, public_keys=other_trust)
+
+
+def test_simultaneous_provision_cannot_assign_the_same_hostname(owner_inputs: dict) -> None:
+    ready = Barrier(2)
+
+    def create(slug: str) -> str | None:
+        ready.wait(timeout=5)
+        try:
+            return provision(**{**owner_inputs, "slug": slug}).name
+        except PolicyOperationConflict:
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        created = list(workers.map(create, ["first-tenant", "second-tenant"]))
+    assert sum(slug is not None for slug in created) == 1
+    with pytest.raises(PolicyOperationConflict, match="hostname"):
+        provision(**{**owner_inputs, "slug": "third-tenant"})
+    assert not (owner_inputs["output_root"] / ".tenant-provision.lock").exists()
