@@ -94,6 +94,7 @@ from yuksalish_api.repository import (
     load_feed_post,
     load_payment_archive,
     load_payment_archive_counts,
+    load_payment_archive_years,
     load_task_history,
     load_trip_archive,
     load_trip_archive_counts,
@@ -169,6 +170,7 @@ from yuksalish_api.workspace_schemas import (
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
     NotificationResponse,
+    PaymentArchiveYears,
     PersonalEfficiencyResponse,
     PinFeedPostRequest,
     ProfileAvatarResponse,
@@ -1146,6 +1148,7 @@ async def post_publish_workflow(
 
 ArchiveQuery = Annotated[str, Query(alias="q", max_length=240)]
 ArchiveOffset = Annotated[int, Query(ge=0)]
+ArchiveYear = Annotated[int | None, Query(ge=1, le=9998)]
 
 
 @router.get("/approval-requests/archive")
@@ -1156,9 +1159,12 @@ async def payment_archive(
     query: ArchiveQuery = "",
     scope: ApprovalArchiveScope = "all",
     offset: ArchiveOffset = 0,
+    year: ArchiveYear = None,
 ) -> ArchivePage[ApprovalRequestResponse]:
     try:
-        return await load_payment_archive(connection, current_user, status, query, scope, offset)
+        return await load_payment_archive(
+            connection, current_user, status, query, scope, offset, year,
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 
@@ -1172,6 +1178,17 @@ async def payment_archive_counts(
 ) -> ApprovalArchiveCounts:
     try:
         return await load_payment_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/archive/years")
+async def payment_archive_years(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> PaymentArchiveYears:
+    try:
+        return await load_payment_archive_years(connection, current_user)
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 

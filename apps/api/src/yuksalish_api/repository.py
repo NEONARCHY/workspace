@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
+    Numeric,
     Select,
     Table,
     Text,
@@ -158,6 +159,8 @@ from .workspace_schemas import (
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
     NotificationResponse,
+    PaymentArchiveYears,
+    PaymentArchiveYearTotal,
     PaymentRequestDetails,
     PaymentRouteApprover,
     PersonResponse,
@@ -1502,6 +1505,10 @@ async def _approval_visibility_condition(
 _ARCHIVE_PAGE_SIZE = 15
 _PAYMENT_COMPLETED = approval_requests.c.status == "approved"
 _PAYMENT_CANCELLED = approval_requests.c.status.in_(("rejected", "cancelled"))
+_PAYMENT_ARCHIVE_TZ = ZoneInfo("Asia/Tashkent")
+_PAYMENT_ARCHIVE_DATE = func.coalesce(
+    approval_requests.c.finished_at, approval_requests.c.updated_at,
+)
 _TRIP_COMPLETED = and_(
     trip_requests.c.status == "approved", trip_requests.c.order_revision_stage.is_(None),
 )
@@ -1768,6 +1775,7 @@ async def load_payment_archive(
     query: str,
     scope: ApprovalArchiveScope,
     offset: int,
+    year: int | None = None,
 ) -> ArchivePage[ApprovalRequestResponse]:
     await ensure_module_action(connection, current_user, "payment_requests", "view")
     visible = await _approval_visibility_condition(connection, current_user)
@@ -1775,9 +1783,41 @@ async def load_payment_archive(
         _payment_archive_filter(current_user, visible, query, scope),
         _archive_status_condition(status, _PAYMENT_COMPLETED, _PAYMENT_CANCELLED),
     )
+    if year is not None:
+        start = datetime(year, 1, 1, tzinfo=_PAYMENT_ARCHIVE_TZ)
+        end = datetime(year + 1, 1, 1, tzinfo=_PAYMENT_ARCHIVE_TZ)
+        finished_at = _PAYMENT_ARCHIVE_DATE
+        condition = and_(condition, finished_at >= start, finished_at < end)
     rows, total = await _archive_rows(connection, approval_requests, condition, offset)
     items = await _approval_responses(connection, current_user, rows)
     return ArchivePage(items=items, total=total, offset=offset)
+
+
+async def load_payment_archive_years(
+    connection: AsyncConnection,
+    current_user: AuthenticatedUser,
+) -> PaymentArchiveYears:
+    await ensure_module_action(connection, current_user, "payment_requests", "view")
+    visible = await _approval_visibility_condition(connection, current_user)
+    year = func.extract("year", func.timezone(_PAYMENT_ARCHIVE_TZ.key, _PAYMENT_ARCHIVE_DATE))
+    status = case((_PAYMENT_COMPLETED, "completed"), else_="cancelled")
+    payload = approval_requests.c.payload
+    currency = func.coalesce(payload["currency"].astext, "UZS")
+    amount = func.coalesce(func.sum(sql_cast(payload["amount"].astext, Numeric)), 0)
+    rows = (await connection.execute(
+        select(year, status, currency, amount)
+        .where(visible, or_(_PAYMENT_COMPLETED, _PAYMENT_CANCELLED))
+        .group_by(year, status, currency)
+        .order_by(year.desc(), status, currency),
+    )).all()
+    return PaymentArchiveYears(
+        current_year=datetime.now(_PAYMENT_ARCHIVE_TZ).year,
+        totals=[
+            PaymentArchiveYearTotal(year=int(row[0]), status=row[1], currency=row[2],
+                                    amount=str(int(row[3])))
+            for row in rows
+        ],
+    )
 
 
 async def load_payment_archive_counts(

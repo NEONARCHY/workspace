@@ -2759,6 +2759,18 @@ export type TripMapEntry = Pick<
   "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
 >;
 
+export interface PaymentArchiveYearTotal {
+  readonly year: number;
+  readonly status: "completed" | "cancelled";
+  readonly currency: string;
+  readonly amount: string;
+}
+
+export interface PaymentArchiveYears {
+  readonly currentYear: number;
+  readonly totals: readonly PaymentArchiveYearTotal[];
+}
+
 export interface ApprovalArchiveCounts {
   readonly completed: number;
   readonly cancelled: number;
