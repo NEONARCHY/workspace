@@ -11,34 +11,22 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .access_control import ensure_module_action, module_permissions_for_user
-from .auth import AuthenticatedUser, load_authenticated_user
-from .position_policy import is_executive_leader
+from .auth import AuthenticatedUser
 from .repository import WorkspaceRepositoryError, _upsert_notification
-from .tables import hr_settings, task_proposals
 from .tables import task_proposal_import_batches as batches
+from .tables import task_proposals
 from .task_proposal_schemas import (
     TaskProposalImportContext,
     TaskProposalImportResult,
     TaskProposalImportWrite,
 )
-from .task_proposal_service import _audit, _response, _validate
+from .task_proposal_service import _audit, _response, _validate, configured_task_chair
 
 
 async def _admin(connection: AsyncConnection, user: AuthenticatedUser) -> None:
     await ensure_module_action(connection, user, "tasks", "create")
     if user.role not in {"admin", "superadmin"}:
         raise WorkspaceRepositoryError(403, "Импорт заявок доступен только администраторам")
-
-
-async def _chair(connection: AsyncConnection) -> AuthenticatedUser:
-    identifier = await connection.scalar(
-        select(hr_settings.c.chair_user_id).where(hr_settings.c.id == 1),
-    )
-    person = await load_authenticated_user(connection, identifier) if identifier else None
-    if person is None or not is_executive_leader(person.job_title):
-        raise WorkspaceRepositoryError(409, "Настройте действующего председателя в разделе HR")
-    await ensure_module_action(connection, person, "tasks", "create")
-    return person
 
 
 async def import_context(
@@ -50,7 +38,7 @@ async def import_context(
     if user.role not in {"admin", "superadmin"} or not permissions["tasks"]["create"]:
         return TaskProposalImportContext(can_import=False)
     try:
-        chair = await _chair(connection)
+        chair = await configured_task_chair(connection)
     except WorkspaceRepositoryError as error:
         return TaskProposalImportContext(can_import=False, configuration_error=str(error))
     if chair.id == user.id:
@@ -108,8 +96,10 @@ async def import_result(
 async def validate_import_decision(
     connection: AsyncConnection,
     user: AuthenticatedUser,
+    creator: AuthenticatedUser,
     row: RowMapping,
 ) -> None:
+    await _admin(connection, creator)
     batch = (
         (
             await connection.execute(
@@ -127,7 +117,7 @@ async def validate_import_decision(
         or batch["author_user_id"] != user.id
     ):
         raise WorkspaceRepositoryError(409, "Нарушена связь заявки и пакета импорта")
-    chair = await _chair(connection)
+    chair = await configured_task_chair(connection)
     if chair.id != user.id:
         raise WorkspaceRepositoryError(
             409, "Председатель изменился: отзовите пакет и подайте заново"
@@ -140,7 +130,7 @@ async def import_proposals(
     payload: TaskProposalImportWrite,
 ) -> TaskProposalImportResult:
     await _admin(connection, user)
-    chair = await _chair(connection)
+    chair = await configured_task_chair(connection)
     if payload.author_user_id != chair.id or chair.id == user.id:
         raise WorkspaceRepositoryError(
             422, "Выберите назначенного председателя, отличного от отправителя"

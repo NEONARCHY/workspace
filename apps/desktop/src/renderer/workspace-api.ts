@@ -6,7 +6,7 @@ import type {
 } from "@yuksalish/contracts";
 import type { OfficePreviewResult } from "./file-viewer-kind";
 import type { LeadershipSuggestion, LeadershipSuggestionAccess, LeadershipSuggestionPage, WorkspaceNoticeTarget } from "@yuksalish/contracts";
-import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
+import type { TaskProposalContext, TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
 import type { ChairmanMemo, ChairmanMemoContext, ChairmanMemoFields, ChairmanMemoRegistry } from "@yuksalish/contracts";
 import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
 import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, PaymentArchiveYears, TripMapEntry } from "@yuksalish/contracts";
@@ -1987,6 +1987,10 @@ export async function loadTaskProposals(token: string): Promise<readonly TaskPro
 
 export function resolveWorkspaceNotice(token: string, id: string): Promise<WorkspaceNoticeTarget> {
   return apiRequest(`/telegram-notifications/open/${encodeURIComponent(id)}`, {}, token);
+}
+
+export function loadTaskProposalContext(token: string, signal?: AbortSignal): Promise<TaskProposalContext> {
+  return apiRequest("/task-proposals/context", { signal, cache: "no-store" }, token);
 }
 
 export function proposeWorkspaceTask(token: string, payload: TaskProposalWrite): Promise<TaskProposal> {
