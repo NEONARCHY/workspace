@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Организации · Workspace</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Workspace<span class="brand-divider"></span><span class="brand-caption">Панель владельцев</span></div>
+      <div id="profile" class="profile" hidden>
+        <span id="owner-name"></span>
+        <button id="sign-out" class="quiet" type="button">Выйти</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="canvas">
+    <p id="startup" class="loading" role="status">Проверяем вход…</p>
+
+    <section id="sign-in" class="sign-in panel" aria-labelledby="login-heading" hidden>
+      <h1 id="login-heading">Вход владельца</h1>
+      <p class="secondary">Войдите с именем владельца и парольной фразой ключа.</p>
+      <form id="login-form">
+        <fieldset>
+          <label class="field">Имя владельца<input id="owner" name="owner" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+          <label class="field">Парольная фраза ключа<input name="passphrase" type="password" maxlength="1024" autocomplete="current-password" required></label>
+          <button class="primary" type="submit">Войти</button>
+        </fieldset>
+        <p id="login-error" class="notice error" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <section id="workspace" aria-labelledby="page-title" hidden>
+      <div class="heading-row">
+        <h1 id="page-title">Организации</h1>
+        <div class="actions">
+          <button id="reload" type="button">Обновить</button>
+          <button id="open-create" class="primary" type="button" disabled>Добавить организацию</button>
+        </div>
+      </div>
+      <p id="workspace-error" class="notice error" role="alert" hidden></p>
+      <div id="warnings" class="notice warning" hidden></div>
+      <p id="announcement" class="notice success" role="status" hidden></p>
+
+      <div class="workspace-grid">
+        <section class="panel directory" aria-labelledby="registry-title">
+          <div class="panel-heading">
+            <h2 id="registry-title">Список организаций</h2>
+            <span id="registry-count" class="registry-count"></span>
+          </div>
+          <label class="visually-hidden" for="search">Поиск организации</label>
+          <input id="search" type="search" placeholder="Название или домен">
+          <p id="registry-empty" class="secondary" role="status">Загружаем список…</p>
+          <ul id="organizations" class="organization-list"></ul>
+        </section>
+
+        <section id="details" class="detail-stack" aria-label="Настройки организации" hidden>
+          <div class="panel detail-head">
+            <div class="detail-title-row">
+              <div>
+                <h2 id="company-title" tabindex="-1"></h2>
+                <p id="company-site" class="secondary"></p>
+              </div>
+              <span id="company-status" class="company-status"></span>
+            </div>
+            <dl class="company-stats">
+              <div><dt>Подписка до</dt><dd id="subscription-expiry"></dd></div>
+              <div><dt>Лимит хранилища</dt><dd id="quota-display"></dd></div>
+              <div><dt>Разделы</dt><dd id="modules-display"></dd></div>
+            </dl>
+          </div>
+
+          <div class="panel">
+            <form id="renew-form">
+              <fieldset>
+                <legend>Продление подписки</legend>
+                <div class="renew-fields">
+                  <label class="field">На какой срок<select id="renew-period" name="period">
+                    <option value="month">На месяц</option><option value="year">На год</option><option value="date">До даты</option>
+                  </select></label>
+                  <label class="field" id="renew-date-field" hidden>Последний день действия<input type="date" name="date" id="renew-date"><span class="help">По времени Ташкента</span></label>
+                  <button class="primary" type="submit">Продлить подписку</button>
+                </div>
+              </fieldset>
+              <p id="renew-error" class="notice error" role="alert" hidden></p>
+              <p id="renew-success" class="notice success" role="status" hidden></p>
+            </form>
+          </div>
+
+          <div class="panel">
+            <form id="settings-form">
+              <fieldset>
+                <legend>Разделы и хранилище</legend>
+                <label class="field quota-field">Лимит хранилища, ГБ
+                  <input name="quota" inputmode="decimal" maxlength="20" required>
+                </label>
+                <fieldset class="modules-fieldset">
+                  <legend>Доступные разделы</legend>
+                  <div class="module-grid" id="settings-modules"></div>
+                </fieldset>
+                <button class="primary" type="submit" id="save-settings" disabled>Сохранить изменения</button>
+              </fieldset>
+              <p id="settings-error" class="notice error" role="alert" hidden></p>
+              <p id="settings-success" class="notice success" role="status" hidden></p>
+            </form>
+          </div>
+        </section>
+        <p id="detail-empty" class="panel placeholder">Выберите организацию, чтобы управлять подпиской, разделами и лимитом хранилища.</p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <div class="dialog-heading">
+      <h2 id="create-title">Новая организация</h2>
+      <button id="cancel-create" class="quiet" type="button">Закрыть</button>
+    </div>
+    <form id="create-form">
+      <fieldset>
+        <div class="create-fields">
+          <label class="field">Название организации<input id="create-company" name="companyName" maxlength="160" required autofocus></label>
+          <label class="field">Название системы<input name="productName" value="Workspace" maxlength="100" required></label>
+          <label class="field">Код организации<input name="slug" required minlength="1" maxlength="48" pattern="[a-z]([a-z0-9\-]{0,46}[a-z0-9])?" autocapitalize="none" spellcheck="false"><span class="help">Строчные латинские буквы, цифры и дефис</span></label>
+          <label class="field">Адрес организации<input type="url" name="origin" placeholder="https://company.example" autocapitalize="none" spellcheck="false" maxlength="261" required></label>
+          <label class="field">Последний день подписки<input type="date" name="date" id="create-date" required><span class="help">По времени Ташкента</span></label>
+          <label class="field">Лимит хранилища, ГБ<input name="quota" inputmode="decimal" maxlength="20" required></label>
+        </div>
+        <fieldset class="modules-fieldset">
+          <legend>Доступные разделы</legend>
+          <div class="module-grid" id="create-modules"></div>
+        </fieldset>
+        <p id="create-error" class="notice error" role="alert" hidden></p>
+        <div class="dialog-actions"><button class="primary" type="submit">Добавить организацию</button></div>
+      </fieldset>
+    </form>
+  </dialog>
+</body>
+</html>
