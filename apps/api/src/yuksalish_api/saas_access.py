@@ -23,7 +23,7 @@ SECURITY_WRITES = frozenset({
 PRIVATE_PATHS = (
     "/ai-referent", "/assistant", "/hisobot", "/monthly-reports", "/survey-analyses",
     "/telegram-access", "/telegram-notifications", "/members", "/project-imports",
-    "/incoming-letters",
+    "/incoming-letters", "/leadership-suggestions",
 )
 PermissionAction = TypeVar("PermissionAction", bound=str)
 

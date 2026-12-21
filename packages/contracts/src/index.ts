@@ -949,8 +949,26 @@ export type NotificationKind =
   | "zoom"
   | "hisobot"
   | "support"
+  | "leadership_suggestion"
   | "birthday"
   | "feed";
+export interface LeadershipSuggestionAccess {
+  readonly canSend: boolean;
+  readonly canReadInbox: boolean;
+  readonly recipientIds: readonly string[] | null;
+}
+export interface LeadershipSuggestion {
+  readonly id: string;
+  readonly body: string;
+  readonly authorName: string | null;
+  readonly authorPosition: string | null;
+  readonly createdAt: string;
+}
+export interface LeadershipSuggestionPage {
+  readonly items: readonly LeadershipSuggestion[];
+  readonly nextBefore: string | null;
+}
+
 export type NotificationPriority = "normal" | "attention" | "urgent";
 export type NotificationSection = Extract<
   WorkspaceSection,

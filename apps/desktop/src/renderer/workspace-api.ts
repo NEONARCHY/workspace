@@ -5,7 +5,7 @@ import type {
   IncomingDocumentFilter, IncomingDocumentPage,
 } from "@yuksalish/contracts";
 import type { OfficePreviewResult } from "./file-viewer-kind";
-import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
+import type { LeadershipSuggestion, LeadershipSuggestionAccess, LeadershipSuggestionPage, WorkspaceNoticeTarget } from "@yuksalish/contracts";
 import type { TaskProposalContext, TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
 import type { ChairmanMemo, ChairmanMemoContext, ChairmanMemoFields, ChairmanMemoRegistry } from "@yuksalish/contracts";
 import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
@@ -1668,6 +1668,33 @@ export function updateWorkspaceNotificationPreferences(
     { method: "PUT", body: JSON.stringify(preferences) },
     token,
   );
+}
+
+const leadershipSuggestionsPath = "/leadership-suggestions";
+
+export function loadLeadershipSuggestionAccess(token: string, signal?: AbortSignal) {
+  return apiRequest<LeadershipSuggestionAccess>(leadershipSuggestionsPath, { signal }, token);
+}
+
+export function loadLeadershipSuggestions(token: string, before?: string, signal?: AbortSignal) {
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
+  return apiRequest<LeadershipSuggestionPage>(`${leadershipSuggestionsPath}/inbox${query}`, { signal }, token);
+}
+
+export function loadLeadershipSuggestion(token: string, id: string, signal?: AbortSignal) {
+  return apiRequest<LeadershipSuggestion>(`${leadershipSuggestionsPath}/inbox/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export function sendLeadershipSuggestion(token: string, body: string, anonymous: boolean) {
+  return apiRequest<void>(leadershipSuggestionsPath, {
+    method: "POST", body: JSON.stringify({ body, anonymous }),
+  }, token);
+}
+
+export function saveLeadershipSuggestionRecipients(token: string, recipientIds: readonly string[]) {
+  return apiRequest<string[]>(`${leadershipSuggestionsPath}/recipients`, {
+    method: "PUT", body: JSON.stringify({ recipientIds }),
+  }, token);
 }
 
 export function loadSupportRegistry(token: string, signal?: AbortSignal): Promise<SupportRegistry> {

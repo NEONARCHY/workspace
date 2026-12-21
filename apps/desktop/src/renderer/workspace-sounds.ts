@@ -8,7 +8,8 @@ export function notificationSoundEnabled(item: WorkspaceNotification, prefs: Not
   const channels = {
     message: prefs.messagesEnabled, task: prefs.tasksEnabled, approval: prefs.approvalsEnabled,
     trip: prefs.tripsEnabled, calendar: prefs.calendarEnabled, absence: prefs.absencesEnabled,
-    zoom: prefs.zoomEnabled, hisobot: true, support: true, birthday: prefs.calendarEnabled,
+    zoom: prefs.zoomEnabled, hisobot: true, support: true, leadership_suggestion: true,
+    birthday: prefs.calendarEnabled,
     feed: prefs.feedEnabled !== false,
   };
   return prefs.soundEnabled !== false && (prefs.soundVolume ?? defaultNotificationVolume) > 0 && channels[item.kind]

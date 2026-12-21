@@ -1778,6 +1778,7 @@ NotificationKind = Literal[
     "zoom",
     "hisobot",
     "support",
+    "leadership_suggestion",
     "birthday",
     "feed",
 ]

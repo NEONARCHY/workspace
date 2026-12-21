@@ -50,6 +50,7 @@ from .routers import (
     hr,
     hr_hiring,
     incoming_documents,
+    leadership_suggestions,
     leaves,
     mail,
     members,
@@ -337,6 +338,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(chairman_memos.router, prefix=runtime_settings.api_prefix)
     application.include_router(recognition.router, prefix=runtime_settings.api_prefix)
     application.include_router(support.router, prefix=runtime_settings.api_prefix)
+    application.include_router(leadership_suggestions.router, prefix=runtime_settings.api_prefix)
     application.include_router(updates.router, prefix=runtime_settings.api_prefix)
     application.include_router(zoom.router, prefix=runtime_settings.api_prefix)
     return application
