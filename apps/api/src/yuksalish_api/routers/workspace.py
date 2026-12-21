@@ -134,6 +134,7 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
+from yuksalish_api.settings import Settings
 from yuksalish_api.tables import ai_referent_letters, attachments, users
 from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
@@ -274,18 +275,31 @@ def _safe_file_name(value: str) -> str:
 
 @router.get("/workspace/bootstrap", response_model=WorkspaceBootstrapResponse)
 async def workspace_bootstrap(
+    request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
     include_message_history: Annotated[bool, Query(alias="includeMessageHistory")] = True,
     approval_archive: Annotated[Literal["windowed"] | None, Query(alias="approvalArchive")] = None,
 ) -> WorkspaceBootstrapResponse:
     try:
-        return await load_workspace(
+        workspace = await load_workspace(
             connection, current_user, include_message_history=include_message_history,
             windowed_approval_archive=approval_archive == "windowed",
         )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
+    settings: Settings | None = getattr(request.app.state, "settings", None)
+    if settings is None:
+        return workspace
+    console_url = settings.internal_owner_console_url
+    if (
+        console_url
+        and console_url != f"https://{request.url.hostname}"
+        and current_user.role in {"admin", "superadmin"}
+        and current_user.id in settings.owner_console_user_ids
+    ):
+        workspace.owner_console_url = console_url
+    return workspace
 
 
 @router.get("/efficiency", response_model=EfficiencyOverviewResponse)
