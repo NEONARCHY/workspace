@@ -1,12 +1,19 @@
 import asyncio
 import re
+from collections.abc import Iterator
 from io import BytesIO
 from typing import Protocol
 
 from minio import Minio
 from minio.commonconfig import CopySource
 
-from .saas_policy import TenantWriteDisabled, tenant_can_write
+from .saas_policy import (
+    TenantPolicyError,
+    TenantWriteDisabled,
+    current_tenant_policy,
+    tenant_can_write,
+)
+from .saas_storage_quota import StorageQuota, StorageQuotaExceeded
 from .settings import Settings
 
 
@@ -49,6 +56,28 @@ class MinioObjectStorage:
             secret_key=settings.s3_secret_key.get_secret_value(),
             secure=settings.s3_secure,
         )
+        self._quota = (
+            StorageQuota(settings.database_url, self._list_objects, self._storage_limit)
+            if settings.saas_enabled
+            else None
+        )
+
+    def _storage_limit(self) -> int:
+        try:
+            policy = current_tenant_policy(self._settings)
+        except TenantPolicyError as error:
+            raise TenantWriteDisabled(
+                "Organization subscription does not allow file changes"
+            ) from error
+        if policy is None or not policy.writable():
+            raise TenantWriteDisabled("Organization subscription does not allow file changes")
+        return policy.storage_quota_bytes
+
+    def _list_objects(self) -> Iterator[tuple[str, int]]:
+        for entry in self._client.list_objects(self._bucket, recursive=True):
+            if entry.object_name is None or entry.size is None or entry.size < 0:
+                raise ObjectStorageError("Could not determine stored file size")
+            yield entry.object_name, entry.size
 
     def _require_writable(self) -> None:
         if not tenant_can_write(self._settings):
@@ -72,12 +101,21 @@ class MinioObjectStorage:
             # The thread can start after the request has crossed its deadline.
             self._require_writable()
             self._client.put_object(
-                self._bucket, key, BytesIO(content), len(content), content_type=content_type,
+                self._bucket,
+                key,
+                BytesIO(content),
+                len(content),
+                content_type=content_type,
             )
 
         try:
-            await asyncio.to_thread(write)
-        except TenantWriteDisabled:
+            if self._quota is None:
+                await asyncio.to_thread(write)
+            else:
+                await asyncio.to_thread(self._require_writable)
+                async with self._quota.lock() as accounting:
+                    await accounting.write(key, len(content), write)
+        except (TenantWriteDisabled, StorageQuotaExceeded):
             raise
         except Exception as error:
             raise ObjectStorageError("File could not be stored") from error
@@ -111,20 +149,42 @@ class MinioObjectStorage:
             self._client.remove_object(self._bucket, key)
 
         try:
-            await asyncio.to_thread(remove)
+            if self._quota is None:
+                await asyncio.to_thread(remove)
+            else:
+                if require_writable:
+                    await asyncio.to_thread(self._require_writable)
+                async with self._quota.lock() as accounting:
+                    await accounting.remove(key, remove)
         except TenantWriteDisabled:
             raise
         except Exception as error:
             raise ObjectStorageError("File could not be deleted") from error
 
     async def copy(self, source_key: str, target_key: str) -> None:
-        def copy() -> None:
+        def copy(match_etag: str | None = None) -> None:
             self._require_writable()
-            self._client.copy_object(self._bucket, target_key, CopySource(self._bucket, source_key))
+            self._client.copy_object(
+                self._bucket,
+                target_key,
+                CopySource(self._bucket, source_key, match_etag=match_etag),
+            )
 
         try:
-            await asyncio.to_thread(copy)
-        except TenantWriteDisabled:
+            if self._quota is None:
+                await asyncio.to_thread(copy)
+            else:
+                await asyncio.to_thread(self._require_writable)
+                async with self._quota.lock() as accounting:
+                    source = await asyncio.to_thread(
+                        self._client.stat_object, self._bucket, source_key
+                    )
+                    if source.size is None or not source.etag:
+                        raise ObjectStorageError("Could not determine copied file size")
+                    etag = source.etag
+                    # Copy the exact source whose size was reserved.
+                    await accounting.write(target_key, source.size, lambda: copy(f'"{etag}"'))
+        except (TenantWriteDisabled, StorageQuotaExceeded):
             raise
         except Exception as error:
             raise ObjectStorageError("File could not be forwarded") from error

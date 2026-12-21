@@ -26,9 +26,11 @@ from test_saas_tenant_isolation import tenant_pair as tenant_pair
 from test_saas_tenant_isolation import write_policy
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.main import create_app
 from yuksalish_api.object_storage import InMemoryObjectStorage, ObjectStorageError
 from yuksalish_api.routers import runtime
 from yuksalish_api.saas_middleware import TenantRuntimeMiddleware
+from yuksalish_api.saas_storage_quota import StorageQuotaExceeded
 from yuksalish_api.settings import Settings
 from yuksalish_api.tables import audit_events, workspace_branding
 
@@ -53,6 +55,31 @@ def test_unavailable_logo_storage_does_not_save_a_broken_branding_reference(runt
         files={"file": ("company.png", synthetic_png(), "image/png")},
     )
     assert result.status_code == 503
+    runtime_case.connection.execute.assert_not_awaited()
+    runtime_case.connection.commit.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_logo_upload_at_quota_returns_413_without_changing_branding(runtime_case):
+    runtime_case.storage.put.side_effect = StorageQuotaExceeded()
+    # Use the production router and exception handlers without starting services.
+    app = create_app(runtime_case.settings)
+    fixture_app = runtime_case.client.app
+    app.state.database_engine = fixture_app.state.database_engine
+    app.state.object_storage = runtime_case.storage
+    app.dependency_overrides.update(fixture_app.dependency_overrides)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url=runtime_case.payload["origin"],
+    ) as client:
+        result = await client.put(
+            "/api/v1/runtime/branding/logo",
+            files={"file": ("company.png", synthetic_png(), "image/png")},
+        )
+
+    assert result.status_code == 413
+    assert result.json()["detail"]["code"] == "storage_quota_exceeded"
+    runtime_case.storage.put.assert_awaited_once()
     runtime_case.connection.execute.assert_not_awaited()
     runtime_case.connection.commit.assert_not_awaited()
 

@@ -1,6 +1,7 @@
 """Only a fake MinIO SDK is used; no real bucket or file is accessed."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -105,5 +106,15 @@ def test_expiry_allows_only_internal_document_rollback_cleanup(monkeypatch):
         asyncio.run(storage.discard_uncommitted_document(f"attachments/{uuid4()}/{uuid4()}"))
     client.remove_object.assert_not_called()
 
+    class Accounting:
+        async def remove(self, key, operation):
+            assert key == staged
+            operation()
+
+    @asynccontextmanager
+    async def lock():
+        yield Accounting()
+
+    monkeypatch.setattr(storage._quota, "lock", lock)
     asyncio.run(storage.discard_uncommitted_document(staged))
     client.remove_object.assert_called_once_with("workspace-files", staged)
