@@ -21,6 +21,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { fileViewerKind } from "./file-viewer-kind";
 import { loadOfficeFilePreview } from "./workspace-api";
 const FileViewer = lazy(() => import("./FileViewer"));
+const LeadershipSuggestionsDialog = lazy(() => import("./LeadershipSuggestionsDialog"));
 import { UndoActionsProvider } from "./UndoActions";
 
 import type {
@@ -551,6 +552,7 @@ export function App() {
     readonly refresh: ReturnType<typeof createRefreshQueue<SupportRegistry>>;
   } | undefined>(undefined);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [suggestionFocus, setSuggestionFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [memoFocus, setMemoFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [supportFocusRequestId, setSupportFocusRequestId] = useState<string>();
   const activeToken = useRef<string | undefined>(undefined);
@@ -952,6 +954,7 @@ export function App() {
       zoom: preferences.zoomEnabled,
       hisobot: true,
       support: preferences.desktopEnabled,
+      leadership_suggestion: preferences.desktopEnabled,
       birthday: preferences.calendarEnabled,
       feed: preferences.feedEnabled !== false,
     };
@@ -2037,6 +2040,10 @@ export function App() {
       setMemoFocus({ userId: workspace.currentUser.id, id: notification.entityId }); return;
     }
     if (notification.section === "feed" && notification.entityId) { void openFeedPost(notification.entityId); return; }
+    if (notification.kind === "leadership_suggestion" && session && !isSaasBuild()) {
+      setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
+      return;
+    }
     if (notification.kind === "support") {
       setSupportFocusRequestId(notification.entityId ?? undefined);
       setSupportOpen(true);
@@ -2070,6 +2077,10 @@ export function App() {
       }
       if (notification.section === "feed" && notification.entityId) {
         void openFeedPost(notification.entityId);
+        return;
+      }
+      if (notification.kind === "leadership_suggestion" && !isSaasBuild()) {
+        setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
         return;
       }
       if (notification.kind === "support") {
@@ -2460,6 +2471,7 @@ export function App() {
                 <WorkdayControl token={session.accessToken} />
                 <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled}
                   ownerConsoleUrl={!isSaasBuild() && isAdmin ? workspace.ownerConsoleUrl : undefined}
+                  onLeadershipSuggestions={!isSaasBuild() ? () => setSuggestionFocus({ userId: session.user.id }) : undefined}
                   onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
           </header>}
@@ -3094,6 +3106,11 @@ export function App() {
       /></Suspense> : null}
       {memoFocus?.userId === session.user.id ? <ChairmanMemosDialog key={session.user.id + ":" + (memoFocus.id ?? "list")} token={session.accessToken} userId={session.user.id}
         initialId={memoFocus.id} onClose={() => setMemoFocus(undefined)} /> : null}
+      {suggestionFocus?.userId === session.user.id ? <Suspense fallback={null}>
+        <LeadershipSuggestionsDialog key={`${session.user.id}:${suggestionFocus.id ?? ""}`}
+          token={session.accessToken} people={displayPeople} initialId={suggestionFocus.id}
+          onClose={() => setSuggestionFocus(undefined)} />
+      </Suspense> : null}
       {supportOpen ? (
         <Suspense fallback={null}>
         <SupportDialog
