@@ -56,7 +56,7 @@ async def test_admin_can_suspend_and_restore_own_rights_across_refresh() -> None
         assert full.status_code == 200, full.text
         assert full.json()["currentUser"]["adminModeEnabled"] is True
         assert full.json()["ownerConsoleUrl"] == settings.owner_console_origin
-        assert full.headers["Cache-Control"] == "private, no-store"
+        assert full.headers["Cache-Control"] == "no-store"
         assert full.json()["tasks"]
         denied = await client.put("/api/v1/auth/admin-mode", headers=employee_headers,
                                   json={"enabled": True})
