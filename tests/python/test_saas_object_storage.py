@@ -2,6 +2,7 @@
 
 import asyncio
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 
@@ -93,3 +94,16 @@ def test_expired_tenant_can_read_existing_files_and_probe_an_existing_bucket(mon
     response.close.assert_called_once()
     response.release_conn.assert_called_once()
     client.make_bucket.assert_not_called()
+
+
+def test_expiry_allows_only_internal_document_rollback_cleanup(monkeypatch):
+    storage, client = storage_and_client(monkeypatch)
+    staged = f"workspace-documents/{uuid4()}/{uuid4()}"
+    with pytest.raises(TenantWriteDisabled):
+        asyncio.run(storage.delete(staged))
+    with pytest.raises(object_storage.ObjectStorageError, match="Invalid document staging key"):
+        asyncio.run(storage.discard_uncommitted_document(f"attachments/{uuid4()}/{uuid4()}"))
+    client.remove_object.assert_not_called()
+
+    asyncio.run(storage.discard_uncommitted_document(staged))
+    client.remove_object.assert_called_once_with("workspace-files", staged)

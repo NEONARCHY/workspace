@@ -10,6 +10,7 @@ import "./admin-management-iteration-14.css";
 import { useTabFocusMode } from "./useTabFocusMode";
 import { WorkspaceSelect as Select } from "./WorkspaceSelect";
 import { useAutoDismissFeedback } from "./useAutoDismissFeedback";
+import { isSaasBuild } from "./workspace-runtime";
 
 import { deleteModuleAccessRule, setModuleAccessRule, setRegionalAssistantAccess } from "./workspace-api";
 
@@ -25,6 +26,9 @@ function defaults(role = "employee", moduleKey = ""): ModulePermissionSet {
   const admin = role === "admin" || role === "superadmin";
   if (moduleKey === "team_overview" && !admin) {
     return { view: false, create: false, edit: false, approve: false, admin: false };
+  }
+  if (moduleKey === "incoming_letters" && !admin && isSaasBuild()) {
+    return { view: true, create: false, edit: false, approve: false, admin: false };
   }
   return { view: true, create: true, edit: true, approve: true, admin };
 }

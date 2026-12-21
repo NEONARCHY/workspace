@@ -15,6 +15,7 @@ import { ApiHttpError, loadAIReferentIncomingRegistry, loadEdoIncomingLetters, l
 import { buildPersonalHome, homeDate, homePeriod, rankHomePanels, timestamp, type HomePanelKey, type HomeTarget, type HomeWorkspace } from "./personal-home";
 import "./personal-home.css";
 import { personalGreetingName } from "./personal-greeting-name";
+import { isSaasBuild } from "./workspace-runtime";
 
 interface Props {
   readonly variant?: "home" | "team-supplement";
@@ -95,8 +96,9 @@ export function PersonalHomeView({ variant = "home", token, workspace, canView, 
   const [efficiency, retryEfficiency] = useResource(identity + ":" + period, !teamSupplement, efficiencyLoader, revision);
   const [recognition, retryRecognition] = useResource(identity, !teamSupplement, recognitionLoader, revision);
   const [reactions, retryReactions] = useResource(identity, !teamSupplement && canView("messenger"), reactionLoader, revision);
+  const canViewLegacyEdo = !isSaasBuild() && canView("incoming_letters");
   const [referent, retryReferent] = useResource(identity, canView("ai_referent"), referentLoader, revision);
-  const [edo, retryEdo] = useResource(identity, canView("incoming_letters"), edoLoader, revision);
+  const [edo, retryEdo] = useResource(identity, canViewLegacyEdo, edoLoader, revision);
   const [projects, retryProjects] = useResource(identity, canView("project_hub"), projectLoader, revision);
   const projectsLoading = canView("project_hub") && !projects;
   const hubProjects = projects?.data?.projects;
@@ -133,9 +135,8 @@ export function PersonalHomeView({ variant = "home", token, workspace, canView, 
   const edoError = edo?.error ?? (edo?.data && !personalEdo
     ? "Не удалось подтвердить личную область писем. Обновите данные или обратитесь к администратору."
     : undefined);
-  const mailLoading = (canView("ai_referent") && !referent)
-    || (canView("incoming_letters") && !edo);
-  const canViewMail = canView("ai_referent") || canView("incoming_letters");
+  const mailLoading = (canView("ai_referent") && !referent) || (canViewLegacyEdo && !edo);
+  const canViewMail = canView("ai_referent") || canViewLegacyEdo;
   const { unread, important, firstActionNotice } = useMemo(() => ({
     unread: data.notifications.filter(n => !n.readAt).length,
     important: data.notifications.filter(n => n.requiresAction && !n.resolvedAt).length,

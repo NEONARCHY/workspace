@@ -1,6 +1,9 @@
 import type { MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
 import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
-import type { IncomingDocumentAssign, IncomingDocumentDetail, IncomingDocumentFilter, IncomingDocumentPage } from "@yuksalish/contracts";
+import type {
+  DocumentRegistryDirection, DocumentRegistryRegistration, IncomingDocumentAssign, IncomingDocumentDetail,
+  IncomingDocumentFilter, IncomingDocumentPage,
+} from "@yuksalish/contracts";
 import type { OfficePreviewResult } from "./file-viewer-kind";
 import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
 import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
@@ -312,10 +315,26 @@ export function downloadEdoIncomingAttachment(
   }, (response) => response.blob(), 120_000);
 }
 
-export function loadIncomingDocuments(token: string, query: string, category: IncomingDocumentFilter, offset: number, signal?: AbortSignal, personal = false) {
+export function loadIncomingDocuments(
+  token: string, query: string, category: IncomingDocumentFilter, offset: number,
+  signal?: AbortSignal, personal = false, direction?: DocumentRegistryDirection,
+) {
   const params = new URLSearchParams({ q: query, category, offset: String(offset), limit: "30" });
   if (personal) params.set("personal", "true");
+  if (direction) params.set("direction", direction);
   return apiRequest<IncomingDocumentPage>(`/incoming-documents?${params}`, { signal, cache: "no-store" }, token);
+}
+
+export function registerDocument(token: string, registration: DocumentRegistryRegistration, files: readonly File[]) {
+  const body = new FormData();
+  body.set("operation_id", registration.operationId);
+  body.set("direction", registration.direction);
+  body.set("number", registration.number);
+  body.set("subject", registration.subject);
+  body.set("counterparty", registration.counterparty);
+  body.set("registration_date", registration.registrationDate);
+  for (const file of files) body.append("files", file);
+  return apiRequest<IncomingDocumentDetail>("/incoming-documents", { method: "POST", body }, token, 120_000);
 }
 
 export function loadIncomingDocument(token: string, id: string, signal?: AbortSignal) {
@@ -1047,7 +1066,7 @@ async function apiRequest<T>(
   if (workspacePlatform.kind === "electron") {
     headers.set("X-Desktop-Version", workspacePlatform.version);
   }
-  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (options.body !== undefined && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return boundedRequest(`${getApiBaseUrl()}/api/v1${path}`, { ...options, headers }, readResponse ?? (async (response) =>
     response.status === 204 ? undefined as T : await response.json() as T), timeout);

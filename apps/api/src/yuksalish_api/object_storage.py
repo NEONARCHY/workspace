@@ -1,4 +1,5 @@
 import asyncio
+import re
 from io import BytesIO
 from typing import Protocol
 
@@ -13,6 +14,17 @@ class ObjectStorageError(RuntimeError):
     pass
 
 
+_UUID_SEGMENT = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+_DOCUMENT_STAGING_KEY = re.compile(
+    rf"(?:workspace-documents|incoming-execution)/{_UUID_SEGMENT}/{_UUID_SEGMENT}",
+)
+
+
+def _ensure_document_staging_key(key: str) -> None:
+    if _DOCUMENT_STAGING_KEY.fullmatch(key) is None:
+        raise ObjectStorageError("Invalid document staging key")
+
+
 class ObjectStorage(Protocol):
     async def ensure_ready(self) -> None: ...
 
@@ -21,6 +33,8 @@ class ObjectStorage(Protocol):
     async def get(self, key: str) -> bytes: ...
 
     async def delete(self, key: str) -> None: ...
+
+    async def discard_uncommitted_document(self, key: str) -> None: ...
 
     async def copy(self, source_key: str, target_key: str) -> None: ...
 
@@ -83,8 +97,17 @@ class MinioObjectStorage:
             raise ObjectStorageError("File could not be read") from error
 
     async def delete(self, key: str) -> None:
+        await self._remove(key, require_writable=True)
+
+    async def discard_uncommitted_document(self, key: str) -> None:
+        # Callers pass only random keys stored by a transaction that did not commit.
+        _ensure_document_staging_key(key)
+        await self._remove(key, require_writable=False)
+
+    async def _remove(self, key: str, *, require_writable: bool) -> None:
         def remove() -> None:
-            self._require_writable()
+            if require_writable:
+                self._require_writable()
             self._client.remove_object(self._bucket, key)
 
         try:
@@ -126,6 +149,10 @@ class InMemoryObjectStorage:
 
     async def delete(self, key: str) -> None:
         self._objects.pop(key, None)
+
+    async def discard_uncommitted_document(self, key: str) -> None:
+        _ensure_document_staging_key(key)
+        await self.delete(key)
 
     async def copy(self, source_key: str, target_key: str) -> None:
         self._objects[target_key] = await self.get(source_key)

@@ -61,6 +61,16 @@ PUBLIC_MODULES = frozenset(
         "employees",
     }
 )
+PROVISION_PROFILES = {
+    "documents-pilot": (
+        "calendar",
+        "employees",
+        "home",
+        "incoming_letters",
+        "tasks",
+        "team_overview",
+    ),
+}
 POLICY_FIELDS = frozenset(
     {
         "tenantId",
@@ -764,8 +774,14 @@ def parser() -> argparse.ArgumentParser:
         "preview-image",
     ):
         create.add_argument("--" + name, required=True)
-    create.add_argument("--enabled-module", dest="enabled_modules", action="append", default=[])
+    module_selection = create.add_mutually_exclusive_group()
+    module_selection.add_argument("--profile", choices=PROVISION_PROFILES)
+    module_selection.add_argument(
+        "--enabled-module", dest="enabled_modules", action="append", default=[]
+    )
     create.add_argument("--trusted-keys", dest="public_keys", type=Path, required=True)
+    preview = commands.add_parser("profile", help="Show the modules in a provisioning profile")
+    preview.add_argument("name", choices=PROVISION_PROFILES)
     extend = commands.add_parser("renew", help="Atomically advance one signed subscription")
     extend.add_argument("--tenant-dir", type=Path, required=True)
     renewal_period = extend.add_mutually_exclusive_group(required=True)
@@ -793,8 +809,14 @@ def main(argv: list[str] | None = None) -> int:
             directory = create_owner_key(**arguments)
             print(f"Encrypted owner key and public key created in {directory}")
         elif command == "provision":
+            profile = arguments.pop("profile")
+            if profile is not None:
+                arguments["enabled_modules"] = list(PROVISION_PROFILES[profile])
             directory = provision(**arguments)
             print(f"Tenant bundle created in {directory}; no services were started")
+        elif command == "profile":
+            name = arguments["name"]
+            print(json.dumps({"name": name, "enabledModules": PROVISION_PROFILES[name]}, indent=2))
         elif command == "renew":
             payload = renew(**arguments)
             print(f"Subscription revision {payload['revision']} signed for {payload['tenantId']}")

@@ -54,7 +54,9 @@ import "./calendar-ux.css";
 
 interface CalendarViewProps {
   readonly token?: string;
+  readonly readOnly?: boolean;
   readonly canLinkProjects?: boolean;
+  readonly canViewPaymentRequests?: boolean;
   readonly canInviteCalendarAudience?: boolean;
   readonly focusEventId?: string;
   readonly createFromChat?: {
@@ -189,7 +191,9 @@ function editDraft(event: CalendarEvent): CalendarEventInput {
 
 export function CalendarView({
   token = "",
+  readOnly = false,
   canLinkProjects = false,
+  canViewPaymentRequests = true,
   canInviteCalendarAudience = false,
   focusEventId,
   createFromChat,
@@ -386,7 +390,7 @@ export function CalendarView({
   const selectedDayItems = useMemo(() => itemsByDay.get(dayKey(selectedDay)) ?? calendarItemsOnDay(schedule, selectedDay, filters), [itemsByDay, schedule, selectedDay, filters]);
 
   useEffect(() => {
-    if (!createFromChat || createFromChat.key === lastChatDraftKey.current) return;
+    if (readOnly || !createFromChat || createFromChat.key === lastChatDraftKey.current) return;
     lastChatDraftKey.current = createFromChat.key;
     const today = new Date();
     setMonth(new Date(today.getFullYear(), today.getMonth(), 1));
@@ -400,7 +404,7 @@ export function CalendarView({
     setPreparedTasks([]);
     setPreparedPayment(undefined);
     setError("");
-  }, [createFromChat, currentUserId]);
+  }, [createFromChat, currentUserId, readOnly]);
 
   const chooseDay = (day: Date, showAgenda = false) => {
     setSelectedDay(startOfDay(day));
@@ -420,7 +424,7 @@ export function CalendarView({
   };
 
   const createForDay = (day: Date) => {
-    if (isPastDay(day)) return;
+    if (readOnly || isPastDay(day)) return;
     setSelectedDay(startOfDay(day));
     setSelected(undefined);
     setDraft(emptyDraft(currentUserId, day));
@@ -468,7 +472,7 @@ export function CalendarView({
   };
 
   const save = async () => {
-    if (!draft?.title.trim() || busy) return;
+    if (readOnly || !draft?.title.trim() || busy) return;
     const start = new Date(draft.startsAt);
     const end = new Date(draft.endsAt);
     if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
@@ -688,9 +692,9 @@ export function CalendarView({
       </div>
       <div className="calendar-day-summary">
         <span>{selectedDayItems.length}</span><p>записей в расписании</p>
-        {!selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} appearance="primary" icon={<Add24Regular />} onClick={() => createForDay(selectedDay)}>Добавить</Button> : null}
+        {!readOnly && !selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} appearance="primary" icon={<Add24Regular />} onClick={() => createForDay(selectedDay)}>Добавить</Button> : null}
       </div>
-      {selectedDayIsPast ? <WorkspaceNotice tone="info" className="calendar-past-note">Новые события задним числом недоступны. Уже созданные события можно открыть и изменить.</WorkspaceNotice> : null}
+      {!readOnly && selectedDayIsPast ? <WorkspaceNotice tone="info" className="calendar-past-note">Новые события задним числом недоступны. Уже созданные события можно открыть и изменить.</WorkspaceNotice> : null}
       <ProgressiveCalendarAgenda total={selectedDayItems.length} resetKey={JSON.stringify([dayKey(selectedDay), filters])} disabled={Boolean(draft) || busy}>
         {shown => selectedDayItems.length ? <CalendarSchedule items={selectedDayItems.slice(0, shown)} currentUserId={currentUserId} disabled={Boolean(draft) || busy}
           people={people} onEvent={openScheduleEvent} onZoom={openZoomEvent} /> : <div className="calendar-empty">
@@ -698,7 +702,7 @@ export function CalendarView({
           <h3>{hasFilters ? "Нет событий по фильтрам" : selectedDayIsPast ? "День без событий" : "Пока свободно"}</h3>
           <p>{hasFilters ? "Это результат поиска, а не подтверждение свободного времени. Попробуйте изменить фильтры." : selectedDayIsPast ? "На эту дату событий не было." : "Выберите удобное время и добавьте событие."}</p>
           {hasFilters && <Button disabled={Boolean(draft) || busy} onClick={resetFilters}>Сбросить фильтры</Button>}
-          {!selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} onClick={() => createForDay(selectedDay)}>Создать событие</Button> : null}
+          {!readOnly && !selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} onClick={() => createForDay(selectedDay)}>Создать событие</Button> : null}
         </div>}
       </ProgressiveCalendarAgenda>
     </div>
@@ -706,7 +710,7 @@ export function CalendarView({
   return (
     <section ref={frameRef} className={`workspace-view workspace-queue calendar-view calendar-ux ${agendaCompact ? "calendar-agenda-compact" : "calendar-agenda-inline"}${agendaDense ? " calendar-agenda-dense" : ""}${view === "list" ? " calendar-tiles-mode" : ""}`} aria-label="Календарь">
       <CalendarFilters value={filters} onChange={changeFilters} onReset={resetFilters}
-        people={people} token={token} currentUserId={currentUserId} disabled={Boolean(draft) || busy} actions={<Button
+        people={people} token={token} currentUserId={currentUserId} disabled={Boolean(draft) || busy} actions={!readOnly && <Button
               className="calendar-new-event"
               appearance="primary"
               icon={<Add24Regular />}
@@ -963,7 +967,7 @@ export function CalendarView({
             <div className="calendar-linked-records">
               <div className="calendar-linked-records-heading">
                 <span>Внутренние задачи</span>
-                {selected.canEdit && selected.status === "scheduled" && onCreateTask ? (
+                {!readOnly && selected.canEdit && selected.status === "scheduled" && onCreateTask ? (
                   <Button appearance="secondary" size="small" onClick={() => setTaskComposerEvent(selected)}>+ Внутренняя задача</Button>
                 ) : null}
               </div>
@@ -974,10 +978,10 @@ export function CalendarView({
                 </button>
               )) : <p>Задач пока нет.</p>}
             </div>
-            <div className="calendar-linked-records">
+            {canViewPaymentRequests && <div className="calendar-linked-records">
               <div className="calendar-linked-records-heading">
                 <span>Заявки на оплату</span>
-                {selected.canEdit && selected.status === "scheduled"
+                {!readOnly && selected.canEdit && selected.status === "scheduled"
                   && ["meeting", "general"].includes(selected.eventType)
                   && Date.parse(selected.endsAt) > calendarNow
                   && canCreatePaymentRequest && onCreatePayment ? (
@@ -990,9 +994,9 @@ export function CalendarView({
                   <span>{request.stageLabel}</span>
                 </div>
               )) : <p>Заявок пока нет.</p>}
-            </div>
+            </div>}
             {selected.status === "cancelled" ? <span className="calendar-cancelled">Событие отменено</span> : null}
-            {selected.canEdit && selected.status === "scheduled" ? (
+            {!readOnly && selected.canEdit && selected.status === "scheduled" ? (
               <div className="calendar-form-actions">
                 <Button appearance="primary" disabled={busy} onClick={() => { setError(""); setDraft(editDraft(selected)); }}>Изменить</Button>
                 <Button appearance="subtle" disabled={busy} onClick={() => void cancel(selected)}>Отменить событие</Button>
@@ -1001,9 +1005,9 @@ export function CalendarView({
             {ownAttendance && selected.status === "scheduled" && selected.organizerUserId !== currentUserId ? (
               <div className="calendar-form-actions" aria-label="Ответ на приглашение">
                 {ownAttendance === "accepted" ? <span className="calendar-attendance-confirmed" role="status">{selected.eventType === "trip" && !selected.canRespond ? "Участие в поездке утверждено" : "Вы подтвердили участие"}</span>
-                  : <Button appearance="primary" disabled={busy || !selected.canRespond} onClick={() => void respond(selected, "accepted")}>Подтвердить участие</Button>}
+                  : !readOnly && <Button appearance="primary" disabled={busy || !selected.canRespond} onClick={() => void respond(selected, "accepted")}>Подтвердить участие</Button>}
                 {ownAttendance === "declined" ? <span className="calendar-attendance-declined" role="status">Вы отказались от участия</span>
-                  : selected.canRespond ? <Button appearance="subtle" disabled={busy} onClick={() => void respond(selected, "declined")}>Отказаться</Button> : null}
+                  : !readOnly && selected.canRespond ? <Button appearance="subtle" disabled={busy} onClick={() => void respond(selected, "declined")}>Отказаться</Button> : null}
               </div>
             ) : null}
           </div>

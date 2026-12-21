@@ -1,11 +1,15 @@
 """Local document registry and explicit assignment contracts."""
 
-from datetime import datetime
+import re
+from datetime import date, datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from .workspace_schemas import ApiModel, AttachmentResponse, TaskReturnResponse, TaskStatus
+
+DocumentDirection = Literal["incoming", "outgoing"]
 
 
 class IncomingExecution(ApiModel):
@@ -27,6 +31,8 @@ class IncomingDocument(ApiModel):
     registered_at: datetime | None = None
     added_at: datetime | None = None
     source: str
+    direction: DocumentDirection = "incoming"
+    registration_date: date | None = None
     files_expected: bool = False
     execution: IncomingExecution | None = None
     can_assign: bool = False
@@ -62,6 +68,32 @@ class IncomingDocumentPage(ApiModel):
     total: int
     offset: int
     limit: int
+    can_register: bool = False
+
+
+class RegisterDocument(ApiModel):
+    operation_id: UUID
+    direction: DocumentDirection
+    number: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    subject: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    counterparty: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+    ]
+    registration_date: date
+
+    @field_validator("registration_date", mode="before")
+    @classmethod
+    def require_calendar_date(cls, value: object) -> str:
+        if not isinstance(value, str) or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) is None:
+            raise ValueError("Укажите календарную дату")
+        return value
+
+    @field_validator("number", "subject", "counterparty")
+    @classmethod
+    def require_printable_text(cls, value: str) -> str:
+        if not value.isprintable():
+            raise ValueError("Текст содержит недопустимые символы")
+        return value
 
 
 class IncomingDocumentAssign(ApiModel):
