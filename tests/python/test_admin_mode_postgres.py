@@ -1,6 +1,6 @@
 import os
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -37,9 +37,26 @@ async def test_admin_can_suspend_and_restore_own_rights_across_refresh() -> None
         headers = {"Authorization": f"Bearer {session['accessToken']}"}
         other_headers = {"Authorization": f"Bearer {other['accessToken']}"}
         employee_headers = {"Authorization": f"Bearer {employee['accessToken']}"}
+        settings = app.state.settings
+        settings.owner_console_origin = "https://owners.example.invalid"
+        settings.owner_console_user_ids = frozenset({uuid4(), UUID(employee["user"]["id"])})
+        unlisted = await client.get("/api/v1/workspace/bootstrap", headers=headers)
+        assert unlisted.status_code == 200, unlisted.text
+        assert unlisted.json()["ownerConsoleUrl"] is None
+
+        settings.owner_console_user_ids = frozenset({
+            UUID(session["user"]["id"]), UUID(employee["user"]["id"]),
+        })
+        employee_workspace = await client.get(
+            "/api/v1/workspace/bootstrap", headers=employee_headers,
+        )
+        assert employee_workspace.status_code == 200, employee_workspace.text
+        assert employee_workspace.json()["ownerConsoleUrl"] is None
         full = await client.get("/api/v1/workspace/bootstrap", headers=headers)
         assert full.status_code == 200, full.text
         assert full.json()["currentUser"]["adminModeEnabled"] is True
+        assert full.json()["ownerConsoleUrl"] == settings.owner_console_origin
+        assert full.headers["Cache-Control"] == "private, no-store"
         assert full.json()["tasks"]
         denied = await client.put("/api/v1/auth/admin-mode", headers=employee_headers,
                                   json={"enabled": True})
@@ -56,6 +73,7 @@ async def test_admin_can_suspend_and_restore_own_rights_across_refresh() -> None
         normal = await client.get("/api/v1/workspace/bootstrap", headers=headers)
         assert normal.status_code == 200, normal.text
         assert normal.json()["currentUser"]["adminModeEnabled"] is False
+        assert normal.json()["ownerConsoleUrl"] is None
         assert next(person for person in normal.json()["people"]
                     if person["id"] == session["user"]["id"])["role"] == "employee"
         # The seeded administrator is also the chairman. Disabling the admin
@@ -84,6 +102,7 @@ async def test_admin_can_suspend_and_restore_own_rights_across_refresh() -> None
         assert restored.status_code == 200, restored.text
         assert restored.json()["role"] == "admin"
         restored_data = await client.get("/api/v1/workspace/bootstrap", headers=renewed_headers)
+        assert restored_data.json()["ownerConsoleUrl"] == settings.owner_console_origin
         assert {task["id"] for task in restored_data.json()["tasks"]} == {
             task["id"] for task in full.json()["tasks"]
         }
@@ -103,6 +122,24 @@ async def test_admin_can_suspend_and_restore_own_rights_across_refresh() -> None
                 audit_events.c.action == "auth.admin_mode_changed",
             ).order_by(audit_events.c.created_at))).scalars().all()
             assert [item["enabled"] for item in actions][-2:] == [False, True]
+
+
+def test_owner_console_requires_an_internal_deployment_and_separate_https_origin() -> None:
+    owner_ids = frozenset({uuid4(), uuid4()})
+    settings = Settings(
+        _env_file=None, owner_console_user_ids=owner_ids,
+        owner_console_origin="https://owners.example.invalid/",
+    )
+    assert settings.internal_owner_console_url == "https://owners.example.invalid"
+    for changes in (
+        {"saas_enabled": True},
+        {"owner_console_origin": "http://owners.example.invalid"},
+        {"owner_console_origin": "https://someone@owners.example.invalid"},
+        {"owner_console_origin": "https://owners.example.invalid/other"},
+        {"owner_console_user_ids": frozenset({uuid4()})},
+        {"cors_origins": ["https://owners.example.invalid"]},
+    ):
+        assert settings.model_copy(update=changes).internal_owner_console_url is None
 
 
 @pytest.mark.anyio

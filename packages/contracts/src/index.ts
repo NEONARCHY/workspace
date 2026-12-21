@@ -2792,6 +2792,7 @@ export interface WorkspaceBootstrap {
   /** Older APIs omit this capability, so bulk invitations remain hidden. */
   readonly canInviteCalendarAudience?: boolean;
   readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];

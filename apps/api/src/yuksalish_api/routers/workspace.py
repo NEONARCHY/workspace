@@ -272,18 +272,31 @@ def _safe_file_name(value: str) -> str:
 
 @router.get("/workspace/bootstrap", response_model=WorkspaceBootstrapResponse)
 async def workspace_bootstrap(
+    request: Request,
+    response: Response,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
     include_message_history: Annotated[bool, Query(alias="includeMessageHistory")] = True,
     approval_archive: Annotated[Literal["windowed"] | None, Query(alias="approvalArchive")] = None,
 ) -> WorkspaceBootstrapResponse:
+    response.headers["Cache-Control"] = "private, no-store"
     try:
-        return await load_workspace(
+        workspace = await load_workspace(
             connection, current_user, include_message_history=include_message_history,
             windowed_approval_archive=approval_archive == "windowed",
         )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
+    settings = request.app.state.settings
+    console_url = settings.internal_owner_console_url
+    if (
+        console_url
+        and console_url != f"https://{request.url.hostname}"
+        and current_user.role in {"admin", "superadmin"}
+        and current_user.id in settings.owner_console_user_ids
+    ):
+        workspace.owner_console_url = console_url
+    return workspace
 
 
 @router.get("/efficiency", response_model=EfficiencyOverviewResponse)

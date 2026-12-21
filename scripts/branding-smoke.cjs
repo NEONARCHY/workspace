@@ -41,7 +41,7 @@ async function main() {
     else await page.setViewportSize({ width, height });
     await stable();
   };
-  const inspectLogo = async (selector, variant) => {
+  const inspectLogo = async (selector) => {
     await page.waitForFunction((selector) => {
       const img = document.querySelector(selector);
       return img?.complete && img.naturalWidth > 0;
@@ -51,12 +51,12 @@ async function main() {
       return { source: img.currentSrc, alt: img.alt, naturalWidth: img.naturalWidth, naturalHeight: img.naturalHeight, width: rect.width, height: rect.height, left: rect.left, right: rect.right, viewport: innerWidth };
     });
     assert.equal(logo.alt, "Yuksalish");
-    assert.equal(logo.naturalWidth, 3058);
-    assert.equal(logo.naturalHeight, 1010);
-    assert(logo.source.includes(`yuksalish-logo-${variant}`));
+    assert.equal(logo.naturalWidth, 1907);
+    assert.equal(logo.naturalHeight, 825);
+    assert(logo.source.includes("yuksalish-logo"));
     assert(native ? logo.source.startsWith("file:") : new URL(logo.source).origin === origin);
     assert(logo.width > 50 && logo.height > 10, `${selector}: legible size`);
-    assert(Math.abs(logo.width / logo.height - 3058 / 1010) < 0.02, `${selector}: preserved proportions`);
+    assert(Math.abs(logo.width / logo.height - 1907 / 825) < 0.02, `${selector}: preserved proportions`);
     assert(logo.left >= 0 && logo.right <= logo.viewport + 1, `${selector}: inside window`);
   };
   const inspectLayout = async () => {
@@ -67,7 +67,7 @@ async function main() {
     assert.deepEqual(issues, [], "no branding/header/form overflow");
   };
   const inspectAlignment = async () => {
-    const offsets = await page.locator(".auth-brand").evaluate((img) => {
+    const offset = await page.locator(".auth-brand").evaluate((img) => {
       const canvas = document.createElement("canvas");
       canvas.width = img.naturalWidth;
       canvas.height = img.naturalHeight;
@@ -75,16 +75,21 @@ async function main() {
       context.drawImage(img, 0, 0);
       const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
       let left = canvas.width;
+      let right = 0;
       for (let y = 0; y < canvas.height; y++) {
-        for (let x = 0; x < left; x++) {
-          if (data[(y * canvas.width + x) * 4 + 3] > 127) { left = x; break; }
+        for (let x = 0; x < canvas.width; x++) {
+          if (data[(y * canvas.width + x) * 4 + 3] > 127) {
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+          }
         }
       }
       const rect = img.getBoundingClientRect();
-      const visibleLeft = rect.left + rect.width * left / canvas.width;
-      return [".auth-kicker", ".auth-intro h1"].map((selector) => visibleLeft - document.querySelector(selector).getBoundingClientRect().left);
+      const visibleCenter = rect.left + rect.width * (left + right + 1) / (2 * canvas.width);
+      const intro = img.closest(".auth-intro").getBoundingClientRect();
+      return visibleCenter - (intro.left + intro.width / 2);
     });
-    assert(offsets.every((offset) => Math.abs(offset) < 1), `visible logo edge aligns with text: ${offsets}`);
+    assert(Math.abs(offset) < 1, `visible logo is horizontally centered: ${offset}`);
   };
   const inspectHeader = async () => {
     assert.equal(await page.locator(".global-bar img,.brand-lockup,.header-brand").count(), 0, "no duplicate header branding");
@@ -108,7 +113,7 @@ async function main() {
         clearance: logo.top - header.getBoundingClientRect().top,
       };
     });
-    assert(Math.abs(alignment.offset + 5) < 0.5, "rail logo raised 5 px relative to unchanged menu button");
+    assert(Math.abs(alignment.offset) < 1, "rail logo and menu button are vertically aligned");
     assert(alignment.clearance >= 0, "rail logo remains inside its header");
   };
   try {
@@ -120,7 +125,7 @@ async function main() {
         await page.getByRole("button", { name: mode, exact: true }).click();
         assert.equal(await page.getByText(/Сообщения, задачи и согласования доступны только после входа/).count(), 0);
         assert.equal(await page.getByText(/получает отдельную отзываемую сессию/).count(), 0);
-        await inspectLogo(".auth-brand", "white");
+        await inspectLogo(".auth-brand");
         await inspectAlignment();
         await inspectLayout();
         checks.push(`${width} login/${mode}`);
@@ -141,7 +146,7 @@ async function main() {
         await stable();
         assert.equal(await page.locator(".rail-brand").isVisible(), !collapsed);
         if (!collapsed) {
-          await inspectLogo(".rail-brand", "color");
+          await inspectLogo(".rail-brand");
           await inspectRailAlignment();
         }
         await inspectHeader();
