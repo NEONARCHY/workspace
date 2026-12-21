@@ -39,6 +39,10 @@ class TaskProposalResponse(ApiModel):
     import_source_key: str | None = None
 
 
+class TaskProposalContext(ApiModel):
+    chairman_author_id: str | None = None
+
+
 class TaskProposalImportContext(ApiModel):
     can_import: bool
     chair_user_id: str | None = None

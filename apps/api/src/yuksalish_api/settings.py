@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     saas_trusted_public_keys: dict[str, str] = Field(default_factory=dict)
     owner_console_origin: str = ""
     owner_console_user_ids: frozenset[UUID] = Field(default_factory=frozenset)
+    chairman_task_proposer_ids: list[UUID] = Field(default_factory=list)
     chairman_memo_requester_ids: list[UUID] = Field(default_factory=list)
     telegram_notifications_mode: Literal["off", "preview", "live"] = "off"
     telegram_notifications_bridge_token: SecretStr = SecretStr("")
