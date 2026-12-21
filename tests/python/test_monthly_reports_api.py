@@ -1,6 +1,7 @@
 """HTTP limits, authenticated assets and failure behavior without live credentials."""
 
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -186,3 +187,19 @@ def test_calendar_commit_failure_cannot_report_http_success(monthly_api, monkeyp
     connection.commit.side_effect = RuntimeError("synthetic commit failure")
     with pytest.raises(RuntimeError, match="synthetic commit failure"):
         client.put("/monthly-reports/calendar/days", json=payload)
+
+def test_annual_template_is_the_attached_docx_and_requires_module_access(monthly_api):
+    client, _, _, guard, _, _ = monthly_api
+    response = client.get("/monthly-reports/annual/template")
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="Yillik_hisobot_2026_shakli.docx"'
+    )
+    assert sha256(response.content).hexdigest() == (
+        "08a25df475950ccad50aef46c3c9f23fa7bd607fa8aac4bd2b51480d9939b7a6"
+    )
+    assert request_module_action("/api/v1/monthly-reports/annual/submit", "POST") == (
+        "ai_monthly_reports", "create",
+    )
+    guard.side_effect = HTTPException(403, "Module denied")
+    assert client.get("/monthly-reports/annual/template").status_code == 403

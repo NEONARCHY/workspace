@@ -26,14 +26,14 @@ import "./monthly-reports.css";
 export function monthlyLabel(month: string) {
   return formatRussianDate(new Date(`${month}T12:00:00Z`), { month: "long", year: "numeric", timeZone: "Asia/Tashkent" });
 }
-function saveBlob(blob: Blob, name: string) {
+export function saveReportBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url; link.download = name; link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 export async function downloadMonthlyTemplate(token: string) {
-  saveBlob(await loadMonthlyReportTemplate(token), "oylik-hisobot.docx");
+  saveReportBlob(await loadMonthlyReportTemplate(token), "oylik-hisobot.docx");
 }
 
 export function MonthlyReportsView({ token, resource, open, onClose, onAfterClose }: {
@@ -83,7 +83,7 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
     await refresh();
   });
   const download = (report: MonthlyReport, file: MonthlyReportFile) => run(async () => {
-    saveBlob(await loadMonthlyReportFile(token, report.id, file.id), file.name);
+    saveReportBlob(await loadMonthlyReportFile(token, report.id, file.id), file.name);
   });
   const history = data?.reports.filter(report => report.month === month) ?? [];
   const changeMonth = (value: string) => {

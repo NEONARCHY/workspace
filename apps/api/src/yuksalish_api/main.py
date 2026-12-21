@@ -14,6 +14,7 @@ from starlette.middleware.base import RequestResponseEndpoint
 from . import __version__
 from .absence_service import materialize_sick_document_notifications
 from .ai_referent_agent_service import expire_jobs
+from .annual_report_service import materialize_annual_report_reminders
 from .birthday_service import materialize_birthdays
 from .connector.event_relay import relay_events
 from .context_service import ContextDataService
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         if not tenant_is_saas(runtime_settings):
                             created += await materialize_hisobot_reminders(connection)
                             created += await materialize_monthly_reports(connection)
+                            created += await materialize_annual_report_reminders(connection)
                         if tenant_can_write(runtime_settings, "employees"):
                             created += await materialize_birthdays(connection)
                         if tenant_can_write(runtime_settings, "absences"):

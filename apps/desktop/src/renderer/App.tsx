@@ -1,3 +1,5 @@
+import { annualReport2026NotificationTarget } from "@yuksalish/contracts";
+import { ReportsSection } from "./AnnualReportsView";
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
 import type { ApprovalRequestLink, WorkspaceApprovalArchiveCounts } from "@yuksalish/contracts";
 import { approvalRequestLink, isArchivedPayment, mergeActiveApprovalRequests, mergeActiveTripRequests } from "./approval-archive-state";
@@ -2764,7 +2766,9 @@ export function App() {
                 incomingDraft={hisobotIncoming?.userId === workspace.currentUser.id ? hisobotIncoming.draft : undefined}
                 onDraftHandled={() => setHisobotIncoming(undefined)} />
             ) : null}
-            {displayedSection === "ai_monthly_reports" ? <MonthlyReportsView key={session.user.id} token={session.accessToken} resource={monthlyReports} /> : null}
+            {displayedSection === "ai_monthly_reports" ? <ReportsSection key={session.user.id} token={session.accessToken} resource={monthlyReports}
+              annualFocusRevision={focusTarget?.section === "ai_monthly_reports" && focusTarget.entityId === annualReport2026NotificationTarget
+                ? focusTarget.revision : undefined} /> : null}
             {displayedSection === "telegram_access" && isAdmin ? (
               <TelegramAccessView token={session.accessToken} departments={workspace.departments} />
             ) : null}

@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MonthlyOverview } from "@yuksalish/contracts";
-import { loadMonthlyReports } from "./workspace-api";
+import { loadAnnualReport, loadMonthlyReports } from "./workspace-api";
 
-export function useMonthlyReports(token: string | undefined, enabled: boolean) {
-  const [state, setState] = useState<{ token: string; data?: MonthlyOverview; error?: string }>();
+function useReportResource<T>(token: string | undefined, enabled: boolean, load: (token: string, signal: AbortSignal) => Promise<T>) {
+  const [state, setState] = useState<{ token: string; data?: T; error?: string }>();
   const requests = useRef<{ generation: number; controller?: AbortController }>({ generation: 0 });
   const refresh = useCallback(async () => {
     if (!token || !enabled) return;
@@ -12,14 +11,14 @@ export function useMonthlyReports(token: string | undefined, enabled: boolean) {
     requests.current.controller = controller;
     const current = ++requests.current.generation;
     try {
-      const data = await loadMonthlyReports(token, controller.signal);
+      const data = await load(token, controller.signal);
       if (!controller.signal.aborted && requests.current.generation === current) setState({ token, data });
     } catch (error) {
       if (!controller.signal.aborted && requests.current.generation === current) setState(previous => ({ token,
         data: previous?.token === token ? previous.data : undefined,
         error: error instanceof Error ? error.message : "Не удалось загрузить отчёты" }));
     } finally { if (requests.current.controller === controller) requests.current.controller = undefined; }
-  }, [token, enabled]);
+  }, [token, enabled, load]);
   useEffect(() => {
     if (!enabled || !token) return;
     const pending = requests.current;
@@ -33,6 +32,11 @@ export function useMonthlyReports(token: string | undefined, enabled: boolean) {
   const current = enabled && state?.token === token ? state : undefined;
   return { data: current?.data, error: current?.error, loading: enabled && !current, refresh };
 }
+export const useMonthlyReports = (token: string | undefined, enabled: boolean) =>
+  useReportResource(token, enabled, loadMonthlyReports);
+export const useAnnualReport = (token: string, enabled: boolean) =>
+  useReportResource(token, enabled, loadAnnualReport);
+
 export type MonthlyReportsResource = ReturnType<typeof useMonthlyReports>;
 
 export function useMonthlyReportWindow(userId: string | undefined) {

@@ -1,0 +1,197 @@
+import { useId, useRef, useState } from "react";
+import type { AnnualReport, MonthlyReportFile } from "@yuksalish/contracts";
+import { Button, Field, Spinner, Tab, TabList, Textarea } from "@fluentui/react-components";
+import {
+  ArrowClockwise20Regular, ArrowDownload20Regular, Attach20Regular, CalendarLtr20Regular,
+  DocumentBulletList24Regular, History20Regular, PeopleTeam20Regular,
+} from "@fluentui/react-icons";
+import { formatRussianDateTime } from "./date-time-format";
+import { EmployeeAvatar } from "./EmployeeAvatar";
+import { MonthlyReportsView, saveReportBlob } from "./MonthlyReportsView";
+import { useAnnualReport } from "./useMonthlyReports";
+import type { MonthlyReportsResource } from "./useMonthlyReports";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { loadAnnualReportFile, loadAnnualReportTemplate, submitAnnualReport } from "./workspace-api";
+
+type ReportTab = "monthly" | "annual";
+const tashkent = { timeZone: "Asia/Tashkent" };
+
+export function ReportsSection({ token, resource, annualFocusRevision }: {
+  readonly token: string;
+  readonly resource: MonthlyReportsResource;
+  readonly annualFocusRevision?: number;
+}) {
+  const id = useId();
+  const [choice, setChoice] = useState<{ tab: ReportTab; revision?: number }>();
+  const tab = choice && choice.revision === annualFocusRevision
+    ? choice.tab : annualFocusRevision === undefined ? "monthly" : "annual";
+  return <div className="reports-section">
+    <TabList selectedValue={tab} aria-label="Виды отчётов" onTabSelect={(_, data) => {
+      if (data.value === "monthly" || data.value === "annual") {
+        setChoice({ tab: data.value, revision: annualFocusRevision });
+      }
+    }}>
+      <Tab value="monthly" id={id + "-monthly-tab"} aria-controls={id + "-monthly"}>Месячный отчёт</Tab>
+      <Tab value="annual" id={id + "-annual-tab"} aria-controls={id + "-annual"}>Годовой отчёт</Tab>
+    </TabList>
+    <div role="tabpanel" id={id + "-monthly"} aria-labelledby={id + "-monthly-tab"} hidden={tab !== "monthly"}>
+      <MonthlyReportsView token={token} resource={resource} />
+    </div>
+    <div role="tabpanel" id={id + "-annual"} aria-labelledby={id + "-annual-tab"} hidden={tab !== "annual"}>
+      <AnnualReportsView token={token} active={tab === "annual"} />
+    </div>
+  </div>;
+}
+
+function AnnualReportsView({ token, active }: { readonly token: string; readonly active: boolean }) {
+  const id = useId();
+  const { data, error, loading, refresh } = useAnnualReport(token, active);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [sent, setSent] = useState<AnnualReport>();
+  const [submissionId, setSubmissionId] = useState(() => crypto.randomUUID());
+  const [files, setFiles] = useState<readonly File[]>([]);
+  const [comment, setComment] = useState("");
+  const own = data?.report ?? sent;
+
+  const run = async (action: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setActionError("");
+    try { await action(); }
+    catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Не удалось выполнить действие");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+  const upload = () => run(async () => {
+    if (!files.length || files.length > 5 || files.some(file => file.size === 0 || file.size > 25 * 1024 * 1024)
+      || files.reduce((size, file) => size + file.size, 0) > 50 * 1024 * 1024) {
+      throw new Error("Прикрепите от 1 до 5 непустых файлов. Каждый до 25 МБ, вместе до 50 МБ.");
+    }
+    const report = await submitAnnualReport(token, { id: submissionId, comment }, files);
+    setSent(report);
+    setFiles([]);
+    setComment("");
+    if (fileInput.current) fileInput.current.value = "";
+    await refresh();
+  });
+  const download = (report: AnnualReport, file: MonthlyReportFile) => run(async () => {
+    saveReportBlob(await loadAnnualReportFile(token, report.id, file.id), file.name);
+  });
+  const showFiles = (report: AnnualReport) => <div className="monthly-reports-files">
+    {report.files.map(file => <Button key={file.id} size="small" icon={<ArrowDownload20Regular />}
+      disabled={busy} onClick={() => void download(report, file)}>{file.name}</Button>)}
+  </div>;
+  const submitted = data?.members.filter(member => member.report).length ?? 0;
+  return <section className="workspace-view workspace-queue monthly-reports-page annual-reports-page" aria-labelledby={id + "-title"}>
+    <WorkspaceSectionHeader motif="calendar">
+      <div>
+        <span className="view-kicker">Центральный аппарат</span>
+        <h1 id={id + "-title"}>Годовой отчёт{data ? ` за ${data.year} год` : ""}</h1>
+      </div>
+      <div className="toolbar-actions monthly-reports-toolbar">
+        <Button className="ws-section-header-primary" icon={<ArrowDownload20Regular />} disabled={busy}
+          onClick={() => void run(async () => saveReportBlob(
+            await loadAnnualReportTemplate(token), "Yillik_hisobot_2026_shakli.docx",
+          ))}>Скачать шаблон отчёта</Button>
+        <Button icon={<ArrowClockwise20Regular />} disabled={busy || loading} onClick={() => void refresh()}>
+          Обновить
+        </Button>
+      </div>
+    </WorkspaceSectionHeader>
+    <div className="monthly-reports-content" aria-busy={loading}>
+      {error && <WorkspaceNotice tone="error" actions={<Button onClick={() => void refresh()}>Повторить</Button>}>{error}</WorkspaceNotice>}
+      {actionError && <WorkspaceNotice tone="error">{actionError}</WorkspaceNotice>}
+      {sent && <WorkspaceNotice tone="success">Годовой отчёт отправлен.</WorkspaceNotice>}
+      {loading && <div className="monthly-reports-panel monthly-reports-loading"><Spinner label="Загрузка годового отчёта" /></div>}
+      {data && <>
+        <section className="monthly-reports-panel monthly-reports-period" aria-label="Срок сдачи">
+          <div className="monthly-reports-deadline">
+            <span className="monthly-reports-icon" aria-hidden="true"><CalendarLtr20Regular /></span>
+            <div>
+              <h2>Срок сдачи</h2>
+              <p><time dateTime={data.deadline}>{formatRussianDateTime(new Date(data.deadline), tashkent)}</time> по Ташкенту</p>
+            </div>
+          </div>
+          <p>{data.status === "closed" ? "Приём отчётов завершён"
+            : data.status === "upcoming" ? `Приём откроется ${formatRussianDateTime(new Date(data.opensAt), tashkent)} по Ташкенту`
+              : own ? "Отчёт сдан" : data.canSubmit ? "Ежедневное напоминание в 09:00 по Ташкенту" : "У вас нет доступа к отправке отчёта"}</p>
+        </section>
+        <div className="monthly-reports-work">
+          {data.canSubmit && !own && <section className="monthly-reports-panel monthly-reports-upload" aria-label="Отправка годового отчёта">
+            <header className="monthly-reports-panel-heading">
+              <span className="monthly-reports-icon" aria-hidden="true"><DocumentBulletList24Regular /></span>
+              <h2>Отправка отчёта</h2>
+            </header>
+            <div className="monthly-reports-attachments">
+              <input className="monthly-reports-file-input" aria-label="Файлы годового отчёта" ref={fileInput} type="file" multiple
+                tabIndex={-1} disabled={busy} onChange={event => {
+                  setFiles(Array.from(event.target.files ?? []));
+                  setSubmissionId(crypto.randomUUID());
+                }} />
+              <Button icon={<Attach20Regular />} disabled={busy} onClick={() => fileInput.current?.click()}>
+                Прикрепить файлы отчёта
+              </Button>
+              <p>До 5 файлов. Каждый до 25 МБ, вместе до 50 МБ.</p>
+              {files.length > 0 && <ul aria-label="Прикреплённые файлы">{files.map((file, index) =>
+                <li key={`${index}-${file.name}`}>{file.name}</li>)}</ul>}
+            </div>
+            <Field label="Комментарий к отчёту (необязательно)">
+              <Textarea value={comment} maxLength={4000} disabled={busy} onChange={(_, value) => {
+                setComment(value.value);
+                setSubmissionId(crypto.randomUUID());
+              }} />
+            </Field>
+            <Button className="monthly-reports-submit" appearance="primary" disabled={busy || !files.length}
+              onClick={() => void upload()}>{busy ? "Отправляем…" : "Отправить отчёт"}</Button>
+          </section>}
+          <section className="monthly-reports-panel monthly-reports-own" aria-label="Мой годовой отчёт">
+            <header className="monthly-reports-panel-heading">
+              <span className="monthly-reports-icon" aria-hidden="true"><History20Regular /></span>
+              <h2>Мой отчёт</h2>
+            </header>
+            {own ? <article className="monthly-reports-history">
+              <time dateTime={own.submittedAt}>{formatRussianDateTime(new Date(own.submittedAt), tashkent)}</time>
+              {own.comment && <p>{own.comment}</p>}
+              {showFiles(own)}
+            </article> : <p>Отчёт ещё не отправлен.</p>}
+          </section>
+        </div>
+        {data.canReview && <section className="monthly-reports-panel monthly-reports-review" aria-label="Годовые отчёты сотрудников ЦА">
+          <header className="monthly-reports-review-heading">
+            <div className="monthly-reports-panel-heading">
+              <span className="monthly-reports-icon" aria-hidden="true"><PeopleTeam20Regular /></span>
+              <h2>Отчёты сотрудников ЦА</h2>
+            </div>
+            {data.members.length > 0 && <p className="monthly-reports-counts">
+              <strong>Сдали {submitted} из {data.members.length}</strong><span>Не сдали {data.members.length - submitted}</span>
+            </p>}
+          </header>
+          {data.members.length > 0 ? <ul className="monthly-reports-roster" aria-label="Сотрудники ЦА" tabIndex={0}>
+            {data.members.map(member => <li className="monthly-reports-person" key={member.userId}>
+              <div className="monthly-reports-person-identity">
+                <EmployeeAvatar name={member.name} size={32} aria-hidden />
+                <div><strong>{member.name}</strong><small>{member.department}</small></div>
+              </div>
+              <div className="monthly-reports-person-report">
+                <span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report ? "Сдан" : "Не сдан"}</span>
+                {member.report && <>
+                  <time dateTime={member.report.submittedAt}>{formatRussianDateTime(new Date(member.report.submittedAt), tashkent)}</time>
+                  {member.report.comment && <p>{member.report.comment}</p>}
+                  {showFiles(member.report)}
+                </>}
+              </div>
+            </li>)}
+          </ul> : <p>Список сотрудников пока пуст.</p>}
+        </section>}
+      </>}
+    </div>
+  </section>;
+}
