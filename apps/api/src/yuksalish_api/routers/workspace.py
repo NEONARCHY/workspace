@@ -134,6 +134,7 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
+from yuksalish_api.settings import Settings
 from yuksalish_api.tables import ai_referent_letters, attachments, users
 from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
@@ -287,8 +288,10 @@ async def workspace_bootstrap(
         )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
-    settings = getattr(request.app.state, "settings", None)
-    console_url = settings.internal_owner_console_url if settings is not None else None
+    settings: Settings | None = getattr(request.app.state, "settings", None)
+    if settings is None:
+        return workspace
+    console_url = settings.internal_owner_console_url
     if (
         console_url
         and console_url != f"https://{request.url.hostname}"
