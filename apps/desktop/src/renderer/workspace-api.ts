@@ -1,4 +1,4 @@
-import type { MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
+import type { AnnualReport, AnnualReportOverview, MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
 import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
 import type {
   DocumentRegistryDirection, DocumentRegistryRegistration, IncomingDocumentAssign, IncomingDocumentDetail,
@@ -3162,14 +3162,33 @@ export const loadMonthlyCalendar = (token: string, signal?: AbortSignal) =>
   apiRequest<readonly MonthlyCalendarDay[]>("/monthly-reports/calendar/days", { signal }, token);
 export const saveMonthlyCalendar = (token: string, payload: MonthlyCalendarDay) =>
   apiRequest<void>("/monthly-reports/calendar/days", { method: "PUT", body: JSON.stringify(payload) }, token);
-export async function submitMonthlyReport(token: string, payload: { readonly id: string; readonly month: string; readonly comment: string }, files: readonly File[]) {
+export const loadAnnualReport = (token: string, signal?: AbortSignal) =>
+  apiRequest<AnnualReportOverview>("/monthly-reports/annual", { signal, cache: "no-store" }, token).then(data => {
+    if (!data || !Array.isArray(data.members) || typeof data.year !== "number"
+      || typeof data.deadline !== "string" || !["upcoming", "open", "closed"].includes(data.status)) {
+      throw new Error("Сервер вернул неполные данные годового отчёта. Повторите загрузку.");
+    }
+    return data;
+  });
+export const loadAnnualReportTemplate = (token: string) =>
+  apiRequest<Blob>("/monthly-reports/annual/template", {}, token, 30_000, response => response.blob());
+export const loadAnnualReportFile = (token: string, reportId: string, fileId: string) =>
+  apiRequest<Blob>(`/monthly-reports/annual/${encodeURIComponent(reportId)}/files/${encodeURIComponent(fileId)}`, {}, token, 60_000, response => response.blob());
+
+type ReportPayload = { readonly id: string; readonly comment: string };
+export const submitMonthlyReport = (token: string, payload: ReportPayload & { readonly month: string }, files: readonly File[]) =>
+  submitReport<MonthlyReport>("/monthly-reports/submit", token, payload, files);
+export const submitAnnualReport = (token: string, payload: ReportPayload, files: readonly File[]) =>
+  submitReport<AnnualReport>("/monthly-reports/annual/submit", token, payload, files);
+
+async function submitReport<T>(path: string, token: string, payload: ReportPayload, files: readonly File[]) {
   const form = new FormData();
   form.append("payload", JSON.stringify(payload));
   for (const file of files) { checkRemoteUploadSize(file); form.append("files", file); }
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   if (workspacePlatform.kind === "electron") headers.set("X-Desktop-Version", workspacePlatform.version);
-  return boundedRequest(`${getApiBaseUrl()}/api/v1/monthly-reports/submit`, { method: "POST", headers, body: form },
-    async response => await response.json() as MonthlyReport, 120_000);
+  return boundedRequest(`${getApiBaseUrl()}/api/v1${path}`, { method: "POST", headers, body: form },
+    async response => await response.json() as T, 120_000);
 }
 
 export const downloadChairmanMemoOrder = (token: string, id: string, signal?: AbortSignal) =>

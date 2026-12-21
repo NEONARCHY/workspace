@@ -270,3 +270,23 @@ body .app-provider .workspace-view.monthly-reports-page > .ws-section-header { m
   .monthly-reports-person { grid-template-columns: minmax(0, 1fr); }
   .monthly-reports-empty { align-items: start; }
 }
+
+.reports-section {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 12px;
+}
+
+.reports-section > .fui-TabList {
+  flex-wrap: wrap;
+  justify-self: start;
+  padding: 3px 6px;
+  border-radius: var(--ws-radius, 22px);
+  background: var(--ws-surface);
+}
+
+.annual-reports-page .monthly-reports-panel {
+  border: 0;
+  box-shadow: none;
+}
