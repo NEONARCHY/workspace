@@ -1,5 +1,5 @@
 import { FluentProvider } from "@fluentui/react-components";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspacePerson } from "@yuksalish/contracts";
 import LeadershipSuggestionsDialog from "./LeadershipSuggestionsDialog";
@@ -22,6 +22,11 @@ function open(initialId?: string) {
   render(<FluentProvider theme={workspaceTheme}>
     <LeadershipSuggestionsDialog token="token" people={people} initialId={initialId} onClose={vi.fn()} />
   </FluentProvider>);
+}
+
+function clickWithFocus(control: HTMLElement) {
+  act(() => control.focus());
+  fireEvent.click(control);
 }
 
 beforeEach(() => vi.resetAllMocks());
@@ -71,9 +76,9 @@ describe("Предложения руководству", () => {
     vi.mocked(saveLeadershipSuggestionRecipients).mockResolvedValue(["manager"]);
     open();
     expect(await screen.findByRole("button", { name: "Отправить" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Получатели" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /Руководитель/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Сохранить получателей" }));
+    clickWithFocus(await screen.findByRole("button", { name: "Получатели" }));
+    clickWithFocus(await screen.findByRole("checkbox", { name: /Руководитель/ }));
+    clickWithFocus(await screen.findByRole("button", { name: "Сохранить получателей" }));
     expect(await screen.findByText("Получатели сохранены.")).toBeVisible();
     expect(saveLeadershipSuggestionRecipients).toHaveBeenCalledWith("token", ["manager"]);
   });
