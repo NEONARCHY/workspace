@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { startVisiblePolling } from "./visible-polling";
 import { SkeletonTableRows } from "./LoadingSkeleton";
@@ -11,6 +12,7 @@ import { AIReferentToolbarActions } from "./AIReferentToolbarActions";
 import { loadAIReferentArchive, loadAIReferentJournals, loadAIReferentTelegramLink } from "./workspace-api";
 
 export function AIReferentArchive({ token, toolbarTarget }: { readonly token: string; readonly toolbarTarget?: HTMLElement | null }) {
+  const interfaceMessage = useInterfaceMessages();
   const [letters, setLetters] = useState<readonly AIReferentArchiveLetter[]>([]);
   const [loadedToken, setLoadedToken] = useState<string>();
   const [journals, setJournals] = useState<readonly AIReferentJournalFile[]>([]);
@@ -62,11 +64,12 @@ export function AIReferentArchive({ token, toolbarTarget }: { readonly token: st
         {letters.map((letter) => <tr key={letter.id}><td><strong>{letter.displayNumber}</strong></td><td className="ai-incoming-subject"><strong>{letter.subject || "Без темы"}</strong><small>{letter.recipientOrganization}</small></td><td>{letter.senderName}</td><td><span className="ai-referent-archive-state">{letter.status}</span></td><td><AIReferentFiles token={token} kind="archive" ownerId={letter.id} letterLabel={`${letter.displayNumber} — ${letter.subject || "Без темы"}`} /></td></tr>)}
       </tbody>}</table>
     </div> : null}
-    <div className="ai-referent-pagination" role="group" aria-label="Страницы архива"><Button disabled={loading || page === 0} onClick={() => setPage((value) => value - 1)}>Назад</Button><span>Страница {page + 1}</span><Button disabled={loading || letters.length < 50} onClick={() => setPage((value) => value + 1)}>Далее</Button></div>
+    <div className="ai-referent-pagination" role="group" aria-label="Страницы архива"><Button disabled={loading || page === 0} onClick={() => setPage((value) => value - 1)}>Назад</Button><span>{interfaceMessage("Страница {0}", [page + 1])}</span><Button disabled={loading || letters.length < 50} onClick={() => setPage((value) => value + 1)}>Далее</Button></div>
   </div>;
 }
 
 export function AIReferentTelegram({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [telegramId, setTelegramId] = useState<string | null>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -81,7 +84,7 @@ export function AIReferentTelegram({ token }: { readonly token: string }) {
       <div className="ai-referent-telegram-copy">
         <span className="ai-referent-eyebrow">{telegramId ? "ID назначен" : "Ожидает настройки"}</span>
         <h3>{telegramId ? "Telegram ID указан администратором" : "Попросите администратора подключить Telegram"}</h3>
-        <p>{telegramId ? `Telegram ID: ${telegramId}. Дополнительная привязка не нужна. Откройте чат с ботом и нажмите «Старт»; доступ к боту администратор выдаёт отдельно.` : "Администратор укажет ваш Telegram ID и выдаст доступ к AI Referent. После сохранения откройте чат с ботом и нажмите «Старт» — код привязки не требуется."}</p>
+        <p>{telegramId ? interfaceMessage("Telegram ID: {0}. Дополнительная привязка не нужна. Откройте чат с ботом и нажмите «Старт»; доступ к боту администратор выдаёт отдельно.", [telegramId]) : "Администратор укажет ваш Telegram ID и выдаст доступ к AI Referent. После сохранения откройте чат с ботом и нажмите «Старт» — код привязки не требуется."}</p>
         {error ? <WorkspaceNotice tone="error" className="ai-referent-feedback" role="alert">{error}</WorkspaceNotice> : null}
       </div>
     </section>

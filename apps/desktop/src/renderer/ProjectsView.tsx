@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -163,6 +164,7 @@ function deadlineTone(project: WorkspaceProject): "neutral" | "soon" | "overdue"
 }
 
 export function ProjectsView({ projects, people, departments, currentUser, onCreate, onUpdate, onMove, onOpenChat, renderProjectChat, focusProjectId, workflow, positions = [], canManageWorkflow = false, onSaveWorkflow, onPublishWorkflow }: ProjectsViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const boardPan = useMiddleMousePan<HTMLDivElement>();
   const [view, setView] = useState<"board" | "designer">("board");
   const [presentation, setPresentation] = useState<"kanban" | "list">("kanban");
@@ -323,11 +325,11 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
               style={{ "--project-stage-color": projectStageColors[stage] } as CSSProperties}
             >
               <header><strong>{projectStageLabels[stage]}</strong><Badge appearance="tint">{items.length}</Badge></header>
-              <div className="project-column-total" aria-label={`${items.length} проектов на этапе «${projectStageLabels[stage]}»`}>
+              <div className="project-column-total" aria-label={interfaceMessage("{0} проектов на этапе «{1}»", [items.length, projectStageLabels[stage]])}>
                 <span>Проектов на этапе</span>
                 <strong>{items.length}</strong>
               </div>
-              <ProgressiveRecordList items={items} resetKey={JSON.stringify([stage, presentation, query, filter, currentUser.id])} focusSelector=".spatial-card-open" boardLane={stage} className="project-stack" tabIndex={0} aria-label={`Проекты на стадии «${projectStageLabels[stage]}»`} empty={<p className="empty-column">{visibleProjects.length ? "Перетащите проект сюда" : "Нет проектов"}</p>}>
+              <ProgressiveRecordList items={items} resetKey={JSON.stringify([stage, presentation, query, filter, currentUser.id])} focusSelector=".spatial-card-open" boardLane={stage} className="project-stack" tabIndex={0} aria-label={interfaceMessage("Проекты на стадии «{0}»", [projectStageLabels[stage]])} empty={<p className="empty-column">{visibleProjects.length ? "Перетащите проект сюда" : "Нет проектов"}</p>}>
                 {(project) => (
                   <SpatialCard id={project.id} lane={stage} label={project.title} disabled={!project.canMove}
                     className={`project-card ${detailOpen && project.id === selected?.id ? "selected" : ""}`}
@@ -335,12 +337,12 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
                   >
                     <button className="spatial-card-open" type="button" onClick={() => setSelectedId(project.id)}>
                     <span className="project-card-topline"><span className="project-code">{project.code}</span><span data-tone={deadlineTone(project)}>{shortDate(project.endDate)}</span></span>
-                    <strong>{project.title}</strong>
+                    <strong translate="no">{project.title}</strong>
                     {personLink(project.managerUserId, <><Avatar size={24} name={personName(project.managerUserId)} color="colorful" />{personName(project.managerUserId)}</>, "spatial-person")}
-                    <div className="budget-progress" role="progressbar" aria-label={`Использовано бюджета проекта ${project.title}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={project.budget ? Math.round(Math.min(100, project.spentBudget / project.budget * 100)) : 0}><i style={{ width: `${project.budget ? Math.min(100, project.spentBudget / project.budget * 100) : 0}%` }} /></div>
-                    <small>{money(project.spentBudget, project.currency)} из {money(project.budget, project.currency)}</small>
+                    <div className="budget-progress" role="progressbar" aria-label={interfaceMessage("Использовано бюджета проекта {0}", [project.title])} aria-valuemin={0} aria-valuemax={100} aria-valuenow={project.budget ? Math.round(Math.min(100, project.spentBudget / project.budget * 100)) : 0}><i style={{ width: `${project.budget ? Math.min(100, project.spentBudget / project.budget * 100) : 0}%` }} /></div>
+                    <small>{interfaceMessage("{0} из {1}", [money(project.spentBudget, project.currency), money(project.budget, project.currency)])}</small>
                     </button>
-                    {project.chatId && onOpenChat ? <Button className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={`Открыть чат проекта ${project.title}`} onClick={() => onOpenChat(project.chatId!)} /> : null}
+                    {project.chatId && onOpenChat ? <Button className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={interfaceMessage("Открыть чат проекта {0}", [project.title])} onClick={() => onOpenChat(project.chatId!)} /> : null}
                   </SpatialCard>
                 )}
               </ProgressiveRecordList>
@@ -352,11 +354,11 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
         <ProgressiveRecordList items={visibleProjects} resetKey={JSON.stringify([presentation, query, filter, currentUser.id])} focusSelector=".process-record-row" className="process-record-list project-record-list" aria-label="Проекты в виде списка" empty={<div className="process-record-empty"><strong>{projects.length ? "Проекты не найдены" : "Проектов пока нет"}</strong><span>{projects.length ? "Измените поиск или фильтр." : "Создайте первый проект — он появится здесь и на доске."}</span></div>}>
           {(project) => (
             <button type="button" className="process-record-row" key={project.id} onClick={() => setSelectedId(project.id)}>
-              <span className="process-record-primary"><small>{project.code}</small><strong>{project.title}</strong><em>{project.description || "Описание не добавлено"}</em></span>
+              <span className="process-record-primary"><small>{project.code}</small><strong translate="no">{project.title}</strong><em>{project.description || "Описание не добавлено"}</em></span>
               <span className="process-record-status" style={{ "--record-status-color": projectStageColors[project.stage] } as CSSProperties}><i />{projectStageLabels[project.stage]}</span>
               {personLink(project.managerUserId, <><Avatar size={28} name={personName(project.managerUserId)} color="colorful" /><span><small>Руководитель</small><strong>{personName(project.managerUserId)}</strong></span></>, "process-record-person")}
               <span className="process-record-fact"><small>Срок</small><strong>{shortDate(project.endDate)}</strong></span>
-              <span className="process-record-fact process-record-money"><small>Бюджет</small><strong>{money(project.spentBudget, project.currency)} из {money(project.budget, project.currency)}</strong></span>
+              <span className="process-record-fact process-record-money"><small>Бюджет</small><strong>{interfaceMessage("{0} из {1}", [money(project.spentBudget, project.currency), money(project.budget, project.currency)])}</strong></span>
               <span className="process-record-arrow" aria-hidden="true">→</span>
             </button>
           )}
@@ -381,7 +383,7 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
             <Button appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть карточку проекта" onClick={closeDetail} />
             </div>
           </header>
-          <div className="project-detail-stage" aria-label={`Текущая стадия: ${projectStageLabels[selected.stage]}`}>
+          <div className="project-detail-stage" aria-label={interfaceMessage("Текущая стадия: {0}", [projectStageLabels[selected.stage]])}>
             {displayStages.map((stage) => <span key={stage} aria-current={stage === selected.stage ? "step" : undefined}>{projectStageLabels[stage]}</span>)}
           </div>
           <p>{selected.description || "Описание пока не добавлено."}</p>
@@ -394,7 +396,7 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
           </dl>
           <div className="project-budget-detail">
             <span><strong>{money(selected.spentBudget, selected.currency)}</strong> использовано</span>
-            <span>{selected.budget ? Math.round(selected.spentBudget / selected.budget * 100) : 0}% бюджета</span>
+            <span>{interfaceMessage("{0}% бюджета", [selected.budget ? Math.round(selected.spentBudget / selected.budget * 100) : 0])}</span>
             <div className="budget-progress" role="progressbar" aria-label="Использовано бюджета" aria-valuemin={0} aria-valuemax={100} aria-valuenow={selected.budget ? Math.round(Math.min(100, selected.spentBudget / selected.budget * 100)) : 0}><i style={{ width: `${selected.budget ? Math.min(100, selected.spentBudget / selected.budget * 100) : 0}%` }} /></div>
           </div>
           {selected.canMove ? (

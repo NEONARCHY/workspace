@@ -1,3 +1,5 @@
+import { translateText } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { DecisionStatus } from "./TeamDecisionFrame";
 import { formatRussianDateTime } from "./date-time-format";
 import { TaskPersonAvatar as PersonAvatar } from "./TaskPersonAvatar";
@@ -811,6 +813,7 @@ function canPayWithoutDirection(targets: PaymentProjectTargets, projectId: strin
 }
 
 export function PaymentFields({ form, targets, calendarEvents, people, departments, onChange, leadSection, revision = false }: PaymentFieldsProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [tripScope, setTripScope] = useState<EmployeeScope>(() => employeeScope(
     people.find((person) => person.id === form.employeeIds[0])?.departmentId,
     departments ?? [],
@@ -823,7 +826,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
     key: Key,
     value: PaymentFormState[Key],
   ) => onChange({ ...form, [key]: value });
-  const prefix = revision ? "Исправленные " : "";
+  const prefix = revision ? translateText("Исправленные ") : "";
   return (
     <div className="payment-fields">
       <section className="payment-form-section">
@@ -838,7 +841,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
           <label>
             Приоритет
             <WorkspaceSelect
-              aria-label={`${prefix}приоритет заявки`}
+              aria-label={interfaceMessage("{0}приоритет заявки", [prefix])}
               variant="priority"
               value={form.requestPriority}
               onChange={(event) => update("requestPriority", event.target.value as PaymentFormState["requestPriority"])}
@@ -847,7 +850,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
               <option value="urgent">Срочная</option>
             </WorkspaceSelect>
           </label>
-          <label>Проект · необязательно<WorkspaceSelect aria-label={`${prefix}проект`} value={form.projectId}
+          <label>Проект · необязательно<WorkspaceSelect aria-label={interfaceMessage("{0}проект", [prefix])} value={form.projectId}
             onChange={(event) => onChange({ ...form, projectId: event.target.value, workstreamId: "", projectItemId: "", calendarEventId: "", budgetArticleId: "",
               projectName: targets.projects.find((project) => project.id === event.target.value)?.title ?? "",
               projectCode: targets.projects.find((project) => project.id === event.target.value)?.code ?? "" })}>
@@ -855,26 +858,26 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
             {form.projectId && !targets.projects.some((project) => project.id === form.projectId) ? <option value={form.projectId}>{form.projectName || "Ранее выбранный проект"}</option> : null}
             {targets.projects.map((project) => <option value={project.id} key={project.id}>{project.code} · {project.title}{project.lifecycleStatus === "completed" ? " · Закрыт" : project.accessStatus === "closed" ? " · Закрытый доступ" : ""}</option>)}
           </WorkspaceSelect></label>
-          <label>Валюта оплаты<WorkspaceSelect aria-label={`${prefix}валюта оплаты`} value={form.currency}
+          <label>Валюта оплаты<WorkspaceSelect aria-label={interfaceMessage("{0}валюта оплаты", [prefix])} value={form.currency}
             onChange={(event) => update("currency", event.target.value)}>
             {!['UZS', 'USD', 'EUR'].includes(form.currency) ? <option>{form.currency}</option> : null}
             <option>UZS</option><option>USD</option><option>EUR</option>
           </WorkspaceSelect></label>
-          <label>Бюджетная статья · необязательно<WorkspaceSelect aria-label={`${prefix}бюджетная статья`} value={form.budgetArticleId} disabled={!form.projectId}
+          <label>Бюджетная статья · необязательно<WorkspaceSelect aria-label={interfaceMessage("{0}бюджетная статья", [prefix])} value={form.budgetArticleId} disabled={!form.projectId}
             onChange={(event) => update("budgetArticleId", event.target.value)}>
             <option value="">Без статьи</option>
             {form.budgetArticleId && !targets.budgetArticles?.some((article) => article.id === form.budgetArticleId) ? <option value={form.budgetArticleId}>Ранее выбранная статья</option> : null}
             {projectBudgetArticles.map((article) => <option key={article.id} value={article.id}>
-              {article.title} · остаток {article.remainingAmount} {article.currency}
+              {interfaceMessage("{0} · остаток {1} {2}", [article.title, article.remainingAmount, article.currency])}
             </option>)}
           </WorkspaceSelect></label>
-          <label>Направление<WorkspaceSelect aria-label={`${prefix}направление`} required={!revision && !!form.projectId && !directionOptional} disabled={!form.projectId || directionOptional} value={form.workstreamId}
+          <label>Направление<WorkspaceSelect aria-label={interfaceMessage("{0}направление", [prefix])} required={!revision && !!form.projectId && !directionOptional} disabled={!form.projectId || directionOptional} value={form.workstreamId}
             onChange={(event) => onChange({ ...form, workstreamId: event.target.value, projectItemId: "", calendarEventId: "" })}>
             <option value="">{directionOptional ? "В проекте нет направлений" : "Выберите направление"}</option>
             {form.workstreamId && !targets.workstreams.some((row) => row.id === form.workstreamId) ? <option value={form.workstreamId}>Ранее выбранное направление</option> : null}
             {targets.workstreams.filter((row) => row.projectId === form.projectId).map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
           </WorkspaceSelect></label>
-          <label className="payment-field-wide">Задача или мероприятие · необязательно<WorkspaceSelect aria-label={`${prefix}задача или мероприятие`} disabled={!form.workstreamId} value={form.projectItemId}
+          <label className="payment-field-wide">Задача или мероприятие · необязательно<WorkspaceSelect aria-label={interfaceMessage("{0}задача или мероприятие", [prefix])} disabled={!form.workstreamId} value={form.projectItemId}
             onChange={(event) => update("projectItemId", event.target.value)}>
             <option value="">Без привязки к работе</option>
             {form.projectItemId && !targets.items.some((row) => row.id === form.projectItemId) ? <option value={form.projectItemId}>Ранее выбранная работа</option> : null}
@@ -885,7 +888,7 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
           <p className="payment-currency-hint">Валюта оплаты отличается от валюты плана статьи. Расход сохранится в выбранной валюте; автоматического пересчёта и уменьшения остатка плана не будет.</p>
         ) : null}
         {revision ? <p>Маршрут согласования сохранён при подаче заявки и не меняется вместе с настройками проекта.</p> : targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds != null ? (
-          <p>После главбуха: {(targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds ?? []).map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").concat("Председатель").join(" → ")}. Остальные этапы сохраняются.</p>
+          <p>{interfaceMessage("После главбуха: {0}. Остальные этапы сохраняются.", [(targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds ?? []).map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").concat("Председатель").join(" → ")])}</p>
         ) : isSubsidyProjectSelection(form.projectId, targets) ? (
           <p className="payment-subsidy-route-hint">Для проекта «Субсидия» этап руководства согласует первый заместитель председателя Аскар Маматханов.</p>
         ) : null}
@@ -904,16 +907,16 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
         <div className="payment-field-grid">
           <label>
             Счёт или карта отправителя
-            <Input aria-label={`${prefix}счёт или карта отправителя`} value={form.sourceAccount} onChange={(_event, data) => update("sourceAccount", data.value)} />
+            <Input aria-label={interfaceMessage("{0}счёт или карта отправителя", [prefix])} value={form.sourceAccount} onChange={(_event, data) => update("sourceAccount", data.value)} />
           </label>
           <label>
             Счёт или карта получателя
-            <Input aria-label={`${prefix}счёт или карта получателя`} value={form.destinationAccount} onChange={(_event, data) => update("destinationAccount", data.value)} />
+            <Input aria-label={interfaceMessage("{0}счёт или карта получателя", [prefix])} value={form.destinationAccount} onChange={(_event, data) => update("destinationAccount", data.value)} />
           </label>
           <label>
             Категория платежа
             <WorkspaceSelect
-              aria-label={`${prefix}категория платежа`}
+              aria-label={interfaceMessage("{0}категория платежа", [prefix])}
               value={form.paymentPurpose}
               onChange={(event) => onChange({
                 ...form,
@@ -964,14 +967,14 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
           </div>
         </header>
         <div className="payment-field-grid">
-          <div className="scoped-person-field"><span>Ответственный</span><PersonPicker label={`${prefix}ответственный за заявку`} people={people} departments={departments} value={form.responsibleUserId} onChange={(id) => update("responsibleUserId", id)} /></div>
+          <div className="scoped-person-field"><span>Ответственный</span><PersonPicker label={interfaceMessage("{0}ответственный за заявку", [prefix])} people={people} departments={departments} value={form.responsibleUserId} onChange={(id) => update("responsibleUserId", id)} /></div>
           <label>
             Срок оплаты
-            <WorkspaceDateTimePicker ariaLabel={`${prefix}срок оплаты`} value={form.deadline} onChange={(value) => update("deadline", value)} />
+            <WorkspaceDateTimePicker ariaLabel={interfaceMessage("{0}срок оплаты", [prefix])} value={form.deadline} onChange={(value) => update("deadline", value)} />
           </label>
           <label className="payment-field-wide">
             Комментарий
-            <Textarea aria-label={`${prefix}комментарий к заявке`} value={form.comment} onChange={(_event, data) => update("comment", data.value)} />
+            <Textarea aria-label={interfaceMessage("{0}комментарий к заявке", [prefix])} value={form.comment} onChange={(_event, data) => update("comment", data.value)} />
           </label>
         </div>
       </section>
@@ -979,21 +982,21 @@ export function PaymentFields({ form, targets, calendarEvents, people, departmen
       <details className="payment-trip-fields">
         <summary>Связать с командировкой <span>необязательно</span></summary>
         <div className="payment-trip-grid">
-          <Input aria-label={`${prefix}цель поездки`} placeholder="Цель поездки" value={form.tripPurpose} onChange={(_event, data) => update("tripPurpose", data.value)} />
+          <Input aria-label={interfaceMessage("{0}цель поездки", [prefix])} placeholder="Цель поездки" value={form.tripPurpose} onChange={(_event, data) => update("tripPurpose", data.value)} />
           <label>
             Начало
-            <WorkspaceDateTimePicker mode="date" ariaLabel={`${prefix}дата начала поездки`} value={form.tripStartDate} onChange={(value) => update("tripStartDate", value)} />
+            <WorkspaceDateTimePicker mode="date" ariaLabel={interfaceMessage("{0}дата начала поездки", [prefix])} value={form.tripStartDate} onChange={(value) => update("tripStartDate", value)} />
           </label>
           <label>
             Окончание
-            <WorkspaceDateTimePicker mode="date" ariaLabel={`${prefix}дата окончания поездки`} value={form.tripEndDate} min={form.tripStartDate} onChange={(value) => update("tripEndDate", value)} />
+            <WorkspaceDateTimePicker mode="date" ariaLabel={interfaceMessage("{0}дата окончания поездки", [prefix])} value={form.tripEndDate} min={form.tripStartDate} onChange={(value) => update("tripEndDate", value)} />
           </label>
           <div className="payment-trip-employees scoped-person-field">
-            <span>Сотрудники поездки · выбрано {form.employeeIds.length}</span>
+            <span>{interfaceMessage("Сотрудники поездки · выбрано {0}", [form.employeeIds.length])}</span>
             {departments ? <EmployeeScopeSwitch value={tripScope} onChange={setTripScope} label="Группа сотрудников поездки" /> : null}
             <WorkspaceSelect
               multiple
-              aria-label={`${prefix}сотрудники поездки`}
+              aria-label={interfaceMessage("{0}сотрудники поездки", [prefix])}
               value={form.employeeIds.filter((id) => tripPeopleIds.has(id))}
               onChange={(event) => update("employeeIds", [
                 ...form.employeeIds.filter((id) => !tripPeopleIds.has(id)),
@@ -1040,6 +1043,7 @@ export function ApprovalsView({
   onDownloadAttachment,
   onDeleteAttachment,
 }: ApprovalsViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const boardScrollRef = useHorizontalBoardScroll<HTMLDivElement>();
   const [requestedMode, setMode] = useState<ApprovalMode>("requests");
   const mode = canManage ? requestedMode : "requests";
@@ -1364,7 +1368,7 @@ export function ApprovalsView({
     const cardStatus = approvalCardStatusPresentation(request, currentUserId);
     const responsibleName = peopleById.get(request.responsibleUserId)?.name || "Ответственный не указан";
     return <button type="button" className="process-record-row" key={request.id} onClick={() => openDetail(request.id)}>
-      <span className="process-record-primary"><small>#{request.number}</small><strong>{request.title}</strong><em>{request.details.projectName || "Без проекта"}</em></span>
+      <span className="process-record-primary"><small>#{request.number}</small><strong translate="no">{request.title}</strong><em>{request.details.projectName || "Без проекта"}</em></span>
       <span className={`process-record-status status-${cardStatus.tone}`}><i />{cardStatus.label}</span>
       {personLink(request.responsibleUserId, <><PersonAvatar size={28} person={peopleById.get(request.responsibleUserId)} token={token} fallbackName={responsibleName} /><span><small>Ответственный</small><strong>{responsibleName}</strong></span></>, "process-record-person")}
       <span className="process-record-fact"><small>Этап</small><strong>{column?.label || "Маршрут не назначен"}</strong></span>
@@ -1914,7 +1918,7 @@ export function ApprovalsView({
                 disabled={!canManage || !saved || workflow?.status !== "draft"}
                 onClick={() => void publish()}
               >
-                Опубликовать v{workflow?.version ?? "—"}
+                {interfaceMessage("Опубликовать v{0}", [workflow?.version ?? "—"])}
               </Button>
             </>
           )}
@@ -1976,7 +1980,7 @@ export function ApprovalsView({
           </div>
           {actionError && !selectedRequest ? (
             <WorkspaceNotice tone="error" className="approval-board-notice approval-action-error" role="alert" actions={<><button type="button" onClick={() => setActionError("")} aria-label="Скрыть ошибку перехода">×</button></>}>
-              <span>Переход не подтверждён. {actionError} Проверьте состояние заявки перед повтором.</span>
+              <span>{interfaceMessage("Переход не подтверждён. {0} Проверьте состояние заявки перед повтором.", [actionError])}</span>
             </WorkspaceNotice>
           ) : null}
           {!canCreateRequest ? (
@@ -2012,13 +2016,13 @@ export function ApprovalsView({
                   data-stage-key={column.key}
                   className={`approval-column column-${column.kind}`}
                   style={{ "--approval-stage-color": palette.background, "--approval-stage-ink": palette.foreground } as CSSProperties}
-                  aria-label={`${column.label}: ${columnRequests.length} заявок`}
+                  aria-label={interfaceMessage("{0}: {1} заявок", [column.label, columnRequests.length])}
                 >
                   <header>
                     <strong title={column.label}>{column.label}</strong>
-                    <AnimatedInteger className="approval-column-count" label={`${columnRequests.length} заявок`} value={columnRequests.length} />
+                    <AnimatedInteger className="approval-column-count" label={interfaceMessage("{0} заявок", [columnRequests.length])} value={columnRequests.length} />
                   </header>
-                  <div className="approval-column-total" aria-label={`Сумма в колонке «${column.label}»`} title="Сумма заявок, показанных в этой колонке с текущими фильтрами. Разные валюты считаются отдельно.">
+                  <div className="approval-column-total" aria-label={interfaceMessage("Сумма в колонке «{0}»", [column.label])} title="Сумма заявок, показанных в этой колонке с текущими фильтрами. Разные валюты считаются отдельно.">
                     <span>Сумма в колонке</span>
                     {totals.map((total) => <AnimatedAmount key={total.currency} currency={total.currency} minorUnits={total.minorUnits} />)}
                   </div>
@@ -2041,13 +2045,13 @@ export function ApprovalsView({
                           <button
                             type="button"
                             className="approval-card-open"
-                            aria-label={`Открыть заявку №${request.number}: ${request.title}`}
+                            aria-label={interfaceMessage("Открыть заявку №{0}: {1}", [request.number, request.title])}
                             onClick={() => openDetail(request.id)}
                           >
                             <span className="approval-card-quick-action" aria-hidden="true">
                               <Open16Regular /> Открыть
                             </span>
-                            <strong className="approval-card-title">{request.title}</strong>
+                            <strong translate="no" className="approval-card-title">{request.title}</strong>
                             <span className="approval-card-amount">{formatMoney(request.amount, request.currency)}</span>
                             <span className="approval-card-statusline">
                               <span className={`approval-card-status status-${cardStatus.tone}`}>
@@ -2066,7 +2070,7 @@ export function ApprovalsView({
                               {request.details.deadline && cardStatus.tone !== "overdue" ? (
                                 <span
                                   className={`approval-card-deadline deadline-${deadline.tone}`}
-                                  title={`Срок: ${formatDateTime(request.details.deadline)}`}
+                                  title={interfaceMessage("Срок: {0}", [formatDateTime(request.details.deadline)])}
                                 >
                                   <Clock16Regular /> {deadline.label}
                                 </span>
@@ -2077,27 +2081,27 @@ export function ApprovalsView({
                                 {request.details.projectName || "Без проекта"}
                                 {request.details.projectCode ? ` · ${request.details.projectCode}` : ""}
                               </span>
-                              <span className="approval-card-attachments" title={`${requestAttachments} вложений`}>
+                              <span className="approval-card-attachments" title={interfaceMessage("{0} вложений", [requestAttachments])}>
                                 <Attach16Regular /> {requestAttachments}
                               </span>
                             </span>
                             {request.routeVariant === "subsidy" ? <span className="approval-card-route-note">Субсидия · первый заместитель председателя</span> : null}
                             <span className="approval-card-meta">
                               <span>#{request.number}</span>
-                              <span>Версия {request.revision}{request.sourceTaskId ? " · создана из задачи" : ""}</span>
+                              <span>{interfaceMessage("Версия {0}{1}", [request.revision, request.sourceTaskId ? " · создана из задачи" : ""])}</span>
                             </span>
                           </button>
                           {request.activeStages.length > 1 ? (
-                            <span className="approval-parallel-note">Параллельно ещё {request.activeStages.length - 1}</span>
+                            <span className="approval-parallel-note">{interfaceMessage("Параллельно ещё {0}", [request.activeStages.length - 1])}</span>
                           ) : null}
                           {request.status === "needs_revision" && latestReturnComment(request) ? (
                             <span className="approval-return-note">{latestReturnComment(request)}</span>
                           ) : null}
                           {plan || canRevise ? <footer>
                             {plan ? (
-                              <ApprovalMoveHint text={`Перетащите → ${plan.targetKeys.map((targetKey) =>
+                              <ApprovalMoveHint text={interfaceMessage("Перетащите → {0}", [plan.targetKeys.map((targetKey) =>
                                   boardColumns.find((candidate) => candidate.key === targetKey)?.label,
-                                ).filter(Boolean).join(" / ")}`} />
+                                ).filter(Boolean).join(" / ")])} />
                             ) : (
                               <span className="approval-card-footer-context">Откройте для исправления</span>
                             )}
@@ -2189,7 +2193,7 @@ export function ApprovalsView({
                           />
                         </label>
                         <label>
-                          Сумма в {requestDetails.currency} <b>обязательно</b>
+                          {interfaceMessage("Сумма в {0} ", [requestDetails.currency])}<b>обязательно</b>
                           <Input
                             aria-label="Сумма заявки"
                             aria-invalid={Boolean(createError && Number(requestAmount.replace(/\s/g, "")) <= 0)}
@@ -2237,7 +2241,7 @@ export function ApprovalsView({
               <article ref={detailPanelRef} tabIndex={-1} className="approval-detail-panel" role="dialog" aria-modal="true" aria-labelledby="approval-detail-title">
                 <header className="approval-detail-header">
                   <div>
-                    <span>{selectedRequest.details.projectCode ? `${selectedRequest.details.projectCode} · ` : ""}Заявка №{selectedRequest.number} · v{selectedRequest.revision}</span>
+                    <span>{interfaceMessage("{0}Заявка №{1} · v{2}", [selectedRequest.details.projectCode ? `${selectedRequest.details.projectCode} · ` : "", selectedRequest.number, selectedRequest.revision])}</span>
                     <h2 id="approval-detail-title">{selectedRequest.title}</h2>
                   </div>
                   <button className="approval-detail-close" type="button" aria-label="Закрыть карточку заявки" onClick={closeDetail}>×</button>
@@ -2334,7 +2338,7 @@ export function ApprovalsView({
                           <div><dt>Срок</dt><dd>{formatDateTime(selectedRequest.details.deadline)}</dd></div>
                           <div><dt>Следующее событие</dt><dd>{formatDateTime(selectedRequest.deadlineControl?.nextEventAt)}</dd></div>
                           <div><dt>Эскалация</dt><dd>{formatDateTime(selectedRequest.deadlineControl?.escalationAt)}</dd></div>
-                          <div><dt>Правило</dt><dd>за {(selectedRequest.deadlineControl?.reminderHoursBefore ?? [24, 2]).join(" и ")} ч.; эскалация через {selectedRequest.deadlineControl?.escalationAfterHours ?? 4} ч.</dd></div>
+                          <div><dt>Правило</dt><dd>{interfaceMessage("за {0} ч.; эскалация через {1} ч.", [(selectedRequest.deadlineControl?.reminderHoursBefore ?? [24, 2]).join(" и "), selectedRequest.deadlineControl?.escalationAfterHours ?? 4])}</dd></div>
                         </dl>
                       ) : <p>Укажите срок в заявке, чтобы включить напоминания и эскалацию.</p>}
                     </section>
@@ -2391,7 +2395,7 @@ export function ApprovalsView({
                   </section>
 
                   <aside className="approval-detail-process" tabIndex={0} aria-label="Ход согласования и действия">
-                    {actionError ? <WorkspaceNotice tone="error" className="approval-action-error" role="alert">Не удалось выполнить действие: {actionError}. Проверьте состояние заявки перед повтором.</WorkspaceNotice> : null}
+                    {actionError ? <WorkspaceNotice tone="error" className="approval-action-error" role="alert">{interfaceMessage("Не удалось выполнить действие: {0}. Проверьте состояние заявки перед повтором.", [actionError])}</WorkspaceNotice> : null}
                     {selectedRequest.status === "running" && selectedRequest.activeStages.some((stage) => stage.canAct) ? (
                       <section className="approval-decision-block detail-overview">
                         <span>Нужно ваше решение</span>
@@ -2413,7 +2417,7 @@ export function ApprovalsView({
                     ) : null}
                     {returnRequestId === selectedRequest.id ? (
                       <div className="request-inline-editor return-editor detail-overview">
-                        <Textarea autoFocus aria-label={`Причина возврата заявки ${selectedRequest.number}`} placeholder="Что нужно исправить?" value={returnComment} onChange={(_event, data) => setReturnComment(data.value)} />
+                        <Textarea autoFocus aria-label={interfaceMessage("Причина возврата заявки {0}", [selectedRequest.number])} placeholder="Что нужно исправить?" value={returnComment} onChange={(_event, data) => setReturnComment(data.value)} />
                         <Button appearance="primary" disabled={actionBusy || !returnComment.trim()} onClick={() => void returnForRevision(selectedRequest.id)}>Подтвердить возврат</Button>
                         <Button appearance="subtle" onClick={() => setReturnRequestId("")}>Отмена</Button>
                       </div>
@@ -2421,9 +2425,9 @@ export function ApprovalsView({
                     {decision?.requestId === selectedRequest.id ? (
                       <div className="request-inline-editor decision-editor detail-overview">
                         {decision.action === "delegate" ? (
-                          <PersonPicker label={`Новый согласующий заявки ${selectedRequest.number}`} people={people.filter((person) => person.id !== currentUserId)} departments={departments} value={delegateToUserId} onChange={setDelegateToUserId} />
+                          <PersonPicker label={interfaceMessage("Новый согласующий заявки {0}", [selectedRequest.number])} people={people.filter((person) => person.id !== currentUserId)} departments={departments} value={delegateToUserId} onChange={setDelegateToUserId} />
                         ) : null}
-                        <Textarea aria-label={`Комментарий решения по заявке ${selectedRequest.number}`} placeholder={decision.action === "reject" ? "Причина отклонения обязательна" : "Комментарий"} value={decisionComment} onChange={(_event, data) => setDecisionComment(data.value)} />
+                        <Textarea aria-label={interfaceMessage("Комментарий решения по заявке {0}", [selectedRequest.number])} placeholder={decision.action === "reject" ? "Причина отклонения обязательна" : "Комментарий"} value={decisionComment} onChange={(_event, data) => setDecisionComment(data.value)} />
                         <Button appearance="primary" disabled={actionBusy || (decision.action === "reject" && !decisionComment.trim()) || (decision.action === "delegate" && !delegateToUserId)} onClick={() => void completeDecision()}>Подтвердить</Button>
                         <Button appearance="subtle" onClick={() => setDecision(undefined)}>Отмена</Button>
                       </div>
@@ -2433,9 +2437,9 @@ export function ApprovalsView({
                         <h3>Исправленная версия</h3>
                         {selectedRequest.status === "running" ? <p>Текущий этап и прежние решения сохранятся. Исправление с причиной появится в истории заявки.</p> : null}
                         <label>Название<Input aria-label="Исправленное название заявки" value={editTitle} onChange={(_event, data) => setEditTitle(data.value)} /></label>
-                        <label>Сумма в {editDetails.currency}<Input aria-label="Исправленная сумма заявки" inputMode="numeric" value={editAmount} onChange={(_event, data) => setEditAmount(data.value)} /></label>
+                        <label>{interfaceMessage("Сумма в {0}", [editDetails.currency])}<Input aria-label="Исправленная сумма заявки" inputMode="numeric" value={editAmount} onChange={(_event, data) => setEditAmount(data.value)} /></label>
                         <label>Назначение<Textarea aria-label="Исправленное назначение платежа" value={editPurpose} onChange={(_event, data) => setEditPurpose(data.value)} /></label>
-                        <label>Причина изменения{selectedRequest.status === "running" ? " *" : ""}<Textarea aria-label="Причина изменения заявки" value={editComment} onChange={(_event, data) => setEditComment(data.value)} /></label>
+                        <label>{interfaceMessage("Причина изменения{0}", [selectedRequest.status === "running" ? " *" : ""])}<Textarea aria-label="Причина изменения заявки" value={editComment} onChange={(_event, data) => setEditComment(data.value)} /></label>
                         <PaymentFields form={editDetails} targets={paymentTargets} calendarEvents={calendarEvents} people={people} departments={departments} onChange={setEditDetails} revision />
                         <PendingFilePicker files={editFiles} onChange={setEditFiles} label="Добавить исправленные документы" />
                         <PendingFilePicker files={editAdditionalFiles} onChange={setEditAdditionalFiles} label="Добавить дополнительные документы" />
@@ -2449,7 +2453,7 @@ export function ApprovalsView({
 
                     {selectedRequest.deadlineControl?.events.length ? (
                       <section className="approval-deadline-events detail-activity" aria-label="Журнал контроля срока">
-                        <header><span>Контроль срока</span><strong>{selectedRequest.deadlineControl.events.length} событий</strong></header>
+                        <header><span>Контроль срока</span><strong>{interfaceMessage("{0} событий", [selectedRequest.deadlineControl.events.length])}</strong></header>
                         {selectedRequest.deadlineControl.events.slice().reverse().map((event) => (
                           <div key={event.id}>
                             <span>{deadlineEventLabels[event.eventType]}</span>
@@ -2460,7 +2464,7 @@ export function ApprovalsView({
                       </section>
                     ) : null}
                     <section className="approval-timeline detail-activity">
-                      <header><span>Ход согласования</span><strong>{selectedRequest.actions.length + 1} событий</strong></header>
+                      <header><span>Ход согласования</span><strong>{interfaceMessage("{0} событий", [selectedRequest.actions.length + 1])}</strong></header>
                       <div className="approval-timeline-event">
                         <i />
                         <div><strong>Заявка создана</strong>{personLink(selectedRequest.requesterId, <span>{peopleById.get(selectedRequest.requesterId)?.name ?? "Сотрудник"}</span>)}<time>{formatDateTime(selectedRequest.createdAt)}</time></div>
@@ -2477,7 +2481,7 @@ export function ApprovalsView({
                         </div>
                       ))}
                     </section>
-                    <section className="approval-version-list detail-activity" aria-label={`История версий заявки ${selectedRequest.number}`}>
+                    <section className="approval-version-list detail-activity" aria-label={interfaceMessage("История версий заявки {0}", [selectedRequest.number])}>
                       <h3>Версии</h3>
                       {selectedRequest.versions.slice().reverse().map((version) => (
                         <div key={version.version}>
@@ -2502,7 +2506,7 @@ export function ApprovalsView({
               <span className="detail-kicker">Шаблон</span>
               <h2>{workflow?.name ?? "Заявка на оплату"}</h2>
               <p>
-                Черновик v{workflow?.version ?? "—"} · опубликована v{workflow?.publishedVersion ?? "—"}
+                {interfaceMessage("Черновик v{0} · опубликована v{1}", [workflow?.version ?? "—", workflow?.publishedVersion ?? "—"])}
               </p>
               <dl>
                 <div><dt>Блоки</dt><dd>{nodes.length}</dd></div>
@@ -2749,7 +2753,7 @@ export function ApprovalsView({
       <ConfirmActionDialog
         open={pendingRequestDelete !== undefined}
         title="Удалить заявку?"
-        message={`Заявка №${pendingRequestDelete?.number ?? ""}, история согласования и документы будут удалены без возможности восстановления.`}
+        message={interfaceMessage("Заявка №{0}, история согласования и документы будут удалены без возможности восстановления.", [pendingRequestDelete?.number ?? ""])}
         busy={actionBusy}
         onCancel={() => setPendingRequestDelete(undefined)}
         onConfirm={confirmRequestDelete}

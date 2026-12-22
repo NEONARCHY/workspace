@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { Input } from "./WorkspaceInput";
@@ -87,6 +88,7 @@ export function IncomingLettersView(props: IncomingLettersViewProps) {
 }
 
 export function LegacyIncomingLettersView({ token, people, currentUserId, canEdit, focusLetterId, canManageAccess = false }: IncomingLettersViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [managingAccess, setManagingAccess] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [query, setQuery] = useState("");
@@ -257,7 +259,7 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
   return <section className="workspace-view workspace-queue edo-incoming" aria-label="Входящие письма">
     <WorkspaceSectionHeader motif="messages" className="edo-incoming-header">
       <div><h1>Входящие письма</h1>
-        <p>{edoVisibilityLabels[registry?.visibility ?? "assigned"]}. Выполнение передаётся обратно в ЭДО.</p></div>
+        <p>{interfaceMessage("{0}. Выполнение передаётся обратно в ЭДО.", [edoVisibilityLabels[registry?.visibility ?? "assigned"]])}</p></div>
       <div className="edo-access-actions">
       {canManageAccess ? <button type="button" className="edo-incoming-secondary" onClick={() => setManagingAccess(true)}>Доступ к письмам</button> : null}
       <button type="button" className="edo-incoming-secondary" onClick={() => {
@@ -300,16 +302,16 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
           className={`edo-incoming-row${selectedId === item.id ? " is-selected" : ""}`}
           data-status={item.status ?? "new"}
           aria-pressed={selectedId === item.id} onClick={() => selectLetter(item.id)}>
-          <span className="edo-incoming-row-head"><strong>{item.in_num || `Письмо № ${item.id}`}</strong>
+          <span className="edo-incoming-row-head"><strong>{item.in_num || interfaceMessage("Письмо № {0}", [item.id])}</strong>
             <span className={`edo-incoming-status status-${item.status ?? "new"}`}>{statusName(item.status)}</span></span>
           <span className="edo-incoming-row-org" title={item.organization || "Организация не указана"}>{item.organization || "Организация не указана"}</span>
           <span className="edo-incoming-row-desc">{item.description || "Краткое описание отсутствует"}</span>
-          <span className="edo-incoming-row-foot">Зарегистрировано: {dateLabel(item.in_date)} · Срок: {dateLabel(item.deadline)}
+          <span className="edo-incoming-row-foot">{interfaceMessage("Зарегистрировано: {0} · Срок: {1}", [dateLabel(item.in_date), dateLabel(item.deadline)])}
             {item.overdue === true ? <em>Просрочено</em> : null}</span>
         </button>)}
         {registry && !loading && !error ? <nav className="edo-incoming-pages" aria-label="Страницы писем">
           <button type="button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Назад</button>
-          <span>Страница {page} из {totalPages}</span>
+          <span>{interfaceMessage("Страница {0} из {1}", [page, totalPages])}</span>
           <button type="button" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}>Далее</button>
         </nav> : null}
       </div>
@@ -319,7 +321,7 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
         {detailError ? <WorkspaceNotice tone="error" role="alert" className="edo-incoming-error" actions={<><button type="button" onClick={() => selectedId !== undefined && void refreshDetail(selectedId)}>Повторить</button></>}>{detailError}
           </WorkspaceNotice> : null}
         {letter && !detailLoading ? <>
-          <div className="edo-incoming-detail-title"><div><p className="edo-incoming-eyebrow">Входящий № {letter.in_num || letter.id}</p>
+          <div className="edo-incoming-detail-title"><div><p className="edo-incoming-eyebrow">{interfaceMessage("Входящий № {0}", [letter.in_num || letter.id])}</p>
             <h2>{letter.organization || "Входящее письмо"}</h2></div>
             <span className={`edo-incoming-status status-${letter.status ?? "new"}`}>{statusName(letter.status)}</span></div>
           <dl className="edo-incoming-facts">
@@ -341,20 +343,20 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
               : <p>Исполнители не указаны.</p>}</div>
           <div className="edo-incoming-section"><h3>Оригинал и вложения</h3>
             {letter.attachments.length ? <ul className="edo-incoming-files">{letter.attachments.map((attachment) => <li key={attachment.id}>
-              <span>{attachment.name}</span><div>
+              <span translate="no">{attachment.name}</span><div>
                 {fileViewerKind({fileName: attachment.name, contentType: ""}) !== "unsupported" ? <button type="button" onClick={() => void openAttachment(attachment, true)}>Просмотреть</button> : null}
                 <button type="button" onClick={() => void openAttachment(attachment, false)}>Скачать</button>
               </div></li>)}</ul> : <p>Файлов пока нет.</p>}
             </div>
           {letter.result !== null || letter.result_time ? <div className="edo-incoming-section"><h3>Результат выполнения</h3>
-            <p>{letter.result || "Без текста результата"}</p><small>{letter.result_time ? `Отмечено: ${dateLabel(letter.result_time)}` : ""}</small></div> : null}
+            <p>{letter.result || "Без текста результата"}</p><small>{letter.result_time ? interfaceMessage("Отмечено: {0}", [dateLabel(letter.result_time)]) : ""}</small></div> : null}
           {canEdit && (letter.status === null || letter.status === 1) ? <div className="edo-incoming-actions">
             <h3>Действия по письму</h3>
             {assignedIds.has(currentUserId) ? <>
               <label>Передать следующему исполнителю
                 <WorkspaceSelect aria-label="Передать следующему исполнителю" value={targetId} disabled={!canAct} onChange={(event) => setTargetId(event.target.value)}>
                   <option value="">Выберите сотрудника</option>
-                  {candidates.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+                  {candidates.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}
                 </WorkspaceSelect></label>
               <button type="button" className="edo-incoming-secondary" disabled={!canAct || !targetId}
                 onClick={() => void applyAction("assign")}>Добавить исполнителя</button>

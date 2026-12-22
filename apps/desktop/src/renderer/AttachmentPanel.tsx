@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -28,14 +30,15 @@ function ImageAttachmentCard({ attachment, onLoad, onOpen, presentation }: {
   readonly onOpen: AttachmentChipsProps["onDownload"];
   readonly presentation?: "media";
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [size] = useState(() => attachmentGeometry(attachment));
   const ratio = Math.max(.5, Math.min(2, size.width / size.height));
   const width = Math.min(360, size.width, (presentation ? 420 : 320) * ratio);
   return <article className="attachment-media-preview attachment-image-card" style={{ width }}>
     <AttachmentImage attachment={attachment} onLoad={onLoad} onOpen={onOpen} style={{ aspectRatio: String(ratio) }} />
-    {!presentation && <button className="attachment-document" type="button" title={`Открыть ${attachment.fileName}`} onClick={() => void onOpen(attachment)}>
+    {!presentation && <button className="attachment-document" type="button" title={interfaceMessage("Открыть {0}", [attachment.fileName])} onClick={() => void onOpen(attachment)}>
       <span className="attachment-document-icon" aria-hidden="true"><Document24Filled /></span>
-      <span className="attachment-document-copy"><span>{attachment.fileName}</span><small>{fileSize(attachment.byteSize)}</small></span>
+      <span className="attachment-document-copy"><span translate="no">{attachment.fileName}</span><small>{fileSize(attachment.byteSize)}</small></span>
     </button>}
   </article>;
 }
@@ -46,6 +49,7 @@ function MediaAttachment({attachment, onLoad, onOpen, presentation}: {
   readonly onOpen: (attachment: WorkspaceAttachment) => void | Promise<void>;
   readonly presentation?: "media";
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const ref = useRef<HTMLElement>(null);
   const [visibility, setVisibility] = useState({visible:false, epoch:0});
   const [resource, setResource] = useState({epoch:-1, url:"", failed:false});
@@ -77,23 +81,23 @@ function MediaAttachment({attachment, onLoad, onOpen, presentation}: {
   return <article ref={ref} className={`attachment-media-preview ${video ? "attachment-video-card" : "attachment-image-card"}${imageSize ? " has-image-size" : ""}`}
     style={imageSize ? { width: Math.min(360, imageSize.width, (presentation ? 420 : 320) * imageSize.width / imageSize.height) } : undefined}>
     {video && shown && resource.url ? <InlineVideoPlayer url={resource.url} fileName={attachment.fileName} onError={failed} /> :
-    <button className="attachment-image-thumb" type="button" aria-label={`Открыть ${video ? "видео" : "изображение"}: ${attachment.fileName}`} onClick={() => void onOpen(attachment)}>
+    <button className="attachment-image-thumb" type="button" aria-label={interfaceMessage("Открыть {0}: {1}", [video ? "видео" : "изображение", attachment.fileName])} onClick={() => void onOpen(attachment)}>
       {shown && resource.url ? <img src={resource.url} alt={attachment.fileName} onError={failed} onLoad={event => {
         const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
         if (width && height) setImageSize({ width, height });
       }} /> : <span>{shown && resource.failed ? "Предпросмотр недоступен · открыть файл" : video ? "Видео · открыть" : "Изображение · открыть"}</span>}
     </button>}
-    {!presentation && <button className="attachment-document" type="button" title={`Открыть ${attachment.fileName}`} onClick={() => void onOpen(attachment)}>
+    {!presentation && <button className="attachment-document" type="button" title={interfaceMessage("Открыть {0}", [attachment.fileName])} onClick={() => void onOpen(attachment)}>
       <span className="attachment-document-icon" aria-hidden="true"><Document24Filled /></span>
-      <span className="attachment-document-copy"><span>{attachment.fileName}</span><small>{fileSize(attachment.byteSize)}</small></span>
+      <span className="attachment-document-copy"><span translate="no">{attachment.fileName}</span><small>{fileSize(attachment.byteSize)}</small></span>
     </button>}
   </article>;
 }
 
 function fileSize(value: number): string {
-  if (value < 1024) return `${value} Б`;
-  if (value < 1024 * 1024) return `${Math.ceil(value / 1024)} КБ`;
-  return `${(value / (1024 * 1024)).toFixed(1)} МБ`;
+  if (value < 1024) return formatInterfaceMessage("{0} Б", [value]);
+  if (value < 1024 * 1024) return formatInterfaceMessage("{0} КБ", [Math.ceil(value / 1024)]);
+  return formatInterfaceMessage("{0} МБ", [(value / (1024 * 1024)).toFixed(1)]);
 }
 
 function formatMediaTime(seconds: number): string {
@@ -256,6 +260,7 @@ export function InlineAudioPlayer({ url, blob, fileName, onError }: { readonly u
 }
 
 export function AttachmentChips({ attachments, onDownload, onLoad, canDelete, onDelete, deleting, presentation, documentMetadata }: AttachmentChipsProps) {
+  const interfaceMessage = useInterfaceMessages();
   const deleteFocusTarget = useRestoreFocusTarget();
   if (attachments.length === 0) return null;
   const albums = new Map<number, readonly WorkspaceAttachment[]>(), skipped = new Set<number>();
@@ -286,14 +291,14 @@ export function AttachmentChips({ attachments, onDownload, onLoad, canDelete, on
           onClick={() => void onDownload(attachment)}
         >
           <span className="attachment-document-icon" aria-hidden="true"><Document24Filled /></span>
-          <span className="attachment-document-copy"><span>{attachment.fileName}</span><small className={documentMetadata && index === attachments.length - 1 ? "attachment-document-details" : undefined}>
+          <span className="attachment-document-copy"><span translate="no">{attachment.fileName}</span><small className={documentMetadata && index === attachments.length - 1 ? "attachment-document-details" : undefined}>
             <span>{fileSize(attachment.byteSize)}</span>{index === attachments.length - 1 ? documentMetadata : null}
           </small></span>
         </button>
         );
         if (!onDelete) return content;
         return <div className="attachment-file-row" key={attachment.id}>{content}{canDelete?.(attachment) ? <Button {...deleteFocusTarget} className="attachment-remove-button" appearance="subtle"
-        icon={<Delete20Regular />} aria-label={`Удалить файл: ${attachment.fileName}`} title="Удалить файл" disabled={deleting}
+        icon={<Delete20Regular />} aria-label={interfaceMessage("Удалить файл: {0}", [attachment.fileName])} title="Удалить файл" disabled={deleting}
         onClick={event => { event.currentTarget.focus(); onDelete(attachment); }} /> : null}</div>;
       })}
     </div>
@@ -320,6 +325,7 @@ export function AttachmentPanel({
   canDelete,
   onDelete,
 }: AttachmentPanelProps) {
+  const interfaceMessage = useInterfaceMessages();
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -360,7 +366,7 @@ export function AttachmentPanel({
               hidden
               type="file"
               multiple
-              aria-label={`Добавить файлы: ${title}`}
+              aria-label={interfaceMessage("Добавить файлы: {0}", [title])}
               onChange={(event) => void upload(Array.from(event.target.files ?? []))}
             />
             <Button
@@ -378,7 +384,7 @@ export function AttachmentPanel({
         label={busy ? "Загружаем файлы…" : "Перетащите файлы сюда"}
         hint="Выберите несколько файлов или добавляйте подборками. Количество не ограничено; до 25 МБ на обычный файл."
         actionLabel={busy ? "Загрузка…" : "Выбрать файлы"}
-        ariaLabel={`Добавить файлы: ${title}`}
+        ariaLabel={interfaceMessage("Добавить файлы: {0}", [title])}
         multiple
         disabled={busy || deleting}
         onFiles={(files) => void upload(files)}
@@ -387,7 +393,7 @@ export function AttachmentPanel({
         onDelete={onDelete ? attachment => { setDeleteError(""); setPendingDelete(attachment); } : undefined} />
       {deleteError ? <WorkspaceNotice tone="error" className="auth-error" role="alert">{deleteError}</WorkspaceNotice> : null}
       <ConfirmActionDialog open={!!pendingDelete} title="Удалить файл?"
-        message={`Файл «${pendingDelete?.fileName ?? ""}» исчезнет из вложений.`} busy={deleting}
+        message={interfaceMessage("Файл «{0}» исчезнет из вложений.", [pendingDelete?.fileName ?? ""])} busy={deleting}
         onCancel={() => setPendingDelete(undefined)} onConfirm={remove}
         onExited={() => {
           // A successfully removed file no longer provides a return-focus button.

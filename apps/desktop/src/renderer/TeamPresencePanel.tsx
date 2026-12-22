@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -40,6 +41,7 @@ function clockLabel(value: string): string {
 }
 
 export function TeamPresencePanel({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [data, setData] = useState<WorkdayTeam>();
   const [error, setError] = useState("");
   const [presenceFilter, setPresenceFilter] = useState<"working" | "vacation" | "trip" | "all">("working");
@@ -118,7 +120,7 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
         <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "working"} onClick={() => setPresenceFilter("working")}>
           <PeopleTeam24Regular aria-hidden="true" />
           <strong>{data?.workingCount ?? "—"}</strong>
-          <span>из {data?.members.length ?? "—"} работают</span>
+          <span>{interfaceMessage("из {0} работают", [data?.members.length ?? "—"])}</span>
         </button>
         <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "vacation"} onClick={() => setPresenceFilter("vacation")}><strong>{data ? vacationCount : "—"}</strong><span>в отпуске</span></button>
         <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "trip"} onClick={() => setPresenceFilter("trip")}><strong>{data ? tripCount : "—"}</strong><span>в поездке</span></button>
@@ -129,7 +131,7 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
         <button type="button" aria-pressed={presenceFilter === "working"} className={presenceFilter === "working" ? "active" : ""} onClick={() => setPresenceFilter("working")}>Сейчас работают</button>
         <button type="button" aria-pressed={presenceFilter === "all"} className={presenceFilter === "all" ? "active" : ""} onClick={() => setPresenceFilter("all")}>Вся команда</button>
       </SlidingSegmented>
-      <div className="team-presence-toolbar-meta"><small>Обновлено в {data ? clockLabel(data.asOf) : "—"}</small>
+      <div className="team-presence-toolbar-meta"><small>{interfaceMessage("Обновлено в {0}", [data ? clockLabel(data.asOf) : "—"])}</small>
         <Button appearance="subtle" size="small" icon={<ArrowSync20Regular />} aria-label="Обновить отметки" onClick={() => {
         void loadTeamWorkday(token).then((result) => {
           if (!Array.isArray(result.members)) throw new Error("Сервер вернул неполный обзор команды");
@@ -143,7 +145,7 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
     <div className="team-presence-people">
       {members.map((person) => <div key={person.userId} className={`team-presence-person is-${person.status}`}>
         <EmployeeProfileLink userId={person.userId} personName={person.name} className="team-presence-avatar"><ProfileAvatar person={{ id: person.userId, name: person.name, avatarVersion: person.avatarVersion }} token={token} size={36} /></EmployeeProfileLink>
-        <EmployeeProfileLink userId={person.userId} personName={person.name} className="team-presence-person-name"><strong>{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></EmployeeProfileLink>
+        <EmployeeProfileLink userId={person.userId} personName={person.name} className="team-presence-person-name"><strong translate="no">{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></EmployeeProfileLink>
         <span className={`team-presence-status is-${person.status}`}>{statusLabel(person)}</span>
         <span className="team-presence-times">{person.session
           ? `${clockLabel(person.session.startedAt)}${person.session.endedAt ? `–${clockLabel(person.session.endedAt)}` : " · в работе"}`

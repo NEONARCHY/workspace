@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Combobox, DialogBody, DialogContent, DialogSurface, DialogTitle, Option, useRestoreFocusTarget } from "@fluentui/react-components";
 import { Add20Regular, Document20Regular } from "@fluentui/react-icons";
@@ -39,7 +40,7 @@ function DocumentPerson({ id, name, people, token }: {
   const person = people.find(item => item.id === id) ?? { id, name };
   return <span className="incoming-document-person">
     <ProfileAvatar person={person} token={token} size={28} aria-hidden />
-    <span>{person.name}</span>
+    <span translate="no">{person.name}</span>
   </span>;
 }
 
@@ -65,7 +66,7 @@ const IncomingDocumentRows = memo(function IncomingDocumentRows({ documents, sel
       key={document.id} aria-pressed={document.id === selectedId} onClick={() => onSelect(document)}>
       <span className="incoming-document-row-meta"><strong>№ {document.number}</strong>
         {!outgoing ? <IncomingDocumentStatus status={document.execution?.status} /> : null}</span>
-      <strong>{document.subject}</strong>
+      <strong translate="no">{document.subject}</strong>
       <span>{document.sender || (outgoing ? "Получатель не указан" : "Отправитель не указан")}</span>
       <span className="incoming-document-row-date">
         {document.registrationDate ? <time dateTime={document.registrationDate}>{registryDateLabel(document.registrationDate)}</time>
@@ -132,6 +133,7 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
   readonly onRefreshed: (detail: IncomingDocumentDetail) => void;
   readonly departments?: readonly WorkspaceDepartment[];
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [instruction, setInstruction] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
   const [coAssigneeIds, setCoAssigneeIds] = useState<readonly string[]>([]);
@@ -182,7 +184,7 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
         selectedOptions={assignmentInstructions.filter(value => value === instruction)}
         onChange={event => setInstruction(event.target.value)}
         onOptionSelect={(_, data) => { if (data.optionValue !== undefined) setInstruction(data.optionValue); }}>
-        {customInstruction ? <Option value={instruction} text={instruction}>Свой вариант: {instruction}</Option> : null}
+        {customInstruction ? <Option value={instruction} text={instruction}>{interfaceMessage("Свой вариант: {0}", [instruction])}</Option> : null}
         {assignmentInstructions.map(value => <Option value={value} key={value}>{value}</Option>)}
       </Combobox>
     </div>
@@ -203,7 +205,7 @@ function AssignmentForm({ token, detail, people, departments, onSaved, onRefresh
     {coAssigneeIds.length ? <ul className="incoming-document-participants" aria-label="Соисполнители">
       {coAssigneeIds.map(id => <li key={id}>
         <DocumentPerson id={id} name="Сотрудник" people={people} token={token} />
-        <Button appearance="subtle" disabled={locked} aria-label={`Убрать соисполнителя ${people.find(person => person.id === id)?.name ?? "Сотрудник"}`}
+        <Button appearance="subtle" disabled={locked} aria-label={interfaceMessage("Убрать соисполнителя {0}", [people.find(person => person.id === id)?.name ?? "Сотрудник"])}
           onClick={() => setCoAssigneeIds(current => current.filter(value => value !== id))}>Убрать</Button></li>)}
     </ul> : null}
     </section>
@@ -224,6 +226,7 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
   readonly departments?: readonly WorkspaceDepartment[];
   readonly readOnly: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [assigning, setAssigning] = useState(false);
   const [preview, setPreview] = useState<IncomingDocumentFile>();
   const [busy, setBusy] = useState(false);
@@ -239,12 +242,12 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
     catch (reason) { setError(errorLabel(reason)); }
     finally { setBusy(false); }
   };
-  return <article className="incoming-document-card" aria-label={`Письмо № ${document.number}`}>
+  return <article className="incoming-document-card" aria-label={interfaceMessage("Письмо № {0}", [document.number])}>
     <div className="incoming-section-heading">
       <span className="incoming-document-eyebrow">{outgoing ? "Исходящее" : "Входящее"} № {document.number}</span>
       {!outgoing ? <IncomingDocumentStatus status={execution?.status} /> : null}
     </div>
-    <h2>{document.subject}</h2>
+    <h2 translate="no">{document.subject}</h2>
     {document.registrationDate ? <dl>
       <div><dt>{outgoing ? "Получатель" : "Отправитель"}</dt><dd>{document.sender}</dd></div>
       <div><dt>Дата регистрации</dt><dd><time dateTime={document.registrationDate}>{registryDateLabel(document.registrationDate)}</time></dd></div>
@@ -261,8 +264,8 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
     <summary>Документы письма <span>{detail.files.length}</span></summary>
     {detail.files.length ? <ul className="incoming-document-files">{detail.files.map(file => <li key={file.id}>
       <span className="incoming-original-file-icon" aria-hidden="true"><Document20Regular /></span>
-      <span className="incoming-original-file-copy">{file.name.split("/").at(-1)}<small>{Math.max(1, Math.round(file.byteSize / 1024))} КБ</small></span>
-      <Button {...restoreFocusTarget} onClick={() => setPreview(file)} aria-label={`Открыть ${file.name.split("/").at(-1)}`}>Открыть</Button>
+      <span className="incoming-original-file-copy">{file.name.split("/").at(-1)}<small>{interfaceMessage("{0} КБ", [Math.max(1, Math.round(file.byteSize / 1024))])}</small></span>
+      <Button {...restoreFocusTarget} onClick={() => setPreview(file)} aria-label={interfaceMessage("Открыть {0}", [file.name.split("/").at(-1)])}>Открыть</Button>
     </li>)}</ul> : <WorkspaceNotice tone={document.filesExpected ? "warning" : "info"}>
       {document.filesExpected ? "Оригиналы ещё не переданы референтом. Обновите карточку после загрузки файлов." : "Вложения к этому письму не переданы."}
     </WorkspaceNotice>}
@@ -293,6 +296,7 @@ export function IncomingDocumentsView({
   readonly direction?: DocumentRegistryDirection;
   readonly canRegister?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<IncomingDocumentFilter>("all");
@@ -380,7 +384,7 @@ export function IncomingDocumentsView({
         {Object.entries(filters).filter(([value]) => !personal || value !== "unassigned")
           .map(([value, label]) => <option value={value} key={value}>{label}</option>)}
       </WorkspaceSelect></label> : null}
-      <span className="incoming-document-count" aria-live="polite">{page ? `Найдено: ${page.total}` : "—"}</span>
+      <span className="incoming-document-count" aria-live="polite">{page ? interfaceMessage("Найдено: {0}", [page.total]) : "—"}</span>
     </div>
     <div className="incoming-documents-body">
       <div className="incoming-documents-list" aria-busy={loading}>

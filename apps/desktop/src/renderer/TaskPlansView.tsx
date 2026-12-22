@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { ProgressiveRecordList } from "./ProgressiveRecordList";
@@ -35,6 +36,7 @@ export function TaskPlansView({
   plans, tasks, people = [], token, currentUserId, onImported, loading, error, onRetry,
   onCreate, onUpdate, onStatusChange, onSelect,
 }: TaskPlansViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -113,7 +115,7 @@ export function TaskPlansView({
       await onStatusChange(plan.id, status);
       setStatusConfirmId(null);
     } catch {
-      setStatusError(`Не удалось изменить состояние плана «${plan.title}». Повторите попытку.`);
+      setStatusError(interfaceMessage("Не удалось изменить состояние плана «{0}». Повторите попытку.", [plan.title]));
     } finally {
       setStatusBusyId(null);
     }
@@ -138,8 +140,8 @@ export function TaskPlansView({
         {currentUserId && !activePeople.some((person) => person.id === currentUserId)
           ? <option value={currentUserId}>Текущий пользователь</option> : null}
         {editingId && ownerId !== currentUserId && !activePeople.some((person) => person.id === ownerId)
-          ? <option value={ownerId}>{personNames.get(ownerId) ?? "Сотрудник"} (недоступен для новых назначений)</option> : null}
-        {activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+          ? <option value={ownerId}>{interfaceMessage("{0} (недоступен для новых назначений)", [personNames.get(ownerId) ?? "Сотрудник"])}</option> : null}
+        {activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}
       </WorkspaceSelect></label>
       <label>Вид<WorkspaceSelect value={kind} onChange={(event) => setKind(event.target.value as TaskPlan["kind"])}>
         {Object.entries(kindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -163,9 +165,9 @@ export function TaskPlansView({
       {plan => <article className="task-plan-card" key={plan.id}>
         <div className="task-plan-card-meta"><span className="task-plan-kind">{kindLabels[plan.kind]}</span><span className="task-plan-status">{plan.status === "completed" ? "Завершённый" : "Активный"}</span></div>
         <h3>{plan.title}</h3>
-        <p>Постановщик: {personNames.get(plan.ownerUserId) ?? "Сотрудник"}</p>
+        <p>{interfaceMessage("Постановщик: {0}", [personNames.get(plan.ownerUserId) ?? "Сотрудник"])}</p>
         <p>{plan.periodStart || plan.periodEnd ? `${plan.periodStart ?? "Начало не указано"} — ${plan.periodEnd ?? "Конец не указан"}` : "Период не указан"}</p>
-        <span>{plan.taskIds.length} доступных задач</span>
+        <span>{interfaceMessage("{0} доступных задач", [plan.taskIds.length])}</span>
         {plan.taskIds.length ? <ul>{plan.taskIds.slice(0, 3).map((id) => <li key={id}>{taskNames.get(id) ?? "Задача"}</li>)}</ul> : null}
         <div className="task-plan-card-actions">
           <Button className="task-plan-open" appearance="secondary" onClick={() => onSelect(plan.id)}>Показать задачи</Button>
@@ -175,7 +177,7 @@ export function TaskPlansView({
             else void changeStatus(plan, "active");
           }}>{plan.status === "active" ? "Завершить план" : "Вернуть в активные"}</Button> : null}
         </div>
-        {statusConfirmId === plan.id ? <div className="task-plan-status-confirm" role="group" aria-label={`Завершение плана ${plan.title}`}>
+        {statusConfirmId === plan.id ? <div className="task-plan-status-confirm" role="group" aria-label={interfaceMessage("Завершение плана {0}", [plan.title])}>
           <p>Задачи останутся в «Задачах» и сохранят связь с планом.</p>
           <Button appearance="primary" disabled={statusBusyId === plan.id} onClick={() => void changeStatus(plan, "completed")}>{statusBusyId === plan.id ? "Сохраняем…" : "Подтвердить завершение"}</Button>
           <Button appearance="subtle" disabled={statusBusyId === plan.id} onClick={() => setStatusConfirmId(null)}>Отмена</Button>

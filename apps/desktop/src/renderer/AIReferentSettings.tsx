@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { startVisiblePolling } from "./visible-polling";
@@ -15,6 +16,7 @@ interface Props {
 }
 
 export function AIReferentSettings({ token, people, readOnly = false }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [config, setConfig] = useState<AIReferentConfiguration>();
   const [draft, setDraft] = useState<AIReferentConfigurationUpdate>();
   const [dirty, setDirty] = useState(false);
@@ -74,7 +76,7 @@ export function AIReferentSettings({ token, people, readOnly = false }: Props) {
   return <section className="ai-referent-page ai-referent-settings" aria-label="Настройки согласующих">
     <div className="ai-referent-page-intro"><div><span className="ai-referent-eyebrow">Маршрут согласования</span><h2>Люди и каналы</h2>
       <p>Каждая роль связана с аккаунтом Workspace и, при необходимости, с личным Telegram. Должность не определяет право согласования.</p></div>
-      {config ? <span className="ai-referent-page-aside">Действуют {config.reviewers.filter((item) => item.canApprove).length} из {config.reviewers.length} назначений</span> : null}
+      {config ? <span className="ai-referent-page-aside">{interfaceMessage("Действуют {0} из {1} назначений", [config.reviewers.filter((item) => item.canApprove).length, config.reviewers.length])}</span> : null}
     </div>
     <p className="ai-referent-settings-explain">Изменения общие для Workspace и робота. Открытые письма маршрута получит новый согласующий; прежние решения останутся в истории.</p>
     {error ? <WorkspaceNotice tone="error" role="alert" className="ai-referent-feedback">{error}</WorkspaceNotice> : null}
@@ -91,15 +93,15 @@ export function AIReferentSettings({ token, people, readOnly = false }: Props) {
           return <fieldset key={item.key} disabled={saving || readOnly} className="ai-referent-reviewer-card">
             <legend>{saved?.label || item.key}</legend>
             <span className={`ai-referent-reviewer-state ${saved?.canApprove ? "active" : ""}`}>{saved?.canApprove ? "Может согласовывать" : "Пока недоступен"}</span>
-            <label>Аккаунт Workspace<WorkspaceSelect aria-label={`Аккаунт ${saved?.label}`}
+            <label>Аккаунт Workspace<WorkspaceSelect aria-label={interfaceMessage("Аккаунт {0}", [saved?.label])}
               value={item.username} onChange={(event) => change(index, { username: event.target.value })}>
               <option value="">Выберите сотрудника</option>
-              {item.username && !person ? <option value={item.username}>@{item.username} — недоступен</option> : null}
+              {item.username && !person ? <option value={item.username}>{interfaceMessage("@{0} — недоступен", [item.username])}</option> : null}
               {accounts.map((account) => <option key={account.id} value={account.username}>
                 {account.name} · @{account.username}
               </option>)}
             </WorkspaceSelect></label>
-            {!item.username ? <small>Первоначальный аккаунт: @{saved?.suggestedUsername}</small> : null}
+            {!item.username ? <small>{interfaceMessage("Первоначальный аккаунт: @{0}", [(saved?.suggestedUsername) ?? ""])}</small> : null}
             <label>Telegram ID<Input aria-label={`Telegram ID ${saved?.label}`} inputMode="numeric"
               value={item.telegramId ?? ""} onChange={(_event, data) => change(index, { telegramId: data.value.trim() || null })} />
             </label>
@@ -118,13 +120,13 @@ export function AIReferentSettings({ token, people, readOnly = false }: Props) {
         <Button disabled={saving || !dirty} onClick={() => { accept(config, true); setError(""); setNotice(""); }}>
           {dirty ? "Сбросить ввод к актуальной версии" : "Настройки актуальны"}
         </Button>
-        <small>Версия {config.revision}</small>
+        <small>{interfaceMessage("Версия {0}", [config.revision])}</small>
       </div>
       <div className="ai-referent-runtime-status" aria-live="polite">
         <h3>Применение на ПК референта</h3>
         {config.runtimes.length === 0 ? <p>Робот ещё не подтвердил применение настроек.</p> : config.runtimes.map((runtime) =>
           <p key={runtime.agentId}>{runtime.agentName}: {runtime.error || (runtime.appliedRevision === config.revision
-            ? `применена версия ${runtime.appliedRevision}` : `ожидает обновления до версии ${config.revision}`)}
+            ? interfaceMessage("применена версия {0}", [runtime.appliedRevision]) : interfaceMessage("ожидает обновления до версии {0}", [config.revision]))}
             {checkedAt - new Date(runtime.lastSeenAt).getTime() > 90_000 ? " · давно не выходил на связь" : ""}
             {runtime.appliedAt ? ` · ${formatRussianDateTime(new Date(runtime.appliedAt))}` : ""}</p>)}
       </div>

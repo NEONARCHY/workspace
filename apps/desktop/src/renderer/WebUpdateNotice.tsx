@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useCallback, useEffect, useState } from "react";
 import { Button, DialogSurface } from "@fluentui/react-components";
@@ -29,6 +30,7 @@ export function WebUpdateNotice({ mandatory = false, onAvailabilityChange }: {
   readonly mandatory?: boolean;
   readonly onAvailabilityChange?: (available: boolean) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [available, setAvailable] = useState<WebVersionManifest>();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -107,8 +109,8 @@ export function WebUpdateNotice({ mandatory = false, onAvailabilityChange }: {
         <div className="web-update-mark" aria-hidden="true"><ArrowClockwise24Regular /></div>
         <span className="web-update-kicker">Обновление Workspace</span>
         <h2 id="web-update-title">Доступна новая версия</h2>
-        <p className="web-update-version"><span>Версия {workspacePlatform.version}</span><b>→</b><strong>{available.version}</strong></p>
-        <p className="web-update-summary">{mandatory ? "Требуется обновление. " : ""}После обновления покажем все пропущенные изменения в одном окне.</p>
+        <p className="web-update-version"><span>{interfaceMessage("Версия {0}", [workspacePlatform.version])}</span><b>→</b><strong>{available.version}</strong></p>
+        <p className="web-update-summary">{interfaceMessage("{0}После обновления покажем все пропущенные изменения в одном окне.", [mandatory ? "Требуется обновление. " : ""])}</p>
         {reloadError ? <WorkspaceNotice tone="error" role="alert">Не удалось запустить обновление. Повторите попытку — отметки об ознакомлении не изменены.</WorkspaceNotice> : null}
         {mutationPending ? <WorkspaceNotice tone="warning" className="web-update-warning" role="alert">Сначала дождитесь завершения текущей операции — введённые данные не потеряются.</WorkspaceNotice> : null}
       </div>

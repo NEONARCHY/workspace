@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { NavigationKey } from "@yuksalish/contracts";
 import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
@@ -11,6 +12,7 @@ export function SectionJump({ items, onNavigate, commands = [] }: {
   readonly onNavigate: (key: NavigationKey) => void;
   readonly commands?: readonly WorkspaceCommand[];
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -63,7 +65,7 @@ export function SectionJump({ items, onNavigate, commands = [] }: {
               {results.map((item, index) => <button key={item.id} className={index === cursor ? "command-active" : ""} type="button" onClick={item.action}>{item.icon}<span><strong>{item.label}</strong><small>{item.context}</small></span></button>)}
               {!results.length && <p role="status">Раздел не найден. Попробуйте другое название.</p>}
             </div>
-            <span className="sr-only" aria-live="polite">{results[cursor] ? `Выбрано: ${results[cursor].label}. ${results[cursor].context}` : "Нет результатов"}</span>
+            <span className="sr-only" aria-live="polite">{results[cursor] ? interfaceMessage("Выбрано: {0}. {1}", [results[cursor].label, results[cursor].context]) : "Нет результатов"}</span>
             <p className="command-hint">↑ ↓ выбрать · Enter открыть · Esc закрыть. Поиск по доступным вам данным.</p>
           </DialogContent>
         </DialogBody>

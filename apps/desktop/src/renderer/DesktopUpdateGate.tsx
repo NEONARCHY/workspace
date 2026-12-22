@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { Button } from "@fluentui/react-components";
 
 import { CompanyLogo } from "./CompanyLogo";
@@ -14,17 +15,18 @@ interface DesktopUpdateGateProps {
 }
 
 export function DesktopUpdateGate({ requiredVersion, currentVersion, status, title, notes, onRetry, onInstall }: DesktopUpdateGateProps) {
+  const interfaceMessage = useInterfaceMessages();
   const progress = Math.max(0, Math.min(100, status.percent ?? 0));
   return <main className="desktop-update-gate" aria-labelledby="desktop-update-title">
     <section className="desktop-update-gate-card" role="dialog" aria-modal="true" aria-labelledby="desktop-update-title">
       <CompanyLogo tone="color" />
       <span className="desktop-update-kicker">Обновление рабочего пространства</span>
       <h1 id="desktop-update-title">{title || "Нужна новая версия Yuksalish"}</h1>
-      <p>Администратор включил обязательное обновление. Рабочие разделы откроются после установки версии {requiredVersion} или новее.</p>
-      <div className="desktop-update-versions"><span>Сейчас {currentVersion}</span><span>Нужно {requiredVersion}+</span></div>
+      <p>{interfaceMessage("Администратор включил обязательное обновление. Рабочие разделы откроются после установки версии {0} или новее.", [requiredVersion])}</p>
+      <div className="desktop-update-versions"><span>{interfaceMessage("Сейчас {0}", [currentVersion])}</span><span>{interfaceMessage("Нужно {0}+", [requiredVersion])}</span></div>
       {notes?.length ? <ul className="desktop-update-notes">{notes.map((note) => <li key={note}>{note}</li>)}</ul> : null}
       {status.phase === "downloading" ? <div className="desktop-update-progress">
-        <span>Загружаем установщик · {Math.round(progress)}%</span>
+        <span>{interfaceMessage("Загружаем установщик · {0}%", [Math.round(progress)])}</span>
         <progress value={progress} max={100} aria-label="Загрузка обновления" />
       </div> : null}
       {status.phase === "ready" ? <p role="status">Сборка загружена и проверена. Можно установить её сейчас.</p> : null}

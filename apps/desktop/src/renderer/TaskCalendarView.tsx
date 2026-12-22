@@ -1,4 +1,5 @@
-import { formatRussianDate, formatRussianTime, russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { formatRussianDate, formatRussianTime, workspaceDateTimeFormatter } from "./date-time-format";
 import { useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ProgressiveCalendarAgenda } from "./ProgressiveCalendarAgenda";
@@ -27,13 +28,14 @@ function validDate(value?: string | null): Date | undefined {
 }
 
 export function TaskCalendarView({ tasks, onSelect, actions, toolbarTarget }: TaskCalendarViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [month, setMonth] = useState(() => {
     const today = new Date();
     return new Date(today.getFullYear(), today.getMonth(), 1);
   });
   const todayKey = localDateKey(new Date());
   const [selectedDay, setSelectedDay] = useState(() => new Date());
-  const monthLabel = russianDateTimeFormatter({
+  const monthLabel = workspaceDateTimeFormatter({
     month: "long",
     year: "numeric",
   }).format(month);
@@ -97,7 +99,7 @@ export function TaskCalendarView({ tasks, onSelect, actions, toolbarTarget }: Ta
         <div
           className="calendar-grid task-calendar-grid"
           role="grid"
-          aria-label={`Календарь задач: ${monthLabel}`}
+          aria-label={interfaceMessage("Календарь задач: {0}", [monthLabel])}
           style={{ gridTemplateRows: `repeat(${days.length / 7}, minmax(0, 1fr))` }}
         >
           {days.map((day) => {
@@ -109,7 +111,7 @@ export function TaskCalendarView({ tasks, onSelect, actions, toolbarTarget }: Ta
                 key={key}
                 role="gridcell"
                 tabIndex={0}
-                aria-label={`${formatRussianDate(day, { day: "numeric", month: "long" })}: ${dayTasks.length} задач`}
+                aria-label={interfaceMessage("{0}: {1} задач", [formatRussianDate(day, { day: "numeric", month: "long" }), dayTasks.length])}
                 aria-selected={key === selectedKey}
                 onClick={() => setSelectedDay(day)}
                 onKeyDown={(event) => {
@@ -130,14 +132,14 @@ export function TaskCalendarView({ tasks, onSelect, actions, toolbarTarget }: Ta
                       className={`calendar-event-pill task task-calendar-item status-${task.status} priority-${task.priority}`}
                       type="button"
                       key={task.id}
-                      aria-label={`Открыть задачу: ${task.title}`}
+                      aria-label={interfaceMessage("Открыть задачу: {0}", [task.title])}
                       onClick={(event) => { event.stopPropagation(); onSelect(task.id); }}
                     >
                       <span>{formatRussianTime(new Date(task.dueAt ?? 0), { hour: "2-digit", minute: "2-digit" })}</span>
-                      <strong>{task.title}</strong>
+                      <strong translate="no">{task.title}</strong>
                     </button>
                   ))}
-                  {dayTasks.length > 4 ? <span className="calendar-more-events">Ещё {dayTasks.length - 4}</span> : null}
+                  {dayTasks.length > 4 ? <span className="calendar-more-events">{interfaceMessage("Ещё {0}", [dayTasks.length - 4])}</span> : null}
                 </div>
               </div>
             );
@@ -149,19 +151,19 @@ export function TaskCalendarView({ tasks, onSelect, actions, toolbarTarget }: Ta
         <div className="calendar-side-heading calendar-day-heading">
           <span>Выбранный день</span>
           <h2>{formatRussianDate(selectedDay, { day: "numeric", month: "long", year: "numeric" })}</h2>
-          <p>{selectedTasks.length ? `${selectedTasks.length} задач по сроку` : "На этот день задач нет"}</p>
+          <p>{selectedTasks.length ? interfaceMessage("{0} задач по сроку", [selectedTasks.length]) : "На этот день задач нет"}</p>
         </div>
         <ProgressiveCalendarAgenda total={selectedTasks.length + unscheduled.length} resetKey={selectedKey}>
           {shown => <>
             <div className="calendar-day-agenda">
               {selectedTasks.slice(0, shown).map((task) => <button className={`calendar-agenda-card task status-${task.status}`} type="button" key={task.id} onClick={() => onSelect(task.id)}>
                 <span className="calendar-agenda-time">{formatRussianTime(new Date(task.dueAt ?? 0), { hour: "2-digit", minute: "2-digit" })}</span>
-                <strong>{task.title}</strong><small>{task.project || "Без проекта"}</small>
+                <strong translate="no">{task.title}</strong><small>{task.project || "Без проекта"}</small>
               </button>)}
             </div>
             {unscheduled.length && shown > selectedTasks.length ? <section className="task-calendar-unscheduled" aria-label="Задачи без срока">
               <div><strong>Без срока</strong><span>{unscheduled.length}</span></div>
-              <div>{unscheduled.slice(0, Math.max(0, shown - selectedTasks.length)).map((task) => <button className="calendar-agenda-card" type="button" key={task.id} onClick={() => onSelect(task.id)}><strong>{task.title}</strong><span>{task.project || "Без проекта"}</span></button>)}</div>
+              <div>{unscheduled.slice(0, Math.max(0, shown - selectedTasks.length)).map((task) => <button className="calendar-agenda-card" type="button" key={task.id} onClick={() => onSelect(task.id)}><strong translate="no">{task.title}</strong><span>{task.project || "Без проекта"}</span></button>)}</div>
             </section> : null}
           </>}
         </ProgressiveCalendarAgenda>

@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 import type { AssistantActionDraft, WorkspacePerson } from "@yuksalish/contracts";
 
 export function isFormOpenSignal(text: string): boolean {
@@ -28,7 +29,7 @@ export function resolveAssistantPerson(name: string, people: readonly WorkspaceP
     const words = person.name.toLocaleLowerCase("ru-RU").split(/[^\p{L}\p{N}]+/u);
     return tokens.length > 0 && tokens.every((word) => words.includes(word));
   });
-  if (matches.length !== 1) throw new Error(`Не удалось однозначно выбрать «${name}». Уточните имя и фамилию в черновике; сотрудник не заменён другим.`);
+  if (matches.length !== 1) throw new Error(formatInterfaceMessage("Не удалось однозначно выбрать «{0}». Уточните имя и фамилию в черновике; сотрудник не заменён другим.", [name]));
   return matches[0]!.id;
 }
 

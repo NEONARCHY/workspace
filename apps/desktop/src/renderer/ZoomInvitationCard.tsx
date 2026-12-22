@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import type { WorkspacePerson, ZoomInvitation } from "@yuksalish/contracts";
@@ -14,6 +15,7 @@ export function ZoomInvitationCard({ messageId, invitation, people, token }: {
   readonly messageId: string; readonly invitation: ZoomInvitation;
   readonly people: readonly WorkspacePerson[]; readonly token: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const panelId = useId();
   const primaryId = useId();
   const returnFocus = useRef(false);
@@ -31,7 +33,7 @@ export function ZoomInvitationCard({ messageId, invitation, people, token }: {
   }, [saved, source, primaryId]);
   const card = saved?.source === source ? saved.value : invitation;
   const start = new Date(card.startsAt), end = new Date(card.endsAt);
-  const format = (options: Intl.DateTimeFormatOptions) => russianDateTimeFormatter({ ...options, timeZone: card.timezone });
+  const format = (options: Intl.DateTimeFormatOptions) => workspaceDateTimeFormatter({ ...options, timeZone: card.timezone });
   useEffect(() => {
     const remaining = new Date(card.endsAt).getTime() - Date.now();
     if (remaining <= 0 && now >= new Date(card.endsAt).getTime()) return;
@@ -70,7 +72,7 @@ export function ZoomInvitationCard({ messageId, invitation, people, token }: {
       if (!opened) setError("Не удалось открыть Zoom. Скопируйте ссылку из сообщения и откройте её в браузере.");
     }).catch(() => setError("Не удалось открыть Zoom. Попробуйте ещё раз."));
   }
-  return <section className="zoom-invitation" aria-label={`Приглашение на Zoom: ${card.topic}`}>
+  return <section className="zoom-invitation" aria-label={interfaceMessage("Приглашение на Zoom: {0}", [card.topic])}>
     <div className="zoom-invitation-banner"><span><Video size={18} aria-hidden="true" /> Zoom-конференция</span>
       <Video className="zoom-invitation-art" size={88} strokeWidth={.9} aria-hidden="true" /></div>
     <div className="zoom-invitation-content">

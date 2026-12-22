@@ -1,3 +1,5 @@
+import { formatInterfaceMessage, type Locale } from "@yuksalish/i18n";
+import { interfaceDateTimeFormatter } from "./date-time-format";
 import type { NavigationKey, ProjectHubProject, WorkspaceBootstrap, WorkspaceTask, ZoomMeeting } from "@yuksalish/contracts";
 import { isObsoleteHisobotNotification } from "./notification-delivery";
 import { isTaskOverdue } from "./task-deadline";
@@ -7,7 +9,9 @@ export interface HomeTarget { readonly section: NavigationKey; readonly entityId
 export interface HomeSignal extends HomeTarget { readonly id: string; readonly title: string; readonly note: string; readonly score: number; readonly tone: "danger" | "warning" | "brand" }
 export type HomePanelKey = "attention" | "notifications" | "messages" | "schedule" | "efficiency" | "department" | "mail" | "recognition" | "feed" | "reactions";
 export const homePanelKeys: readonly HomePanelKey[] = ["attention", "schedule", "messages", "notifications", "efficiency", "mail", "department", "recognition", "feed", "reactions"];
-export const homeDate = new Intl.DateTimeFormat("ru-RU", { timeZone: "Asia/Tashkent", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+export const formatHomeDate = (date: Date | number, locale: Locale) => interfaceDateTimeFormatter(locale, {
+  timeZone: "Asia/Tashkent", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+}).format(date);
 const localDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", year: "numeric", month: "2-digit", day: "2-digit" });
 export function homePeriod(now: number): string {
   const parts = localDate.formatToParts(now);
@@ -20,25 +24,30 @@ export function timestamp(value?: string | null): number {
 export function ownsTask(task: WorkspaceTask, userId: string): boolean {
   return task.assigneeId === userId || Boolean(task.participants?.some(p => p.userId === userId && p.role === "co_assignee"));
 }
-function deadlineSignal(id: string, title: string, section: NavigationKey, dueAt: string | null | undefined, now: number, urgent = false): HomeSignal | undefined {
+function deadlineSignal(id: string, title: string, section: NavigationKey, dueAt: string | null | undefined, now: number, locale: Locale, urgent = false): HomeSignal | undefined {
   const due = timestamp(dueAt);
   if (!due) return undefined;
   const delta = due - now;
   const today = localDate.format(due) === localDate.format(now);
   if (delta > 7 * 86_400_000 && !urgent) return undefined;
   return { id: section + ":" + id, entityId: id, section, title,
-    note: (delta < 0 ? "Срок пропущен · " : today ? "Срок сегодня · " : "Ближайший срок · ") + homeDate.format(due),
+    note: formatInterfaceMessage(
+      delta < 0 ? "Срок пропущен · {0}" : today ? "Срок сегодня · {0}" : "Ближайший срок · {0}",
+      [formatHomeDate(due, locale)],
+      locale,
+    ),
     score: delta < 0 ? 1000 : today ? 850 : urgent ? 800 : 500 - Math.floor(delta / 86_400_000),
     tone: delta < 0 ? "danger" : today || urgent ? "warning" : "brand" };
 }
 export function buildPersonalHome(workspace: HomeWorkspace, canView: (key: NavigationKey) => boolean, now = Date.now(), zoom: readonly ZoomMeeting[] = [], hubProjects: readonly ProjectHubProject[] = []) {
   const userId = workspace.currentUser.id;
+  const locale = workspace.personalPreferences.locale;
   const tasks = canView("tasks") ? workspace.tasks.filter(t => ownsTask(t, userId) && !["completed", "cancelled"].includes(t.status)) : [];
   const signals: HomeSignal[] = [];
   for (const task of tasks) {
     // Awaiting the author's review is not a missed action by the executor.
     if (task.status === "awaiting_review") continue;
-    const signal = deadlineSignal(task.id, task.title, "tasks", task.dueAt, now, ["high", "urgent"].includes(task.priority));
+    const signal = deadlineSignal(task.id, task.title, "tasks", task.dueAt, now, locale, ["high", "urgent"].includes(task.priority));
     if (signal) signals.push(signal);
     else if (isTaskOverdue(task, now) || ["high", "urgent"].includes(task.priority)) signals.push({
       id: "tasks:" + task.id, entityId: task.id, section: "tasks", title: task.title,
@@ -50,16 +59,18 @@ export function buildPersonalHome(workspace: HomeWorkspace, canView: (key: Navig
     id: "review:" + task.id, entityId: task.id, section: "tasks", title: task.title, note: "Вам нужно проверить результат", score: 900, tone: "warning",
   });
   if (canView("projects")) for (const project of workspace.projects.filter(p => p.managerUserId === userId && p.status !== "completed" && !["success", "failure"].includes(p.stage))) {
-    const signal = deadlineSignal(project.id, project.title, "projects", project.endDate ? project.endDate + "T23:59:59+05:00" : undefined, now);
+    const signal = deadlineSignal(project.id, project.title, "projects", project.endDate ? project.endDate + "T23:59:59+05:00" : undefined, now, locale);
     if (signal) signals.push(signal);
   }
   if (canView("project_hub")) for (const project of hubProjects.filter(p => p.lifecycleStatus === "active" && (p.managerUserId === userId || p.responsibleUserIds.includes(userId)))) {
-    const signal = deadlineSignal(project.id, project.title, "project_hub", project.endDate ? project.endDate + "T23:59:59+05:00" : undefined, now);
+    const signal = deadlineSignal(project.id, project.title, "project_hub", project.endDate ? project.endDate + "T23:59:59+05:00" : undefined, now, locale);
     if (signal) signals.push(signal);
   }
   if (canView("trip_approvals")) for (const trip of workspace.tripRequests.filter(t => !["rejected", "cancelled"].includes(t.status) && (t.requesterUserId === userId || t.employeeIds.includes(userId)))) {
-    const signal = deadlineSignal(trip.id, trip.purpose || trip.destination, "trip_approvals", trip.startDate + "T00:00:00+05:00", now);
-    if (signal && timestamp(trip.endDate + "T23:59:59+05:00") >= now) signals.push({ ...signal, note: "Поездка · " + trip.destination + " · " + homeDate.format(timestamp(trip.startDate + "T00:00:00+05:00")), tone: "brand", score: 600 });
+    const signal = deadlineSignal(trip.id, trip.purpose || trip.destination, "trip_approvals", trip.startDate + "T00:00:00+05:00", now, locale);
+    if (signal && timestamp(trip.endDate + "T23:59:59+05:00") >= now) signals.push({ ...signal, note: formatInterfaceMessage(
+      "Поездка · {0} · {1}", [trip.destination, formatHomeDate(timestamp(trip.startDate + "T00:00:00+05:00"), locale)], locale,
+    ), tone: "brand", score: 600 });
   }
   const notifications = workspace.notifications.filter(n => canView("notifications") && canView(n.section) && !isObsoleteHisobotNotification(n, now) && (!n.resolvedAt || !n.requiresAction))
     .sort((a, b) => Number(Boolean(b.requiresAction && !b.resolvedAt)) - Number(Boolean(a.requiresAction && !a.resolvedAt)) || Number(!b.readAt) - Number(!a.readAt) || timestamp(b.occurredAt) - timestamp(a.occurredAt));

@@ -1918,7 +1918,7 @@ class PersonalPreferencesResponse(ApiModel):
     pinned_chat_ids: list[str] = Field(default_factory=list)
     archived_chat_ids: list[str] = Field(default_factory=list)
     navigation_order: list[NavigationKey] = Field(default_factory=lambda: list(DEFAULT_NAVIGATION))
-    locale: Literal["ru", "uz_cyrl", "uz_latn"] = "ru"
+    locale: Literal["ru", "uz_cyrl", "uz_latn"] = "uz_latn"
     revision: int = 0
     hidden_navigation_keys: list[NavigationKey] = Field(default_factory=list)
 

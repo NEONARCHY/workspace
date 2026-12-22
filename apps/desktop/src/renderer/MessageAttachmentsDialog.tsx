@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Textarea } from "@fluentui/react-components";
 import { Add20Regular, Dismiss20Regular, Send20Regular } from "@fluentui/react-icons";
@@ -10,6 +11,7 @@ import "./message-attachments-dialog.css";
 
 interface Preview { readonly file: File; readonly url: string; size: ImageGeometry }
 function SelectedPhotos({ files, onRemove }: { readonly files: readonly File[]; readonly onRemove: (index: number) => void }) {
+  const interfaceMessage = useInterfaceMessages();
   const resources = useRef(new Map<File, Preview>());
   const [previews, setPreviews] = useState<readonly Preview[]>([]);
   useEffect(() => {
@@ -36,7 +38,7 @@ function SelectedPhotos({ files, onRemove }: { readonly files: readonly File[]; 
     return <div className="selected-photo-album" key={groupIndex} style={{ aspectRatio: `${layout.width} / ${layout.height}` }}>
       {group.map((entry, index) => <div className="selected-photo-tile" key={`${groupIndex}:${index}`} style={albumTileStyle(layout.tiles[index]!, layout)}>
         <img src={entry.url} alt={entry.file.name} />
-        <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} aria-label={`Убрать файл ${entry.file.name}`} onClick={() => onRemove(files.indexOf(entry.file))} />
+        <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} aria-label={interfaceMessage("Убрать файл {0}", [entry.file.name])} onClick={() => onRemove(files.indexOf(entry.file))} />
       </div>)}
     </div>;
   })}</div>;
@@ -48,6 +50,7 @@ export function MessageAttachmentsDialog({ files, caption, blockedReason, errorM
   readonly onCaption: (value: string) => void; readonly onRemove: (index: number) => void;
   readonly onAdd: () => void; readonly onSend: () => void; readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const photos = files.every(file => fileViewerKind({ fileName: file.name, contentType: file.type }) === "image");
   const [dropError, setDropError] = useState("");
   const captionRef = useRef<HTMLTextAreaElement>(null);
@@ -71,7 +74,7 @@ export function MessageAttachmentsDialog({ files, caption, blockedReason, errorM
       if (!event.repeat && !blockedReason && files.length) onSend();
     }}><DialogBody>
       <DialogTitle action={<Button appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть отправку вложений" onClick={onClose} />}>
-        {photos ? `Выбрано фото: ${files.length}` : `Выбрано файлов: ${files.length}`}
+        {photos ? interfaceMessage("Выбрано фото: {0}", [files.length]) : interfaceMessage("Выбрано файлов: {0}", [files.length])}
       </DialogTitle>
       <DialogContent>
         <div className="attachment-selection-scroll">

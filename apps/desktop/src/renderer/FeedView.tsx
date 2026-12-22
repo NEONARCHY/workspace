@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { WorkspaceSelect } from "./WorkspaceSelect";
@@ -47,7 +48,7 @@ interface FeedViewProps {
 }
 
 function dateLabel(value: string): string {
-  return russianDateTimeFormatter({
+  return workspaceDateTimeFormatter({
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -68,6 +69,7 @@ function commentThreadRootId(comment: FeedComment, commentsById: ReadonlyMap<str
 }
 
 export function FeedReactions({ reactions, disabled, currentUserId, onToggle, people = [], token = "" }: { readonly reactions: readonly MessageReaction[]; readonly disabled: boolean; readonly currentUserId: string; readonly onToggle: (emoji: string, reacted: boolean) => void; readonly people?: readonly WorkspacePerson[]; readonly token?: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [details, setDetails] = useState<ReactionDetailsTarget>();
   return <div className="feed-reactions" aria-label="Реакции">
     {reactions.map((reaction) => <span className="feed-reaction-pair" key={reaction.emoji}><Button size="small" appearance={reaction.reactedByCurrentUser ? "primary" : "subtle"} disabled={disabled}
@@ -80,7 +82,7 @@ export function FeedReactions({ reactions, disabled, currentUserId, onToggle, pe
         const rect = event.currentTarget.getBoundingClientRect();
         setDetails({ emoji: reaction.emoji, x: rect.left, y: rect.bottom, anchor: event.currentTarget });
       }} onClick={() => { setDetails(undefined); onToggle(reaction.emoji, !reaction.reactedByCurrentUser); }}><ReactionEmoji emoji={reaction.emoji} /> {reaction.count}</Button>
-      <Button className="browser-feed-reaction-menu" size="small" appearance="subtle" icon={<MoreHorizontal24Regular />} aria-label={`Кто поставил реакцию ${reaction.emoji}`} aria-haspopup="dialog" onClick={(event) => {
+      <Button className="browser-feed-reaction-menu" size="small" appearance="subtle" icon={<MoreHorizontal24Regular />} aria-label={interfaceMessage("Кто поставил реакцию {0}", [reaction.emoji])} aria-haspopup="dialog" onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect();
         setDetails({ emoji: reaction.emoji, x: rect.left, y: rect.bottom, anchor: event.currentTarget });
       }} /></span>)}
@@ -96,6 +98,7 @@ function FeedCommentDraft({ title, busy, inputRef, onSubmit }: {
   readonly inputRef: (node: HTMLInputElement | null) => void;
   readonly onSubmit: (value: string) => Promise<boolean>;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [draft, setDraft] = useState("");
   const sending = useRef(false);
   const submit = async () => {
@@ -106,7 +109,7 @@ function FeedCommentDraft({ title, busy, inputRef, onSubmit }: {
       if (await onSubmit(submitted.trim())) setDraft(current => current === submitted ? "" : current);
     } finally { sending.current = false; }
   };
-  return <><Input input={{ ref: inputRef }} aria-label={`Комментарий к публикации ${title}`} placeholder="Написать комментарий"
+  return <><Input input={{ ref: inputRef }} aria-label={interfaceMessage("Комментарий к публикации {0}", [title])} placeholder="Написать комментарий"
     value={draft} onChange={(_, data) => setDraft(data.value)} onKeyDown={event => {
       if (event.key === "Enter" && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
     }} />
@@ -147,6 +150,7 @@ function FeedPublicationComposer({ open, busy, error, initialDraft, onOpenChange
 }
 
 export function FeedView({ posts, people, token, currentUserId, onCreate, onComment, onReact, onDeleteComment, onPin, onDelete, assistantDraft, canUseAssistant = false, chats = [], onForwardContent, focusPostId }: FeedViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const deleteFocusTarget = useRestoreFocusTarget();
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -271,15 +275,27 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
           {focusPostId && !posts.some(post => post.id === focusPostId) && <p className="feed-focus-notice" role="status">Объявление удалено или недоступно</p>}
           {posts.map((post) => {
             const author = person(post.authorUserId);
+            const birthdayName = post.systemKind === "birthday"
+              ? /^С днём рождения, (.+)!$/u.exec(post.title)?.[1]
+              : undefined;
+            const title = birthdayName ? interfaceMessage("С днём рождения, {0}!", [birthdayName]) : post.title;
+            const birthdayBody = birthdayName && post.body === (
+              "Команда Yuksalish поздравляет " + birthdayName + " с днём рождения! "
+              + "Желаем вдохновения, крепкого здоровья и новых успехов."
+            );
+            const body = birthdayBody
+              ? interfaceMessage("Команда Yuksalish поздравляет {0} с днём рождения! Желаем вдохновения, крепкого здоровья и новых успехов.", [birthdayName])
+              : post.body;
+            const headingId = "feed-post-title-" + post.id;
             const commentsById = new Map(post.comments.map(item => [item.id, item]));
             return (
               <article className={`feed-card ${post.isPinned ? "pinned" : ""} ${post.systemKind === "birthday" ? "is-birthday" : ""} ${focusPostId === post.id ? "is-focused" : ""}`} key={post.id}
-                ref={focusPostId === post.id ? focusedPost : undefined} tabIndex={focusPostId === post.id ? -1 : undefined} aria-label={post.title}>
+                ref={focusPostId === post.id ? focusedPost : undefined} tabIndex={focusPostId === post.id ? -1 : undefined} aria-labelledby={headingId}>
                 <header>
                   {post.systemKind === "birthday" ? <span className="feed-system-avatar" aria-hidden="true">Y</span> : null}
                   {author ? <EmployeeProfileLink userId={author.id} personName={author.name}><ProfileAvatar person={author} token={token} size={40} /></EmployeeProfileLink> : null}
                   <span>
-                    {post.systemKind === "birthday" ? <strong>Команда Yuksalish</strong> : author ? <EmployeeProfileLink userId={author.id} personName={author.name}><strong>{author.name}</strong></EmployeeProfileLink> : <strong>Сотрудник</strong>}
+                    {post.systemKind === "birthday" ? <strong>Команда Yuksalish</strong> : author ? <EmployeeProfileLink userId={author.id} personName={author.name}><strong translate="no">{author.name}</strong></EmployeeProfileLink> : <strong>Сотрудник</strong>}
                     <small>{dateLabel(post.createdAt)}</small>
                   </span>
                   {post.isPinned ? <span className="feed-pin">Закреплено</span> : null}
@@ -306,10 +322,10 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
                     />
                   ) : null}
                 </header>
-                <h2>{post.title}</h2>
-                <p className="feed-copy">{post.body}</p>
+                <h2 id={headingId} translate="no">{title}</h2>
+                <p translate="no" className="feed-copy">{body}</p>
                 <div className="feed-actions">
-                  {onForwardContent && <Button appearance="subtle" size="small" icon={<ArrowForward24Regular />} aria-label={`Переслать объявление: ${post.title}`}
+                  {onForwardContent && <Button appearance="subtle" size="small" icon={<ArrowForward24Regular />} aria-label={interfaceMessage("Переслать объявление: {0}", [post.title])}
                     onClick={() => setForwarding(post)}>Переслать</Button>}
                   <FeedReactions reactions={post.reactions ?? []} people={people} token={token} disabled={busy} currentUserId={currentUserId} onToggle={(emoji, reacted) => { setActionError(""); void Promise.resolve(onReact(post, emoji, reacted)).catch(error => setActionError(error instanceof Error ? error.message : "Не удалось изменить реакцию.")); }} />
                   <span><Comment24Regular /> {post.comments.length}</span>
@@ -350,8 +366,8 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
                         <div className={`feed-comment ${depth ? "is-reply" : ""} ${hasReplies ? "has-replies" : ""} ${isLastReply ? "is-last-reply" : ""}`} key={item.id} data-parent-comment-id={item.parentCommentId ?? undefined}>
                           {commentAuthor ? <EmployeeProfileLink userId={commentAuthor.id} personName={commentAuthor.name}><ProfileAvatar person={commentAuthor} token={token} size={28} /></EmployeeProfileLink> : null}
                           <span>
-                            {commentAuthor ? <EmployeeProfileLink userId={commentAuthor.id} personName={commentAuthor.name}><strong>{commentAuthor.name}</strong></EmployeeProfileLink> : <strong>Сотрудник</strong>}
-                            <p>{item.body}</p>
+                            {commentAuthor ? <EmployeeProfileLink userId={commentAuthor.id} personName={commentAuthor.name}><strong translate="no">{commentAuthor.name}</strong></EmployeeProfileLink> : <strong>Сотрудник</strong>}
+                            <p translate="no">{item.body}</p>
                             <span className="feed-comment-meta">
                               <small>{dateLabel(item.createdAt)}</small>
                               <Button size="small" appearance="subtle" icon={<ArrowReply24Regular />} onClick={() => beginReply(post.id, item)}>Ответить</Button>
@@ -378,7 +394,7 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
         <section className="feed-context-card">
           <strong>Корпоративная лента</strong>
           <p>Видна всем активным сотрудникам. Закреплять важные объявления могут руководители.</p>
-          <span>{posts.length} публикаций</span>
+          <span>{interfaceMessage("{0} публикаций", [posts.length])}</span>
         </section>
       </aside>
       </div>
@@ -386,7 +402,7 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
       <ConfirmActionDialog
         open={Boolean(pendingDelete)}
         title={pendingDelete?.commentId ? "Удалить комментарий?" : "Удалить публикацию?"}
-        message={pendingDelete?.commentId ? "Комментарий исчезнет из обсуждения. Это действие нельзя отменить." : `Публикация «${pendingDelete?.post.title ?? ""}» и её обсуждение будут удалены без возможности восстановления.`}
+        message={pendingDelete?.commentId ? "Комментарий исчезнет из обсуждения. Это действие нельзя отменить." : interfaceMessage("Публикация «{0}» и её обсуждение будут удалены без возможности восстановления.", [pendingDelete?.post.title ?? ""])}
         busy={busy}
         onCancel={() => setPendingDelete(undefined)}
         onConfirm={confirmDelete}

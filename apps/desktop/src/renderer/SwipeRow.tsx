@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { Delete20Regular } from "@fluentui/react-icons";
@@ -11,6 +12,7 @@ export function SwipeRow({ children, label, onAction, disabled = false, classNam
   readonly disabled?: boolean;
   readonly className?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const root = useRef<HTMLDivElement>(null);
   const x = useMotionValue(0);
   // Extend the reveal beneath the rounded trailing corners, not the card body.
@@ -95,7 +97,7 @@ export function SwipeRow({ children, label, onAction, disabled = false, classNam
         moved.current = false;
       }}>
       {children}
-      {!disabled ? <button type="button" className="swipe-row-keyboard" aria-label={`Показать действие: ${label}`} aria-expanded={open}
+      {!disabled ? <button type="button" className="swipe-row-keyboard" aria-label={interfaceMessage("Показать действие: {0}", [label])} aria-expanded={open}
         onClick={() => settle(open ? 0 : -railWidth)}
         onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}><Delete20Regular /></button> : null}
     </motion.div>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { Portal } from "@fluentui/react-components";
 import { ArrowUpRight, MessageCircle, Minus, RotateCcw } from "lucide-react";
@@ -14,6 +15,7 @@ export function FloatingMessenger({ messenger, fullPage, pageSlot, onOpenFullPag
   readonly onOpenFullPage: (chatId?: string) => void;
   readonly onMinimizeFullPage?: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const storageKey = `ws:mini-messenger-position:${messenger.currentUserId}`;
   const [position, setPosition] = useState(() => readMessengerPosition(storageKey));
   const [viewport, setViewport] = useState(readMessengerViewport);
@@ -175,9 +177,9 @@ export function FloatingMessenger({ messenger, fullPage, pageSlot, onOpenFullPag
       <span className="sr-only" id={helpId}>Перетащите кнопку мышью или удерживайте Alt и нажимайте стрелки. Alt+Home вернёт её в правый нижний угол.</span>
         {/* Native title cannot retain a Tooltip's Escape/focus handlers after the trigger disappears. */}
         <button ref={launcher} type="button" className="floating-messenger-launcher"
-          title={unread ? `Мессенджер: непрочитанных ${unread}` : "Мессенджер"}
+          title={unread ? interfaceMessage("Мессенджер: непрочитанных {0}", [unread]) : "Мессенджер"}
           style={{ transform: `translate3d(${point.x}px, ${point.y}px, 0)` }} hidden={miniOpen || fullPage}
-          aria-label="Открыть мини-мессенджер" aria-description={unread ? `Непрочитанных сообщений: ${unread}` : "Нет непрочитанных сообщений"}
+          aria-label="Открыть мини-мессенджер" aria-description={unread ? interfaceMessage("Непрочитанных сообщений: {0}", [unread]) : "Нет непрочитанных сообщений"}
           aria-describedby={helpId} aria-expanded={visible} aria-controls={panelId} disabled={blocking}
           data-unread={unread > 0 ? "true" : undefined}
           onPointerDown={event => {

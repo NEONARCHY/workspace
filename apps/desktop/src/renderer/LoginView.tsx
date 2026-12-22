@@ -1,3 +1,5 @@
+import { translateText } from "@yuksalish/i18n";
+import { useInterfaceLocale } from "./useInterfaceLocale";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button, Field, Input } from "@fluentui/react-components";
@@ -28,6 +30,7 @@ export function LoginView({
   onRetryConnection,
 }: LoginViewProps) {
   useWorkspaceRuntime();
+  const locale = useInterfaceLocale();
   const [mode, setMode] = useState<"login" | "invitation" | "recovery">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -84,7 +87,7 @@ export function LoginView({
         <p className="auth-kicker">Workspace</p>
       </section>
 
-      <section className="auth-card" aria-label={`Вход в ${workspaceDisplayName()}`}>
+      <section className="auth-card" aria-label={translateText("Вход в {workspace}", locale).replace("{workspace}", () => workspaceDisplayName())}>
         <SlidingSegmented className="auth-mode-switch" role="group" aria-label="Способ входа">
           <button
             type="button"

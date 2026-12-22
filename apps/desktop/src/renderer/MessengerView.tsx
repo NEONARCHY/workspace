@@ -1,3 +1,6 @@
+import { translateText } from "@yuksalish/i18n";
+import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
+import { localizeSystemChatMessage } from "./chat-system-localization";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { RichMessageEditor } from "./RichMessageEditor";
@@ -304,6 +307,8 @@ function Conversation({
   readonly opened?: boolean;
   readonly fileDropDisabledReason?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
+  const locale = useInterfaceLocale();
   const composerRevision = useRef(0);
   const [draft, setDraft, draftEntities, setDraftDocument] = useRichComposer(assistantDraft?.kind === "message" ? assistantDraft.fields.body ?? "" : "", composerRevision);
   const draftKey = `chat:${currentUserId}:${chat.id}`;
@@ -570,7 +575,7 @@ function Conversation({
       return (a?.time ?? 0) - (b?.time ?? 0)
         || (a?.time && b?.time ? left.localeCompare(right) : (a?.index ?? 0) - (b?.index ?? 0));
     }) : selectedMessages.map(message => message.id);
-    const preview = ids.length === 1 ? activeMessagesById.get(ids[0]!)?.body.slice(0, 240) ?? "Сообщение" : `Сообщений: ${ids.length}`;
+    const preview = ids.length === 1 ? activeMessagesById.get(ids[0]!)?.body.slice(0, 240) ?? "Сообщение" : interfaceMessage("Сообщений: {0}", [ids.length]);
     if (ids.length) setForwarding({ ids, preview });
   };
   const navigatedHistory = history.change === "older" || history.change === "newer"
@@ -954,23 +959,26 @@ function Conversation({
             ? taskForChat?.deadlineRequests?.find((item) => item.messageId === message.id) : undefined;
           const unreadDivider = !pinnedOpen && message.id === unreadMessageId
             ? <div className="message-unread-divider" role="separator" aria-label="Непрочитанные сообщения">Непрочитанные сообщения</div> : null;
-          if (message.systemKind) return <div key={message.id} data-message-row-id={message.id}>
-            {(index === 0 || date !== previousDate) && <div className="date-separator">{date}</div>}
-            {unreadDivider}
-            {deadlineRequest ? <div className="task-deadline-message" data-message-id={message.id} role="group" aria-label="Запрос переноса срока">
-              <strong>Перенос срока · {deadlineRequest.status === "pending" ? "ожидает решения" : deadlineRequest.status === "approved" ? "подтверждён" : deadlineRequest.status === "rejected" ? "отклонён" : "неактуален"}</strong>
-              <small>Запросил: {people.find((person) => person.id === deadlineRequest.requesterUserId)?.name ?? "Исполнитель"}</small>
-              <p><MessageTextAnimate key={`${message.id}:${arrivingIds.has(message.id)}`} enabled={arrivingIds.has(message.id)} disabled={motionDisabled}>{message.body}</MessageTextAnimate></p>
-              <div><span>Было: {formatRussianDateTime(new Date(deadlineRequest.oldDueAt))}</span><span>Предложено: {formatRussianDateTime(new Date(deadlineRequest.proposedDueAt))}</span></div>
-              {deadlineRequest.status === "pending" && canDecideDeadline && onDecideTaskDeadline ? <div className="task-deadline-message-actions">
-                <Button appearance="primary" disabled={!!deadlineDecisionId} onClick={() => void decideDeadline(deadlineRequest.id, true)}>Подтвердить перенос</Button>
-                <Button appearance="secondary" disabled={!!deadlineDecisionId} onClick={() => void decideDeadline(deadlineRequest.id, false)}>Отклонить</Button>
-              </div> : null}
-              <time>{message.time}</time>
-            </div> : <div className="message-system" data-message-id={message.id} role="note">
-              <span><MessageTextAnimate key={`${message.id}:${arrivingIds.has(message.id)}`} enabled={arrivingIds.has(message.id)} disabled={motionDisabled}>{message.body}</MessageTextAnimate></span><time>{message.time}</time>
-            </div>}
-          </div>;
+          if (message.systemKind) {
+            const systemText = localizeSystemChatMessage(message, locale, deadlineRequest?.reason);
+            return <div key={message.id} data-message-row-id={message.id}>
+              {(index === 0 || date !== previousDate) && <div className="date-separator">{date}</div>}
+              {unreadDivider}
+              {deadlineRequest ? <div className="task-deadline-message" data-message-id={message.id} role="group" aria-label="Запрос переноса срока">
+                <strong>{interfaceMessage("Перенос срока · {0}", [translateText(deadlineRequest.status === "pending" ? "ожидает решения" : deadlineRequest.status === "approved" ? "подтверждён" : deadlineRequest.status === "rejected" ? "отклонён" : "неактуален", locale)])}</strong>
+                <small>{interfaceMessage("Запросил: {0}", [people.find((person) => person.id === deadlineRequest.requesterUserId)?.name ?? "Исполнитель"])}</small>
+                <p><MessageTextAnimate key={`${message.id}:${arrivingIds.has(message.id)}`} enabled={arrivingIds.has(message.id)} disabled={motionDisabled}>{systemText}</MessageTextAnimate></p>
+                <div><span>{interfaceMessage("Было: {0}", [formatRussianDateTime(new Date(deadlineRequest.oldDueAt))])}</span><span>{interfaceMessage("Предложено: {0}", [formatRussianDateTime(new Date(deadlineRequest.proposedDueAt))])}</span></div>
+                {deadlineRequest.status === "pending" && canDecideDeadline && onDecideTaskDeadline ? <div className="task-deadline-message-actions">
+                  <Button appearance="primary" disabled={!!deadlineDecisionId} onClick={() => void decideDeadline(deadlineRequest.id, true)}>Подтвердить перенос</Button>
+                  <Button appearance="secondary" disabled={!!deadlineDecisionId} onClick={() => void decideDeadline(deadlineRequest.id, false)}>Отклонить</Button>
+                </div> : null}
+                <time>{message.time}</time>
+              </div> : <div className="message-system" data-message-id={message.id} role="note">
+                <span><MessageTextAnimate key={`${message.id}:${arrivingIds.has(message.id)}`} enabled={arrivingIds.has(message.id)} disabled={motionDisabled}>{systemText}</MessageTextAnimate></span><time>{message.time}</time>
+              </div>}
+            </div>;
+          }
           const own = message.authorId === currentUserId;
           const groupedWithPrevious = !query && message.id !== unreadMessageId && messagesShareBubbleGroup(renderedMessages[index - 1], message);
           const groupedWithNext = !query && renderedMessages[index + 1]?.id !== unreadMessageId && messagesShareBubbleGroup(message, renderedMessages[index + 1]);
@@ -997,7 +1005,7 @@ function Conversation({
               {unreadDivider}
               <SelectableMessage
                 messageId={message.id}
-                label={`Выделить сообщение: ${message.body.slice(0, 80) || "Файл"}`}
+                label={interfaceMessage("Выделить сообщение: {0}", [message.body.slice(0, 80) || "Файл"])}
                 data-message-id={message.id}
                 className={`message ${own ? "own" : ""} ${message.isPinned ? "message-pinned" : ""} ${message.mentionUserIds?.includes(currentUserId) ? "message-mentioned" : ""}`}
                 onContextMenu={(event) => {
@@ -1044,14 +1052,14 @@ function Conversation({
                 <div className="message-content">
                   <div className={`message-body${message.forwarded || message.zoomInvitation || messageAttachments.length ? " has-rich-content" : ""}${messageAttachments.length ? " has-attachments" : ""}${mediaOnly ? ` is-media-message${mediaCaption || parent || message.mentionUserIds?.length ? " has-media-caption" : ""}` : ""}${documentOnly ? " is-document-message" : ""}${voiceOnly ? " is-voice-message" : ""}${message.zoomInvitation && !message.deletedAt ? " is-conference-message" : ""}`}>
                     {!own && (groupedWithPrevious
-                      ? <span className="sr-only">Сообщение от {personName(message.authorId)}</span>
+                      ? <span className="sr-only">{interfaceMessage("Сообщение от {0}", [personName(message.authorId)])}</span>
                       : <EmployeeProfileLink userId={message.authorId} personName={personName(message.authorId)}><strong>{personName(message.authorId)}</strong></EmployeeProfileLink>)}
                     {parent && (
                       <button type="button" className="message-quote" data-satin-excluded="true"
-                        aria-label={`К исходному сообщению от ${personName(parent.authorId)}`}
+                        aria-label={interfaceMessage("К исходному сообщению от {0}", [personName(parent.authorId)])}
                         onClick={() => revealMessage(parent.id)}>
                         <strong>{personName(parent.authorId)}</strong>
-                        <span>{replyPreview(parent, attachments, message.replyQuote)}</span>
+                        <span translate="no">{replyPreview(parent, attachments, message.replyQuote)}</span>
                       </button>
                     )}
                     {message.zoomInvitation && !message.deletedAt ? <ZoomInvitationCard messageId={message.id} invitation={message.zoomInvitation} people={people} token={token} />
@@ -1122,7 +1130,7 @@ function Conversation({
               </SelectableMessage>
             </div>
           );
-        }), [renderedMessages, activeMessagesById, replyPreviews, attachmentsByMessage, taskForChat, people, canDecideDeadline, onDecideTaskDeadline, deadlineDecisionId, decideDeadline, arrivingIds, unreadMessageId, motionDisabled, currentUserId, query, pinnedOpen, attachments, onLoadAttachment, removingMessage, personName, personById, token, onOpenFeedPost, onDownloadAttachment, reactionTargetId, canSend, busy, run, onReactMessage, isPaintPending, revealMessage]);
+        }), [renderedMessages, activeMessagesById, replyPreviews, attachmentsByMessage, taskForChat, people, canDecideDeadline, onDecideTaskDeadline, deadlineDecisionId, decideDeadline, arrivingIds, unreadMessageId, motionDisabled, currentUserId, query, pinnedOpen, attachments, onLoadAttachment, removingMessage, personName, personById, token, onOpenFeedPost, onDownloadAttachment, reactionTargetId, canSend, busy, run, onReactMessage, isPaintPending, revealMessage, interfaceMessage, locale]);
   return (
     <MessengerFileDropSurface className={`conversation-pane${embedded ? " embedded-conversation" : ""}${voiceOpen ? " has-voice-draft" : ""}`}
       title={chat.title} blockedReason={pinnedOpen ? "Вернитесь к переписке, чтобы отправить файлы" : fileDropBlocked} receive={acceptFiles} reject={setError}>
@@ -1149,11 +1157,11 @@ function Conversation({
             </DialogBody></DialogSurface>
           </Dialog> : <ChatAvatar chat={chat} currentUserId={currentUserId} people={people} token={token} size={compact ? 40 : 56} />}
           <div>
-          <h2>{chat.title}</h2>
+          <h2 translate="no">{chat.title}</h2>
           <p>
             {chat.kind === "direct"
               ? "Личный диалог"
-              : `${chat.members.length} участников · ${chat.kind === "group" ? "Закрытая группа" : "Рабочий чат"}`}
+              : interfaceMessage("{0} участников · {1}", [chat.members.length, chat.kind === "group" ? "Закрытая группа" : "Рабочий чат"])}
           </p>
           </div>
         </div>
@@ -1200,7 +1208,7 @@ function Conversation({
         </BrowserChatActions>
         <div className="message-selection-toolbar" hidden={!selectionMode} role="region" aria-label="Выделенные сообщения"
           onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); paint.stop(); cancelSelection(); } }}>
-          <span role="status">Выбрано: {selectionCount}</span>
+          <span role="status">{interfaceMessage("Выбрано: {0}", [selectionCount])}</span>
           <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectionCount} icon={<Forward size={20} />}
             onClick={forwardSelected}>Переслать</Button>
           <Button aria-label="Отменить выделение" title="Отменить выделение" className="message-selection-cancel"
@@ -1209,7 +1217,7 @@ function Conversation({
       </header>
       {pinnedOpen ? <header className="pinned-history-header">
         <Button ref={pinnedBackRef} shape="circular" className="ws-navigation-arrow" appearance="subtle" icon={<ChevronLeft20Regular />} aria-label="Вернуться к переписке" onClick={() => setPinnedMode(false)} />
-        <div><h2>Закреплённые сообщения · {orderedPins.length}</h2><small>{chat.title}</small></div>
+        <div><h2>{interfaceMessage("Закреплённые сообщения · {0}", [orderedPins.length])}</h2><small translate="no">{chat.title}</small></div>
         {compactBrowser ? <Button shape="circular" className="ws-navigation-arrow pinned-history-search" appearance="subtle" icon={<Search24Regular />} aria-label={searchOpen ? "Закрыть поиск в закреплённых сообщениях" : "Поиск в закреплённых сообщениях"} aria-expanded={searchOpen} onClick={() => {
           setSearchOpen(value => !value);
           if (searchOpen) setQuery("");
@@ -1217,7 +1225,7 @@ function Conversation({
         }} /> : null}
         {selectionMode ? <div className="message-selection-toolbar" role="region" aria-label="Выделенные сообщения"
           onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); paint.stop(); cancelSelection(); } }}>
-          <span role="status">Выбрано: {selectionCount}</span>
+          <span role="status">{interfaceMessage("Выбрано: {0}", [selectionCount])}</span>
           <Button appearance="primary" aria-label="Переслать выбранные" disabled={!selectionCount} icon={<Forward size={20} />}
             onClick={forwardSelected}>Переслать</Button>
           <Button aria-label="Отменить выделение" title="Отменить выделение" className="message-selection-cancel"
@@ -1227,10 +1235,10 @@ function Conversation({
       {!pinnedOpen && latestPinned ? <div className="pinned-message-bar">
             {latestPinnedAttachment && fileViewerKind(latestPinnedAttachment) === "image" ? <AttachmentImage attachment={latestPinnedAttachment} onLoad={onLoadAttachment} onOpen={cyclePinned} /> : (latestPinnedAttachment || latestPinned.attachmentName) ? <span className="pinned-message-file" aria-hidden="true"><Attach24Regular /></span> : null}
             <button type="button" className="pinned-message-preview" onClick={cyclePinned}>
-              <strong>Закреплённое сообщение</strong><span>{replyPreview(latestPinned, attachments)}</span>
+              <strong>Закреплённое сообщение</strong><span translate="no">{replyPreview(latestPinned, attachments)}</span>
             </button>
             <Tooltip content={voiceOpen ? "Завершите голосовую запись перед просмотром закреплённых сообщений" : "Показать закреплённые сообщения"} relationship="description">
-              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={`Закреплено: ${orderedPins.length}`} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
+              <Button ref={pinnedTriggerRef} className="pinned-message-trigger" appearance="subtle" icon={<Pin24Regular />} aria-label={interfaceMessage("Закреплено: {0}", [orderedPins.length])} aria-expanded={pinnedOpen} aria-disabled={voiceOpen} onClick={() => { if (!voiceOpen) setPinnedMode(true); }} />
             </Tooltip>
       </div> : null}
       {deadlineOpen && canRequestDeadline ? <div className="task-deadline-request-popover" role="region" aria-label="Запрос переноса срока">
@@ -1314,7 +1322,7 @@ function Conversation({
         </div> : null}
       <div className={`message-jump-latest${scrollNavigation.visible ? " is-visible" : ""}`} aria-hidden={!scrollNavigation.visible} inert={!scrollNavigation.visible}>
         <Button shape="circular" className="ws-navigation-arrow" icon={<ArrowDown size={21} />}
-          aria-label={`К последним сообщениям${scrollNavigation.unread ? ` · непрочитанных: ${scrollNavigation.unread}` : ""}`}
+          aria-label={interfaceMessage("К последним сообщениям{0}", [scrollNavigation.unread ? interfaceMessage(" · непрочитанных: {0}", [scrollNavigation.unread]) : ""])}
           title="К последним сообщениям" onClick={() => {
             cancelArrivalMotion();
             setMessageToReveal(undefined);
@@ -1359,7 +1367,7 @@ function Conversation({
           {own && message.canEdit && !hasVoice ? <Button appearance="subtle" icon={<Pencil size={20} />} onClick={() => { if (pinnedOpen) setPinnedMode(false, true); startEditing(message); setContextMenu(undefined); }}>Изменить</Button> : null}
           {mayDelete ? <Button className="message-context-delete" appearance="subtle" icon={<Trash2 size={20} />} onClick={() => requestMessageDelete(message, contextMenu.trigger)}>Удалить</Button> : null}
           {message.reactions?.length ? <div className="message-context-reactions" onPointerEnter={() => setReactionPreview(true)} onPointerLeave={() => setReactionPreview(false)}>
-            <Button appearance="subtle" icon={<Smile size={20} />} aria-haspopup="dialog" aria-expanded={reactionPreview} onFocus={() => setReactionPreview(true)} onClick={() => { setReactionDialog(message.id); setContextMenu(undefined); setReactionPreview(false); }}>Реакции · {message.reactions.reduce((total, reaction) => total + reaction.count, 0)}</Button>
+            <Button appearance="subtle" icon={<Smile size={20} />} aria-haspopup="dialog" aria-expanded={reactionPreview} onFocus={() => setReactionPreview(true)} onClick={() => { setReactionDialog(message.id); setContextMenu(undefined); setReactionPreview(false); }}>{interfaceMessage("Реакции · {0}", [message.reactions.reduce((total, reaction) => total + reaction.count, 0)])}</Button>
             {reactionPreview ? <div className={`message-reaction-submenu ${contextMenu.x + 540 < window.innerWidth ? "is-right" : "is-left"}`} role="region" aria-label="Кто поставил реакции">
               <ReactionPeople reactions={message.reactions} people={people} token={token} onOpenPersonProfile={(id) => { setContextMenu(undefined); onOpenPersonProfile?.(id); }} />
             </div> : null}
@@ -1460,9 +1468,9 @@ function Conversation({
         </WorkspaceNotice>
       ) : (
         <>
-          {pendingSendCount > 0 && <small className="composer-send-status" role="status">Отправляется: {pendingSendCount}</small>}
+          {pendingSendCount > 0 && <small className="composer-send-status" role="status">{interfaceMessage("Отправляется: {0}", [pendingSendCount])}</small>}
           {failedSends.length > 0 && <div className="composer-failed-sends">{failedSends.map((item) => <WorkspaceNotice key={item.id} tone="error" role="alert">
-            <span>{item.error}<br />{item.text.slice(0, 160) || "Сообщение с вложениями"}{item.files.length ? ` · файлов: ${item.files.length}` : ""}</span>
+            <span>{item.error}<br />{item.text ? <span translate="no">{item.text.slice(0, 160)}</span> : "Сообщение с вложениями"}{item.files.length ? interfaceMessage(" · файлов: {0}", [item.files.length]) : ""}</span>
             <Button size="small" disabled={busy || Boolean(editing) || Boolean(draft.trim()) || pendingFiles.length > 0 || Boolean(reply) || mentions.length > 0} onClick={() => {
               setDraftDocument(item.text, item.entities); setPendingFiles(item.files); setReply(item.reply); setMentions(item.mentions); setSendingText(undefined);
               draftEdited.current = true; focusAfterSend.current = true;
@@ -1473,7 +1481,7 @@ function Conversation({
             <div className="composer-context">
               <div>
                 <small>Ответ · <EmployeeProfileLink userId={reply.authorId} personName={personName(reply.authorId)}>{personName(reply.authorId)}</EmployeeProfileLink></small>
-                <p>
+                <p translate="no">
                   {replyPreview(reply, attachments, reply.selectedQuote).slice(0, 200)}
                 </p>
               </div>
@@ -1491,7 +1499,7 @@ function Conversation({
             <div className="composer-context composer-edit-context">
               <div>
                 <small>Редактирование сообщения</small>
-                <p>Изменения будут сохранены в сообщении от {editing.time}</p>
+                <p>{interfaceMessage("Изменения будут сохранены в сообщении от {0}", [editing.time])}</p>
               </div>
               <Button appearance="subtle" aria-label="Отменить редактирование" disabled={busy} onClick={() => {
                 setEditing(undefined);
@@ -1537,7 +1545,7 @@ function Conversation({
                 >
                   <span className="mention-person-identity">
                     <ProfileAvatar person={person} token={token} size={28} />
-                    <strong>{person.name}</strong>
+                    <strong translate="no">{person.name}</strong>
                     <small>@{person.username || person.name.replace(/\s+/gu, "_")}</small>
                   </span>
                   {selected ? <b aria-hidden="true">✓</b> : null}
@@ -1779,14 +1787,15 @@ export function EmbeddedConversation(props: MessengerViewProps & {
   readonly chatId: string;
   readonly contextLabel?: "задачи" | "проекта" | "поездки" | "гранта";
 }) {
+  const interfaceMessage = useInterfaceMessages();
   useMessengerFileNavigationGuard();
   const { onMarkRead, contextLabel = "задачи" } = props;
   const chat = props.chats.find((item) => item.id === props.chatId);
   useEffect(() => {
     if (props.visible !== false && props.layoutReady !== false && chat?.unread) void onMarkRead(chat.id);
   }, [chat?.id, chat?.unread, onMarkRead, props.layoutReady, props.visible]);
-  if (!chat) return <div className="embedded-chat-unavailable">Чат {contextLabel} недоступен для вашей роли.</div>;
-  return <section className="messenger-view embedded-chat" aria-label={`Чат ${contextLabel}: ${chat.title}`}>
+  if (!chat) return <div className="embedded-chat-unavailable">{interfaceMessage("Чат {0} недоступен для вашей роли.", [contextLabel])}</div>;
+  return <section className="messenger-view embedded-chat" aria-label={interfaceMessage("Чат {0}: {1}", [contextLabel, chat.title])}>
     <Conversation
       key={`${props.currentUserId}:${chat.id}`}
       {...props}
@@ -1800,6 +1809,7 @@ export function EmbeddedConversation(props: MessengerViewProps & {
 }
 
 export function MessengerView(props: MessengerViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   useMessengerFileNavigationGuard(props.visible !== false);
   const listPaneRef = useRef<HTMLElement>(null);
   const { chats, messages, focusChatId, focusRevision, onMarkRead, visible = true, compact = false, onActiveChatChange } = props;
@@ -1905,7 +1915,7 @@ export function MessengerView(props: MessengerViewProps) {
       {pendingAssistantChat ? (
         <div className="conversation-pane assistant-message-prepare" role="region" aria-label="Подготовка сообщения">
           <span className="view-kicker">ЧЕРНОВИК ОТ ИИ-АССИСТЕНТА</span>
-          <h2>Сообщение для {assistantRecipient.name}</h2>
+          <h2>{interfaceMessage("Сообщение для {0}", [assistantRecipient.name])}</h2>
           <p>Проверьте получателя и текст. При открытии диалога сообщение останется черновиком — отправить его сможете только вы.</p>
           <blockquote>{props.assistantDraft?.fields.body}</blockquote>
           {assistantChatError ? <WorkspaceNotice tone="error" role="alert" className="messenger-error">{assistantChatError}</WorkspaceNotice> : null}
@@ -1968,7 +1978,7 @@ export function MessengerView(props: MessengerViewProps) {
       <ConfirmActionDialog
         open={Boolean(pendingLeave)}
         title="Выйти из группы?"
-        message={pendingLeave ? `Группа «${pendingLeave.title}» исчезнет из вашего списка. История останется у других участников.` : ""}
+        message={pendingLeave ? interfaceMessage("Группа «{0}» исчезнет из вашего списка. История останется у других участников.", [pendingLeave.title]) : ""}
         confirmLabel="Выйти"
         busyLabel="Выходим…"
         onCancel={() => setPendingLeave(undefined)}
@@ -1980,7 +1990,7 @@ export function MessengerView(props: MessengerViewProps) {
           <DialogBody>
             <DialogTitle>Удалить личный чат?</DialogTitle>
             <DialogContent>
-              <p>Выберите, что сделать с диалогом «{deletionChoice?.title}».</p>
+              <p>{interfaceMessage("Выберите, что сделать с диалогом «{0}».", [(deletionChoice?.title) ?? ""])}</p>
               <div className="chat-deletion-options">
                 <Button className="chat-deletion-self" disabled={!props.chatActions.dismiss || !deletionChoice} onClick={() => { if (deletionChoiceOpen && deletionChoice) queueChatRemoval(deletionChoice, "self"); }}>
                   <span className="chat-deletion-option-icon" aria-hidden="true"><UserRound size={22} strokeWidth={1.6} /></span>

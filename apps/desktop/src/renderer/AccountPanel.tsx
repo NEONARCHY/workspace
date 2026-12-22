@@ -1,3 +1,5 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { defaultLocale, localeNames, locales } from "@yuksalish/i18n";
 import { formatRussianDateTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -82,7 +84,8 @@ interface AccountNavigationItem {
   readonly admin?: boolean;
 }
 
-export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, initialSection, locale = "ru", onLocaleChange }: AccountPanelProps) {
+export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, initialSection, locale = defaultLocale, onLocaleChange }: AccountPanelProps) {
+  const interfaceMessage = useInterfaceMessages();
   const showClaudeGuide = !isSaasBuild();
   const panelRef = useRef<HTMLElement>(null);
   useModalFocus(panelRef, true, onClose);
@@ -307,7 +310,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
       await changeUserPassword(token, managedUserId, managedPassword);
       setManagedPassword("");
       const employee = employees.find((item) => item.id === managedUserId);
-      setFeedback(`Пароль ${employee?.name ?? "сотрудника"} изменён. Все его устройства выйдут из аккаунта.`);
+      setFeedback(interfaceMessage("Пароль {0} изменён. Все его устройства выйдут из аккаунта.", [employee?.name ?? "сотрудника"]));
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "Не удалось сменить пароль");
     } finally {
@@ -371,14 +374,14 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
             </EmployeeProfileLink>
             <EmployeeProfileLink as="div" userId={user.id} personName={user.name}>
               <div className="account-profile-copy">
-                <strong>{user.name}</strong>
+                <strong translate="no">{user.name}</strong>
                 <p>{user.jobTitle ?? user.role}</p>
                 <small>@{user.username}</small>
               </div>
             </EmployeeProfileLink>
             <div className="account-profile-status" aria-label="Состояние аккаунта">
               <button type="button" onClick={() => jumpToSection("security")} className={totpActive ? "is-secure" : "needs-attention"}><ShieldLock24Regular />{securityLoading ? "Проверяем защиту…" : securityError ? "Защита: нет данных" : totpActive ? "Защита включена" : "Защита не включена"}</button>
-              <button type="button" onClick={() => jumpToSection("sessions")}><Desktop24Regular />{securityLoading ? "Загрузка устройств…" : securityError ? "Устройства: нет данных" : `Устройств: ${sessions.length}`}</button>
+              <button type="button" onClick={() => jumpToSection("sessions")}><Desktop24Regular />{securityLoading ? "Загрузка устройств…" : securityError ? "Устройства: нет данных" : interfaceMessage("Устройств: {0}", [sessions.length])}</button>
             </div>
             <Button className="account-avatar-action" icon={<Camera24Regular />} disabled={avatarBusy} onClick={() => avatarInputRef.current?.click()}>{avatarBusy ? "Загрузка…" : "Сменить фото"}</Button>
               <input ref={avatarInputRef} hidden type="file" aria-label="Фото профиля" accept=".jpg,.jpeg,.png,.heic,.heif,.svg,image/jpeg,image/png,image/heic,image/heif,image/svg+xml" disabled={avatarBusy}
@@ -438,9 +441,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
                 .catch((error: unknown) => setFeedback(error instanceof Error ? error.message : "Не удалось сменить язык"))
                 .finally(() => setLocaleBusy(false));
             }}>
-              <option value="ru">Русский</option>
-              <option value="uz_cyrl">Ўзбекча</option>
-              <option value="uz_latn">O‘zbekcha</option>
+              {locales.map(value => <option key={value} value={value}>{localeNames[value]}</option>)}
             </Select>
           </Field>
         </section>
@@ -564,7 +565,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
           {!securityLoading && !securityError && sessions.length === 0 && <p className="account-empty-state">Нет доступных сведений об активных устройствах.</p>}
           {securityError && <WorkspaceNotice tone="error" className="account-retry" role="alert" actions={<><Button disabled={securityLoading} onClick={() => void refreshSecurity()}>Повторить загрузку</Button></>}><p>{securityError}</p></WorkspaceNotice>}
           {sessionToRevoke && <div className="account-session-confirm" role="group" aria-label="Подтверждение завершения сеанса">
-            <strong>{sessionToRevoke.current ? "Выйти на этом устройстве?" : `Завершить сеанс «${sessionToRevoke.deviceLabel}»?`}</strong>
+            <strong>{sessionToRevoke.current ? "Выйти на этом устройстве?" : interfaceMessage("Завершить сеанс «{0}»?", [sessionToRevoke.deviceLabel])}</strong>
             <p>{sessionToRevoke.current ? "Вы вернётесь на экран входа." : "На выбранном устройстве потребуется войти снова. Остальные сеансы останутся открытыми."}</p>
             <div><Button appearance="primary" disabled={operationBusy} onClick={() => void removeSession(sessionToRevoke)}>{operationBusy ? "Завершаем…" : "Завершить сеанс"}</Button><Button disabled={operationBusy} onClick={() => setSessionToRevoke(undefined)}>Отмена</Button></div>
           </div>}
@@ -614,7 +615,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
             </form>
             {invite ? (
               <div className="invite-result">
-                <strong>Одноразовый код для @{invite.username}</strong>
+                <strong>{interfaceMessage("Одноразовый код для @{0}", [invite.username])}</strong>
                 <code>{invite.inviteToken}</code>
                 <Button
                   size="small"
@@ -680,7 +681,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
               </form>
               {reset ? (
                 <div className="invite-result">
-                  <strong>Одноразовый код для @{reset.username}</strong>
+                  <strong>{interfaceMessage("Одноразовый код для @{0}", [reset.username])}</strong>
                   <code>{reset.resetToken}</code>
                   <Button
                     size="small"

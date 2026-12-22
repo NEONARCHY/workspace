@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 
 import type { DesktopRelease, DesktopUpdatePolicy } from "@yuksalish/contracts";
@@ -22,6 +23,7 @@ function versionFromFile(file: File): string | null {
 }
 
 export function DesktopUpdateSettings({ token, canPublish }: DesktopUpdateSettingsProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [policy, setPolicy] = useState<DesktopUpdatePolicy>();
   const [releases, setReleases] = useState<readonly DesktopRelease[]>([]);
   const [file, setFile] = useState<File>();
@@ -95,15 +97,15 @@ export function DesktopUpdateSettings({ token, canPublish }: DesktopUpdateSettin
         );
         setFile(undefined);
         if (fileInput.current) fileInput.current.value = "";
-        setFeedback(`Версия ${fileVersion} загружена, но ещё не опубликована.`);
-      })}>{busy ? "Загрузка…" : `Загрузить версию ${fileVersion}`}</Button> : null}
+        setFeedback(interfaceMessage("Версия {0} загружена, но ещё не опубликована.", [fileVersion]));
+      })}>{busy ? "Загрузка…" : interfaceMessage("Загрузить версию {0}", [fileVersion])}</Button> : null}
     </div>
 
     <div className="desktop-update-step">
       <strong>2. Опубликовать после проверки</strong>
       <p>Клиенты смогут скачать опубликованную версию. Принудительная блокировка включается отдельно.</p>
       {releases.filter((release) => !release.publishedAt).map((release) => <div key={release.version} className="desktop-update-release">
-        <span>{release.version} · {release.title} · {(release.sizeBytes / 1024 / 1024).toFixed(1)} МиБ</span>
+        <span>{interfaceMessage("{0} · {1} · {2} МиБ", [release.version, release.title, (release.sizeBytes / 1024 / 1024).toFixed(1)])}</span>
         <Button size="small" disabled={busy} onClick={() => { setSelectedVersion(release.version); setConfirmation("publish"); }}>Опубликовать</Button>
       </div>)}
       {releases.every((release) => release.publishedAt) ? <small>Неопубликованных сборок нет.</small> : null}
@@ -118,7 +120,7 @@ export function DesktopUpdateSettings({ token, canPublish }: DesktopUpdateSettin
     </div>
 
     {confirmation ? <div className="desktop-update-confirm" role="alertdialog" aria-label="Подтверждение публикации обновления">
-      <strong>{confirmation === "publish" ? `Опубликовать версию ${selectedVersion}?` : confirmation === "mandatory" ? "Заблокировать работу на старых версиях?" : "Выключить обязательное обновление?"}</strong>
+      <strong>{confirmation === "publish" ? interfaceMessage("Опубликовать версию {0}?", [selectedVersion]) : confirmation === "mandatory" ? "Заблокировать работу на старых версиях?" : "Выключить обязательное обновление?"}</strong>
       <div>
         <Button appearance="primary" disabled={busy} onClick={() => void run(async () => {
           if (confirmation === "publish") await publishDesktopRelease(token, selectedVersion);

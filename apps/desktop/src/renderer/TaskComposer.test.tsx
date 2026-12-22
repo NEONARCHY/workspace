@@ -253,7 +253,7 @@ it("allows the delegated requester to choose an assignee only for the chairman's
   const choose = async (picker: HTMLElement, name: RegExp) => {
     fireEvent.click(picker);
     const list = await screen.findByLabelText("Доступные сотрудники", { selector: ".person-picker-list" });
-    fireEvent.click(within(list).getByRole("button", { name }));
+    fireEvent.click(await within(list).findByRole("button", { name }));
     await waitFor(() => expect(list).not.toBeInTheDocument());
   };
   await choose(author(), /Бахтиёр Самугов/);

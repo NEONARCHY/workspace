@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useState } from "react";
 import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
 import { Dismiss20Regular, Document20Regular } from "@fluentui/react-icons";
@@ -11,6 +12,7 @@ function PendingFile({ file, disabled, onRemove }: {
   readonly disabled: boolean;
   readonly onRemove: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const kind = fileViewerKind({ fileName: file.name, contentType: file.type });
   const media = kind === "image" || kind === "video";
   const [resource, setResource] = useState<{ file: File; url: string; failed: boolean }>();
@@ -33,21 +35,21 @@ function PendingFile({ file, disabled, onRemove }: {
     {media && <div className="pending-message-file-media">
       {preview ? kind === "video"
         ? <InlineVideoPlayer url={current.url} fileName={file.name} onError={fail} />
-        : <button type="button" aria-label={`Предпросмотр ${file.name}`} onClick={() => setOpen(true)}>
+        : <button type="button" aria-label={interfaceMessage("Предпросмотр {0}", [file.name])} onClick={() => setOpen(true)}>
             <img src={current.url} alt={file.name} loading="lazy" onError={fail} />
           </button>
         : <span>{current?.failed ? "Предпросмотр недоступен" : "Готовим предпросмотр…"}</span>}
     </div>}
     <div className="pending-message-file-caption">
       {!media && <Document20Regular aria-hidden="true" />}
-      <span title={file.name}>{file.name}<small>{(file.size / (1024 * 1024)).toFixed(1)} МБ</small></span>
-      {media && preview && <Button appearance="subtle" size="small" aria-label={`Открыть крупно ${file.name}`}
+      <span title={file.name}>{file.name}<small>{interfaceMessage("{0} МБ", [(file.size / (1024 * 1024)).toFixed(1)])}</small></span>
+      {media && preview && <Button appearance="subtle" size="small" aria-label={interfaceMessage("Открыть крупно {0}", [file.name])}
         onClick={() => setOpen(true)}>Открыть</Button>}
       <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} disabled={disabled}
-        aria-label={`Убрать файл ${file.name}`} onClick={onRemove} />
+        aria-label={interfaceMessage("Убрать файл {0}", [file.name])} onClick={onRemove} />
     </div>
     {open && <WorkspaceDialog open onOpenChange={(_, data) => setOpen(data.open)}>
-      <DialogSurface className="pending-media-dialog" aria-label={`Предпросмотр ${file.name}`}>
+      <DialogSurface className="pending-media-dialog" aria-label={interfaceMessage("Предпросмотр {0}", [file.name])}>
         <DialogBody>
           <DialogTitle action={<Button appearance="subtle" icon={<Dismiss20Regular />}
             aria-label="Закрыть предпросмотр" onClick={() => setOpen(false)} />}>{file.name}</DialogTitle>

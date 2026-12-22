@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 export interface NotificationPayload {
   readonly id: string;
   readonly title: string;
@@ -125,7 +126,7 @@ const webPlatform: WorkspacePlatform = {
       credentials: "same-origin",
       headers: { Accept: "application/json" },
     });
-    if (!response.ok) throw new Error(`Не удалось проверить web-версию (${response.status})`);
+    if (!response.ok) throw new Error(formatInterfaceMessage("Не удалось проверить web-версию ({0})", [response.status]));
     const manifest = await response.json() as Partial<WebVersionManifest>;
     return typeof manifest.buildId === "string"
       && typeof manifest.version === "string"

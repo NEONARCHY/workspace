@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useEffect, useRef, useState } from "react";
 import { Button, Checkbox, Field, Input, Spinner } from "@fluentui/react-components";
@@ -31,8 +33,8 @@ export function mergeIdentityResults(results: readonly IdentityRecognition[]): I
     pinfl: values("pinfl").length === 1 ? values("pinfl")[0]! : null,
     passport: values("passport").length === 1 ? values("passport")[0]! : null,
     warnings: [
-      ...conflicts.map(key => `${fieldLabels[key]}: стороны карты дают разные значения — заполните вручную.`),
-      ...missing.filter(key => !conflicts.includes(key)).map(key => `${fieldLabels[key]} не найдено. Добавьте нужную сторону карты или заполните вручную.`),
+      ...conflicts.map(key => formatInterfaceMessage("{0}: стороны карты дают разные значения — заполните вручную.", [fieldLabels[key]])),
+      ...missing.filter(key => !conflicts.includes(key)).map(key => formatInterfaceMessage("{0} не найдено. Добавьте нужную сторону карты или заполните вручную.", [fieldLabels[key]])),
       ...(fullName && !complete ? ["Отчество и написание имени нужно сверить и дополнить по лицевой стороне карты."] : []),
     ],
   };
@@ -42,6 +44,7 @@ export function HrIdentityImport({ token, current, disabled, onApply }: {
   readonly token: string; readonly current: IdentityFields; readonly disabled: boolean;
   readonly onApply: (values: Partial<IdentityFields>) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const chooser = useRef<HTMLInputElement>(null);
   const active = useRef(true);
   const objectUrls = useRef(new Set<string>());
@@ -121,27 +124,27 @@ export function HrIdentityImport({ token, current, disabled, onApply }: {
       {files.length ? <><Button appearance="primary" disabled={disabled || busy} onClick={() => void analyse()}>{result ? "Распознать повторно" : "Распознать данные"}</Button>
         <Button icon={<Dismiss20Regular />} disabled={busy || disabled} onClick={clear}>Убрать фото</Button></> : null}</div>
     {busy ? <div className="hr-identity-feedback" role="status"><Spinner label="Распознаём ID-карту локально…" /></div> : null}
-    {error ? <WorkspaceNotice tone="error" className="hr-identity-feedback hr-identity-error" role="alert">{error} Ручное заполнение остаётся доступным.</WorkspaceNotice> : null}
+    {error ? <WorkspaceNotice tone="error" className="hr-identity-feedback hr-identity-error" role="alert">{interfaceMessage("{0} Ручное заполнение остаётся доступным.", [error])}</WorkspaceNotice> : null}
     {result ? <WorkspaceNotice tone={result.fullName || result.pinfl || result.passport ? "success" : "warning"} className="hr-identity-feedback" role="status">{result.fullName || result.pinfl || result.passport
       ? "Распознавание завершено. Проверьте найденные значения ниже и выберите поля для заполнения."
       : "Не удалось прочитать данные на фото. Попробуйте более чёткий снимок или заполните поля вручную."}</WorkspaceNotice> : null}
     {files.length ? <div className="hr-identity-photos">{files.map((file, index) => <figure key={`${file.name}-${index}`}>
-      <div className="hr-identity-photo-frame">{previews[index] ? <img style={{ transform: `rotate(${rotations[index] ?? 0}deg) scale(${(rotations[index] ?? 0) % 180 ? .65 : 1})` }} src={previews[index]} alt={`Фото ID-карты, сторона ${index + 1}`} /> : null}</div><figcaption>{photoLabels[index]}</figcaption>
-      <div className="hr-identity-photo-actions"><Button disabled={busy || disabled} onClick={() => setExpanded(index)}>Увеличить фото {index + 1}</Button>
-        <Button disabled={busy || disabled} onClick={() => rotate(index)}>Повернуть фото {index + 1}</Button>
+      <div className="hr-identity-photo-frame">{previews[index] ? <img style={{ transform: `rotate(${rotations[index] ?? 0}deg) scale(${(rotations[index] ?? 0) % 180 ? .65 : 1})` }} src={previews[index]} alt={interfaceMessage("Фото ID-карты, сторона {0}", [index + 1])} /> : null}</div><figcaption>{photoLabels[index]}</figcaption>
+      <div className="hr-identity-photo-actions"><Button disabled={busy || disabled} onClick={() => setExpanded(index)}>{interfaceMessage("Увеличить фото {0}", [index + 1])}</Button>
+        <Button disabled={busy || disabled} onClick={() => rotate(index)}>{interfaceMessage("Повернуть фото {0}", [index + 1])}</Button>
         <Button disabled={busy || disabled} onClick={() => {
           if (previews[index]) releaseUrl(previews[index]!);
           setFiles(files.filter((_, i) => i !== index)); setPreviews(previews.filter((_, i) => i !== index));
           setPhotoLabels(photoLabels.filter((_, i) => i !== index)); setRotations(rotations.filter((_, i) => i !== index)); setResult(undefined); setChecked(false);
-        }}>Убрать фото {index + 1}</Button></div></figure>)}</div> : null}
+        }}>{interfaceMessage("Убрать фото {0}", [index + 1])}</Button></div></figure>)}</div> : null}
     {result ? <div className="hr-identity-review"><h4>Проверьте по оригиналу карты</h4>
       {result.warnings.length ? <ul>{result.warnings.map(message => <li key={message}>{message}</li>)}</ul> : null}
       {keys.map(key => <div className="hr-identity-field" key={key}>
-        <Checkbox disabled={disabled || busy} checked={chosen[key]} label={current[key] ? `Заменить заполненное поле: ${fieldLabels[key]}` : `Применить: ${fieldLabels[key]}`}
+        <Checkbox disabled={disabled || busy} checked={chosen[key]} label={current[key] ? interfaceMessage("Заменить заполненное поле: {0}", [fieldLabels[key]]) : interfaceMessage("Применить: {0}", [fieldLabels[key]])}
           onChange={(_, data) => { setChosen({ ...chosen, [key]: data.checked === true }); setChecked(false); }} />
         <Field label={fieldLabels[key]}><Input disabled={disabled || busy} value={values[key]} maxLength={key === "pinfl" ? 14 : 100}
           onChange={(_, data) => { setValues({ ...values, [key]: data.value }); setChecked(false); }} /></Field>
-        {current[key] ? <small>Сейчас: {current[key]}</small> : null}
+        {current[key] ? <small>{interfaceMessage("Сейчас: {0}", [current[key]])}</small> : null}
       </div>)}
       <Checkbox disabled={disabled || busy} checked={checked} label="Данные проверены по оригиналу ID-карты"
         onChange={(_, data) => setChecked(data.checked === true)} />

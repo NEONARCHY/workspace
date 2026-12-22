@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useId, useState } from "react";
 import { Button, Combobox, Option } from "@fluentui/react-components";
 import type { TaskPlan } from "@yuksalish/contracts";
@@ -15,6 +16,7 @@ export function TaskPlanPicker({ token, plans, loading = false, error = "", onRe
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const id = useId();
   const [revision, setRevision] = useState(0);
   const key = `${token}:${revision}`;
@@ -37,7 +39,7 @@ export function TaskPlanPicker({ token, plans, loading = false, error = "", onRe
   const matches = options.filter(plan => (plan.status === "active" || value.includes(plan.id))
     && plan.title.toLocaleLowerCase("ru").includes(query?.trim().toLocaleLowerCase("ru") ?? ""));
   const summary = selected.length === 1 ? selected[0]?.title ?? "Ранее выбранный план"
-    : selected.length ? `Выбрано планов: ${selected.length}` : "";
+    : selected.length ? interfaceMessage("Выбрано планов: {0}", [selected.length]) : "";
   return <div className="task-plan-picker">
     <label id={`${id}-label`} htmlFor={id}>Планы · необязательно</label>
     <Combobox id={id} aria-labelledby={`${id}-label`} aria-describedby={`${id}-hint`}

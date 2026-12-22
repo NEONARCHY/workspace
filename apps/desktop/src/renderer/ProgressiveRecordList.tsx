@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { HTMLAttributes, ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import { useSpatialRecordHandoff } from "./spatial-record-handoff";
@@ -16,6 +17,7 @@ type ProgressiveRecordListProps<T> = Omit<HTMLAttributes<HTMLDivElement>, "child
 export function ProgressiveRecordList<T extends { readonly id: string }>({
   items, resetKey, focusSelector, boardLane, empty, children, ...props
 }: ProgressiveRecordListProps<T>) {
+  const interfaceMessage = useInterfaceMessages();
   const handoffId = useSpatialRecordHandoff(boardLane);
   const retainedIndex = handoffId ? items.findIndex((item) => item.id === handoffId) : -1;
   const { stream, sentinel, shown, hasMore, loadMore } = useProgressiveList(
@@ -29,9 +31,9 @@ export function ProgressiveRecordList<T extends { readonly id: string }>({
   return <div {...props} ref={stream}>
     {rendered.map(children)}
     {hasMore ? <div className="progressive-record-footer" ref={sentinel}>
-      <span aria-live="polite">Показано {rendered.length} из {items.length}</span>
+      <span aria-live="polite">{interfaceMessage("Показано {0} из {1}", [rendered.length, items.length])}</span>
       <Button size="small" appearance="subtle" onClick={() => loadMore(true)}>
-        Показать ещё {Math.min(PROGRESSIVE_BATCH_SIZE, items.length - shown)}
+        {interfaceMessage("Показать ещё {0}", [Math.min(PROGRESSIVE_BATCH_SIZE, items.length - shown)])}
       </Button>
     </div> : null}
   </div>;

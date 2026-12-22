@@ -61,7 +61,7 @@ export function TeamSignatureLetters({ inbox, onSelect }: {
     {registry ? <>
       <div className="team-dash-signature-list" role="region" aria-label="Список писем на подпись" tabIndex={0}>
         {registry.letters.map(letter => <button type="button" className="team-dash-payment-item" key={letter.id} onClick={() => onSelect(letter.id)}>
-          <strong>{letter.subject}</strong>
+          <strong translate="no">{letter.subject}</strong>
           <span>{letter.workflowKind === "sign_only" ? "Без отправки" : letter.recipientOrganization} · {employeeDisplayName(letter.createdByName)}</span>
           <ArrowRight20Regular aria-hidden="true" />
         </button>)}

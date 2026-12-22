@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { Button } from "@fluentui/react-components";
 import type { WorkspacePerson } from "@yuksalish/contracts";
 import { PersonPicker } from "./PersonPicker";
@@ -15,6 +16,7 @@ export function ProjectPaymentRouteFields({ people, value, onChange, disabled }:
   readonly onChange: (ids: readonly string[] | null) => void;
   readonly disabled: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const ids = value ?? [];
   const name = (id: string) => people.find((person) => person.id === id)?.name ?? "Недоступный сотрудник";
   const move = (index: number, delta: number) => {
@@ -38,11 +40,11 @@ export function ProjectPaymentRouteFields({ people, value, onChange, disabled }:
       <PersonPicker label="Добавить заместителя в маршрут оплаты" people={people.filter((person) => isDeputy(person) && !ids.includes(person.id))}
         value="" disabled={disabled} onChange={(id) => onChange([...ids, id])} />
       {ids.map((id, index) => <div key={id}><b>{index + 1}</b><span>{name(id)}</span>
-        <Button type="button" appearance="subtle" aria-label={`Выше: ${name(id)}`} disabled={disabled || index === 0} onClick={() => move(index, -1)}>↑</Button>
-        <Button type="button" appearance="subtle" aria-label={`Ниже: ${name(id)}`} disabled={disabled || index === ids.length - 1} onClick={() => move(index, 1)}>↓</Button>
-        <Button type="button" appearance="subtle" aria-label={`Убрать из маршрута оплаты: ${name(id)}`} disabled={disabled} onClick={() => onChange(ids.filter((value) => value !== id))}>Убрать</Button>
+        <Button type="button" appearance="subtle" aria-label={interfaceMessage("Выше: {0}", [name(id)])} disabled={disabled || index === 0} onClick={() => move(index, -1)}>↑</Button>
+        <Button type="button" appearance="subtle" aria-label={interfaceMessage("Ниже: {0}", [name(id)])} disabled={disabled || index === ids.length - 1} onClick={() => move(index, 1)}>↓</Button>
+        <Button type="button" appearance="subtle" aria-label={interfaceMessage("Убрать из маршрута оплаты: {0}", [name(id)])} disabled={disabled} onClick={() => onChange(ids.filter((value) => value !== id))}>Убрать</Button>
       </div>)}
-      <p role="status">Главбух → {ids.length ? `${ids.map(name).join(" → ")} → ` : ""}Председатель</p>
+      <p role="status">{interfaceMessage("Главбух → {0}Председатель", [ids.length ? `${ids.map(name).join(" → ")} → ` : ""])}</p>
     </> : <p>Сохраняется действующее назначение заместителя, включая особый маршрут «Субсидии».</p>}
   </fieldset>;
 }

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { LinkPreview } from "@yuksalish/contracts";
@@ -78,6 +79,7 @@ function InstagramPreview({ preview }: { readonly preview: LinkPreview }) {
 }
 
 function LinkPreviewCard({ preview }: { readonly preview: LinkPreview }) {
+  const interfaceMessage = useInterfaceMessages();
   if (preview.kind === "youtube") {
     return <YouTubePreview preview={preview} />;
   }
@@ -90,7 +92,7 @@ function LinkPreviewCard({ preview }: { readonly preview: LinkPreview }) {
       <div><strong>{preview.title}</strong><span>{preview.siteName}</span><SourceFallback preview={preview} label="Открыть источник" /></div>
     </section>;
   }
-  return <MessageExternalLink className="message-link-preview" href={preview.canonicalUrl} aria-label={`Открыть ссылку: ${preview.title}`}>
+  return <MessageExternalLink className="message-link-preview" href={preview.canonicalUrl} aria-label={interfaceMessage("Открыть ссылку: {0}", [preview.title])}>
     {preview.imageUrl ? <img src={preview.imageUrl} alt="" loading="lazy" /> : null}
     <div><span>{preview.siteName}</span><strong>{preview.title}</strong>{preview.description ? <p>{preview.description}</p> : null}</div>
   </MessageExternalLink>;

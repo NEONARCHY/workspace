@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { Button, Checkbox, Combobox, Option } from "@fluentui/react-components";
@@ -18,6 +19,7 @@ export function CalendarFilters({ value, onChange, onReset, people, token, curre
   readonly disabled: boolean;
   readonly actions?: ReactNode;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const bodyId = useId();
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState<string>();
@@ -29,7 +31,7 @@ export function CalendarFilters({ value, onChange, onReset, people, token, curre
   const activeCount = [value.employeeId, value.query.trim(), value.from || value.to, !value.showCancelled].filter(Boolean).length;
   return <section className="calendar-filters" aria-label="Фильтры календаря">
     <div className="calendar-filter-heading"><Button className="calendar-filter-toggle" appearance="subtle" icon={expanded ? <ChevronUp20Regular /> : <ChevronDown20Regular />} iconPosition="after" disabled={disabled} aria-expanded={expanded} aria-controls={bodyId}
-      onClick={() => setExpanded(current => !current)}>Фильтры{activeCount ? ` · ${activeCount}` : ""}</Button>{actions}</div>
+      onClick={() => setExpanded(current => !current)}>{interfaceMessage("Фильтры{0}", [activeCount ? ` · ${activeCount}` : ""])}</Button>{actions}</div>
     <div id={bodyId} className="calendar-filter-body" hidden={!expanded}>
     <div className="calendar-filter-fields">
       <div className="calendar-filter-field">

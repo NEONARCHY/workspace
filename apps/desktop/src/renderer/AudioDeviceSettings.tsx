@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { Button, Field } from "@fluentui/react-components";
 import { WorkspaceSelect as Select } from "./WorkspaceSelect";
@@ -84,7 +85,7 @@ export async function applyAudioOutput(
 
 function deviceName(device: MediaDeviceInfo, index: number, kind: "input" | "output") {
   if (device.label) return device.label.replace(/^Default - /i, "");
-  return kind === "input" ? `Микрофон ${index + 1}` : `Динамики ${index + 1}`;
+  return kind === "input" ? formatInterfaceMessage("Микрофон {0}", [index + 1]) : formatInterfaceMessage("Динамики {0}", [index + 1]);
 }
 
 export function AudioDeviceSettings() {

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Button, DialogSurface, Field, Select, Spinner, Textarea, useRestoreFocusTarget } from "@fluentui/react-components";
@@ -54,6 +55,7 @@ export function ChairmanMemoLauncher({ token, userId, onOpen, compact = false }:
 export function ChairmanMemosDialog({ token, userId, initialId, onClose }: {
   readonly token: string; readonly userId: string; readonly initialId?: string; readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [context, setContext] = useState<ChairmanMemoContext>();
   const [registry, setRegistry] = useState<ChairmanMemoRegistry>();
   const [offset, setOffset] = useState(0);
@@ -153,7 +155,7 @@ export function ChairmanMemosDialog({ token, userId, initialId, onClose }: {
             {registry?.items.length === 0 ? <p className="memo-empty">Здесь появятся ваши обращения и решения по ним.</p> : null}
             {registry && registry.total > 50 ? <nav className="memo-pagination" aria-label="Страницы билдирги">
               <Button disabled={busy || offset === 0} onClick={() => { if (mayLeave()) { setLoading(true); setOffset(value => Math.max(0, value - 50)); setCreating(false); setSelected(undefined); } }}>Назад</Button>
-              <span>{offset + 1}–{Math.min(offset + 50, registry.total)} из {registry.total}</span>
+              <span>{interfaceMessage("{0}–{1} из {2}", [offset + 1, Math.min(offset + 50, registry.total), registry.total])}</span>
               <Button disabled={busy || offset + 50 >= registry.total} onClick={() => { if (mayLeave()) { setLoading(true); setOffset(value => value + 50); setCreating(false); setSelected(undefined); } }}>Далее</Button>
             </nav> : null}
           </aside>
@@ -176,7 +178,7 @@ export function ChairmanMemosDialog({ token, userId, initialId, onClose }: {
               </ol> : null}
               {selected && (selected.hrName || selected.canAttachOrder || selected.orderFileName) ? <section className="memo-order" aria-label="Приказ и исполнение">
                 <h3>Приказ и исполнение</h3>
-                <p>Кадровик: {selected.hrName ?? "не назначен"} · Главный бухгалтер: {selected.accountantName ?? "не назначен"}</p>
+                <p>{interfaceMessage("Кадровик: {0} · Главный бухгалтер: {1}", [selected.hrName ?? "не назначен", selected.accountantName ?? "не назначен"])}</p>
                 {selected.canAttachOrder ? <>
                   <Field label="Приказ в PDF" hint="До 10 МБ. Передача бухгалтеру доступна после загрузки приказа.">
                     <input aria-label="Выбрать приказ в PDF" type="file" accept=".pdf,application/pdf" disabled={busy} onChange={event => setOrderFile(event.currentTarget.files?.[0])} />
@@ -184,19 +186,19 @@ export function ChairmanMemosDialog({ token, userId, initialId, onClose }: {
                   {orderFile ? <div><span>{orderFile.name}</span> <Button disabled={busy} onClick={() => { void mutate(() => attachChairmanMemoOrder(token, selected, orderFile)); }}>Загрузить приказ</Button></div> : null}
                 </> : null}
                 {selected.orderFileName ? <div className="memo-editor-toolbar"><strong>{selected.orderFileName}</strong><Button disabled={busy} onClick={() => setPreview("order")}>Посмотреть приказ</Button><Button disabled={busy} onClick={() => { void download(true).catch(problem => setError(message(problem))); }}>Скачать приказ</Button></div> : null}
-                {selected.completedAt ? <p>Выполнено главным бухгалтером {date(selected.completedAt)}</p> : null}
+                {selected.completedAt ? <p>{interfaceMessage("Выполнено главным бухгалтером {0}", [date(selected.completedAt)])}</p> : null}
               </section> : null}
               <div className="memo-paper">
                 <div className="memo-paper-brand"><span>HARAKAT</span><CompanyLogo tone="color" /><span>MOVEMENT</span></div>
                 <div className="memo-recipient">{paper?.recipient_label ?? "“Yuksalish” harakati raisi"}<br /><strong>{paper?.recipient ?? selected?.chairName ?? context?.chairName}</strong></div>
                 <h3>{paper?.heading ?? "BILDIRGI"}</h3>
-                {editing ? <Field label="Текст билдирги" required hint={`${body.length.toLocaleString("ru-RU")} / 20 000 знаков`}>
+                {editing ? <Field label="Текст билдирги" required hint={interfaceMessage("{0} / 20 000 знаков", [body.length.toLocaleString("ru-RU")])}>
                   <Textarea className="memo-body-input" value={body} resize="vertical" rows={13} maxLength={20000} disabled={busy} onChange={(_, data) => setBody(data.value)} placeholder="Напишите полный текст обращения…" />
                 </Field> : <div className="memo-body">{body.split(/\r?\n/).map((paragraph, index) => <p key={index}>{paragraph || "\u00a0"}</p>)}</div>}
                 <footer className="memo-applicant"><span>{paper?.job_title ?? selected?.requesterTitle ?? context?.requesterTitle}</span><strong>{paper?.requester ?? selected?.requesterName ?? context?.requesterName}</strong></footer>
               </div>
               {selected?.decisionComment ? <WorkspaceNotice tone="info"><strong>Комментарий председателя</strong><p className="memo-body">{selected.decisionComment}</p></WorkspaceNotice> : null}
-              {selected?.decidedAt ? <p className="memo-decision-date">Решение принято {date(selected.decidedAt)}</p> : null}
+              {selected?.decidedAt ? <p className="memo-decision-date">{interfaceMessage("Решение принято {0}", [date(selected.decidedAt)])}</p> : null}
           {selected?.canDecide ? <Field label="Комментарий к решению" hint="При возврате на доработку укажите, что исправить."><Textarea value={comment} maxLength={2000} disabled={busy} onChange={(_, data) => setComment(data.value)} /></Field> : null}
             </>}
           </section>

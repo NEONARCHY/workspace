@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 import type { ApprovalRequestSummary } from "@yuksalish/contracts";
 import { workflowStageColor } from "./workflow-stage-colors";
 
@@ -30,7 +31,7 @@ export function approvalStagePalette(column: { readonly key: string; readonly ki
 const integerFormat = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 
 export function formatMinorUnits(minorUnits: bigint | null, currency: string): string {
-  if (minorUnits === null) return `Проверьте сумму (${currency})`;
+  if (minorUnits === null) return formatInterfaceMessage("Проверьте сумму ({0})", [currency]);
   const absolute = minorUnits < 0n ? -minorUnits : minorUnits;
   const fraction = absolute % 100n;
   const amount = `${minorUnits < 0n ? "−" : ""}${integerFormat.format(absolute / 100n)}${fraction ? `,${String(fraction).padStart(2, "0")}` : ""}`;
@@ -117,9 +118,9 @@ export function approvalRequestIsOverdue(
 
 export function formatDeadlineDistance(seconds: number): string {
   const absolute = Math.abs(seconds);
-  if (absolute < 3600) return `${Math.max(1, Math.ceil(absolute / 60))} мин.`;
-  if (absolute < 86400) return `${Math.ceil(absolute / 3600)} ч.`;
-  return `${Math.ceil(absolute / 86400)} дн.`;
+  if (absolute < 3600) return formatInterfaceMessage("{0} мин.", [Math.max(1, Math.ceil(absolute / 60))]);
+  if (absolute < 86400) return formatInterfaceMessage("{0} ч.", [Math.ceil(absolute / 3600)]);
+  return formatInterfaceMessage("{0} дн.", [Math.ceil(absolute / 86400)]);
 }
 
 export function approvalDeadlinePresentation(
@@ -140,7 +141,7 @@ export function approvalDeadlinePresentation(
   if (remaining < 0) {
     return {
       tone: "urgent",
-      label: `Просрочено на ${formatDeadlineDistance(remaining)}`,
+      label: formatInterfaceMessage("Просрочено на {0}", [formatDeadlineDistance(remaining)]),
       detail: "Инициатор уведомлён; действует правило эскалации",
     };
   }

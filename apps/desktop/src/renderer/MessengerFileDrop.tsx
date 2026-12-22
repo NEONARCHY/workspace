@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Attach24Regular } from "@fluentui/react-icons";
@@ -24,6 +25,7 @@ export function MessengerFileDropSurface({ children, className, title, blockedRe
   readonly receive: (files: readonly File[]) => boolean;
   readonly reject: (message: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const rootRef = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
   const reason = blockedReason;
@@ -113,14 +115,14 @@ export function MessengerFileDropSurface({ children, className, title, blockedRe
       clear();
     };
   }, [receive, reject, reason]);
-  return <section ref={rootRef} className={`${className} messenger-file-drop-surface`} aria-label={`Чат: ${title}`}
+  return <section ref={rootRef} className={`${className} messenger-file-drop-surface`} aria-label={interfaceMessage("Чат: {0}", [title])}
       data-file-drop={dragging ? reason ? "blocked" : "ready" : undefined}>
       {children}
       <div className="messenger-file-drop" aria-hidden={!dragging}>
         <div className="messenger-file-drop-copy" role="status" aria-live="polite">
           <span className="messenger-file-drop-icon" aria-hidden="true"><Attach24Regular /></span>
           <strong>{reason || "Отпустите файлы, чтобы прикрепить"}</strong>
-          {!reason && <span>В чат «{title}»</span>}
+          {!reason && <span>{interfaceMessage("В чат «{0}»", [title])}</span>}
           <small>{reason ? "Черновик и переписка останутся без изменений" : "Файлы появятся в черновике. Отправите их после проверки."}</small>
         </div>
       </div>

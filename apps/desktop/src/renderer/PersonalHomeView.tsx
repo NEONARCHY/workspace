@@ -1,3 +1,5 @@
+import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
+import { localizedNotificationCopy } from "./notification-localization";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ReactionEmoji } from "./ReactionEmoji";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -12,7 +14,7 @@ import { RecognitionBadgeArtwork } from "./RecognitionBadgeArtwork";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { useContextMotion } from "./useContextMotion";
 import { ApiHttpError, loadAIReferentIncomingRegistry, loadEdoIncomingLetters, loadEmployeeRecognitionProfile, loadPersonalEfficiency, loadPersonalReactions, loadProjectHub } from "./workspace-api";
-import { buildPersonalHome, homeDate, homePeriod, rankHomePanels, timestamp, type HomePanelKey, type HomeTarget, type HomeWorkspace } from "./personal-home";
+import { buildPersonalHome, formatHomeDate, homePeriod, rankHomePanels, timestamp, type HomePanelKey, type HomeTarget, type HomeWorkspace } from "./personal-home";
 import "./personal-home.css";
 import { personalGreetingName } from "./personal-greeting-name";
 import { isSaasBuild } from "./workspace-runtime";
@@ -64,8 +66,8 @@ function Panel({ id, title, icon, note, action, children }: { readonly id: strin
   </section>;
 }
 function Empty({ children }: { readonly children: ReactNode }) { return <p className="home-empty">{children}</p>; }
-function Row({ title, note, onClick, leading, trailing, tone = "brand" }: { readonly title: string; readonly note: ReactNode; readonly onClick: () => void; readonly leading?: ReactNode; readonly trailing?: ReactNode; readonly tone?: string }) {
-  return <li><button type="button" className="home-row" data-tone={tone} onClick={onClick}>{leading}<span className="home-row-copy"><strong>{title}</strong><small>{note}</small></span>{trailing ?? <ArrowRight20Regular aria-hidden="true" />}</button></li>;
+function Row({ title, note, onClick, leading, trailing, preserveTitle, tone = "brand" }: { readonly title: string; readonly preserveTitle?: boolean; readonly note: ReactNode; readonly onClick: () => void; readonly leading?: ReactNode; readonly trailing?: ReactNode; readonly tone?: string }) {
+  return <li><button type="button" className="home-row" data-tone={tone} onClick={onClick}>{leading}<span className="home-row-copy"><strong translate={preserveTitle ? "no" : undefined}>{title}</strong><small>{note}</small></span>{trailing ?? <ArrowRight20Regular aria-hidden="true" />}</button></li>;
 }
 function SignalNote({ note }: { readonly note: string }) {
   const separator = note.indexOf(" · ");
@@ -76,6 +78,8 @@ const teamSupplementPanels = new Set<HomePanelKey>(["attention", "notifications"
 const noZoomMeetings: readonly ZoomMeeting[] = [];
 
 export function PersonalHomeView({ variant = "home", token, workspace, canView, zoomMeetings = noZoomMeetings, zoomError, zoomLoading = false, onOpen, onOpenNotification, onRefresh }: Props) {
+  const interfaceMessage = useInterfaceMessages();
+  const locale = useInterfaceLocale();
   const teamSupplement = variant === "team-supplement";
   const user = workspace.currentUser;
   // Credential renewal reloads the same employee's resources without clearing
@@ -146,42 +150,49 @@ export function PersonalHomeView({ variant = "home", token, workspace, canView, 
   const panels: Record<HomePanelKey, ReactNode> = {
     attention: <Panel id="attention" title="Мой фокус" note="Сначала риски, затем ближайшие действия" icon={<TaskListSquareLtr24Regular />} action={canView("tasks") ? allLink("tasks", "Открыть все задачи") : undefined}>
       {projects?.error ? <WorkspaceNotice tone="warning" className="home-notice" role="status" actions={<><button type="button" onClick={retryProjects}>Повторить</button></>}>Сроки проектов не загружены. </WorkspaceNotice> : null}
-      {data.signals.length ? <ul className="home-list">{data.signals.slice(0, 5).map(s => <Row key={s.id} title={s.title} note={<SignalNote note={s.note} />} tone={s.tone} onClick={() => onOpen(s)} />)}</ul> : !projectsLoading ? <Empty>Срочных действий нет. Можно спокойно продолжить текущую работу.</Empty> : null}
+      {data.signals.length ? <ul className="home-list">{data.signals.slice(0, 5).map(s => <Row key={s.id} title={s.title} preserveTitle note={<SignalNote note={s.note} />} tone={s.tone} onClick={() => onOpen(s)} />)}</ul> : !projectsLoading ? <Empty>Срочных действий нет. Можно спокойно продолжить текущую работу.</Empty> : null}
       {projectsLoading ? <HomeRowsSkeleton rows={1} label="Загрузка сроков проектов" /> : null}
       {canView("tasks") ? <div className="home-workload" aria-label="Текущие личные задачи">{(["new", "in_progress", "awaiting_review"] as const).map((status, index) => <div key={status}><strong>{data.taskCounts[status]}</strong><span>{["Новые", "В работе", "На проверке"][index]}</span></div>)}</div> : null}
     </Panel>,
-    notifications: canView("notifications") ? <Panel id="notifications" title="Важные уведомления" note={important ? <>Нужно решить: {important}</> : "Последние обновления вашей очереди"} icon={<Mail24Regular />} action={allLink("notifications", "Открыть центр уведомлений")}>
-      {data.notifications.length ? <ul className="home-list">{data.notifications.slice(0, 4).map(n => <Row key={n.id} title={n.title} note={n.body} tone={n.priority === "urgent" ? "danger" : n.priority === "attention" ? "warning" : "brand"} onClick={() => onOpenNotification(n)} trailing={<span className="home-time">{homeDate.format(timestamp(n.occurredAt))}{!n.readAt ? <i aria-label="Не прочитано" /> : null}</span>} />)}</ul> : <Empty>Важных уведомлений пока нет.</Empty>}
+    notifications: canView("notifications") ? <Panel id="notifications" title="Важные уведомления" note={important ? <>{interfaceMessage("Нужно решить: {0}", [important])}</> : "Последние обновления вашей очереди"} icon={<Mail24Regular />} action={allLink("notifications", "Открыть центр уведомлений")}>
+      {data.notifications.length ? <ul className="home-list">{data.notifications.slice(0, 4).map(n => {
+        const copy = localizedNotificationCopy(n, locale);
+        return <Row key={n.id} title={copy.title} preserveTitle note={<span translate="no">{copy.body}</span>} tone={n.priority === "urgent" ? "danger" : n.priority === "attention" ? "warning" : "brand"} onClick={() => onOpenNotification(n)} trailing={<span className="home-time">{formatHomeDate(timestamp(n.occurredAt), locale)}{!n.readAt ? <i aria-label="Не прочитано" /> : null}</span>} />;
+      })}</ul> : <Empty>Важных уведомлений пока нет.</Empty>}
     </Panel> : null,
     messages: canView("messenger") ? <Panel id="messages" title="Мини-мессенджер" note="Последние сообщения ваших активных чатов" icon={<Chat24Regular />} action={allLink("messenger", "Открыть мессенджер")}>
       {data.chats.length ? <ul className="home-list">{data.chats.slice(0, 4).map(({ chat, message }) => {
         const author = message ? peopleById.get(message.authorId) : undefined;
-        return <Row key={chat.id} title={chat.title} note={(message?.authorId === user.id ? "Вы: " : author ? author.name + ": " : "") + (message?.body || chat.preview || "Вложение")}
+        const preview = message?.body || chat.preview;
+        return <Row key={chat.id} title={chat.title} preserveTitle note={<>
+          {message?.authorId === user.id ? "Вы: " : author ? <span translate="no">{author.name}: </span> : null}
+          {preview ? <span translate="no">{preview}</span> : "Вложение"}
+        </>}
           leading={author ? <ProfileAvatar person={author} token={token} size={32} /> : <Chat24Regular aria-hidden="true" />}
-          trailing={<span className="home-time">{message?.time || chat.time}{chat.unread > 0 ? <b aria-label={chat.unread + " непрочитанных"}>{chat.unread}</b> : null}</span>}
+          trailing={<span className="home-time">{message?.time || chat.time}{chat.unread > 0 ? <b aria-label={interfaceMessage("{0} непрочитанных", [chat.unread])}>{chat.unread}</b> : null}</span>}
           onClick={() => onOpen({ section: "messenger", entityId: chat.id, messageId: message?.id })} />;
       })}</ul> : <Empty>Сообщения появятся здесь, когда начнётся переписка.</Empty>}
     </Panel> : null,
     schedule: canView("calendar") || canView("zoom_meetings") ? <Panel id="schedule" title="Ближайшие встречи" note="Ваш календарь и приглашения в Zoom" icon={<CalendarLtr24Regular />} action={canView("calendar") ? allLink("calendar", "Открыть календарь") : undefined}>
-      {data.schedule.length ? <ul className="home-list">{data.schedule.slice(0, 4).map(e => <Row key={e.section + e.id} title={e.title} note={homeDate.format(timestamp(e.startsAt)) + " · " + e.note} onClick={() => onOpen({ section: e.section, entityId: e.id })} />)}</ul> : !zoomLoading ? <Empty>Ближайших встреч в вашем расписании нет.</Empty> : null}
+      {data.schedule.length ? <ul className="home-list">{data.schedule.slice(0, 4).map(e => <Row key={e.section + e.id} title={e.title} preserveTitle note={formatHomeDate(timestamp(e.startsAt), locale) + " · " + e.note} onClick={() => onOpen({ section: e.section, entityId: e.id })} />)}</ul> : !zoomLoading ? <Empty>Ближайших встреч в вашем расписании нет.</Empty> : null}
       {zoomLoading ? <HomeRowsSkeleton rows={2} label="Загрузка встреч" /> : null}
       {zoomError && canView("zoom_meetings") ? <WorkspaceNotice tone="warning" className="home-notice" role="status" actions={<><button type="button" onClick={() => onOpen({ section: "zoom_meetings" })}>Открыть конференции</button></>}>Расписание Zoom не загружено. </WorkspaceNotice> : null}
     </Panel> : null,
     efficiency: <Panel id="efficiency" title="Моя эффективность" note="Выполнение задач в срок · текущий месяц" icon={<TaskListSquareLtr24Regular />}>
       <ResourceState loading={!efficiency} error={efficiency?.error} onRetry={retryEfficiency} efficiency />
-      {efficiency?.data && efficiency.data.employee.userId === user.id ? <><div className="home-efficiency"><ScoreGauge employee={efficiency.data.employee} /><div><strong>{efficiency.data.employee.onTimeCount} из {efficiency.data.employee.eligibleCount}</strong><p>учтённых задач сданы вовремя</p><small>Это соблюдение сроков, не оценка человека.</small>{efficiency.data.employee.smallSample ? <WorkspaceNotice tone="warning" className="home-notice">Малая выборка</WorkspaceNotice> : null}{efficiency.data.employee.historyCompleteness !== "complete" ? <WorkspaceNotice tone="warning" className="home-notice">История месяца неполная</WorkspaceNotice> : null}</div></div><HistoryChart employee={efficiency.data.employee} /></> : null}
+      {efficiency?.data && efficiency.data.employee.userId === user.id ? <><div className="home-efficiency"><ScoreGauge employee={efficiency.data.employee} /><div><strong>{interfaceMessage("{0} из {1}", [efficiency.data.employee.onTimeCount, efficiency.data.employee.eligibleCount])}</strong><p>учтённых задач сданы вовремя</p><small>Это соблюдение сроков, не оценка человека.</small>{efficiency.data.employee.smallSample ? <WorkspaceNotice tone="warning" className="home-notice">Малая выборка</WorkspaceNotice> : null}{efficiency.data.employee.historyCompleteness !== "complete" ? <WorkspaceNotice tone="warning" className="home-notice">История месяца неполная</WorkspaceNotice> : null}</div></div><HistoryChart employee={efficiency.data.employee} /></> : null}
     </Panel>,
     department: <Panel id="department" title="Мой отдел" note={data.department?.name ?? "Подразделение пока не назначено"} icon={<PeopleTeam24Regular />}>
-      {data.department ? <><div className="home-department-count"><strong>{Math.max(0, data.department.assignedUsersCount - 1)}</strong><span>других сотрудников в отделе</span>{data.department.chatId && canView("messenger") ? <Button size="small" onClick={() => onOpen({ section: "messenger", entityId: data.department?.chatId ?? undefined })}>Чат отдела</Button> : null}</div><ul className="home-colleagues">{data.colleagues.slice(0, 6).map(p => <li key={p.id}><EmployeeProfileLink userId={p.id} personName={p.name}><ProfileAvatar person={p} token={token} size={36} /><span><strong>{p.name}</strong><small>{p.jobTitle || "Сотрудник"}</small></span></EmployeeProfileLink></li>)}</ul>{data.colleagues.length > 6 ? <details className="home-more-colleagues"><summary>Ещё {data.colleagues.length - 6} сотрудников отдела</summary><ul className="home-colleagues">{data.colleagues.slice(6).map(p => <li key={p.id}><EmployeeProfileLink userId={p.id} personName={p.name}><ProfileAvatar person={p} token={token} size={36} /><span><strong>{p.name}</strong><small>{p.jobTitle || "Сотрудник"}</small></span></EmployeeProfileLink></li>)}</ul></details> : null}</> : <Empty>Администратор назначает отдел в разделе «Отделы и подразделения».</Empty>}
+      {data.department ? <><div className="home-department-count"><strong>{Math.max(0, data.department.assignedUsersCount - 1)}</strong><span>других сотрудников в отделе</span>{data.department.chatId && canView("messenger") ? <Button size="small" onClick={() => onOpen({ section: "messenger", entityId: data.department?.chatId ?? undefined })}>Чат отдела</Button> : null}</div><ul className="home-colleagues">{data.colleagues.slice(0, 6).map(p => <li key={p.id}><EmployeeProfileLink userId={p.id} personName={p.name}><ProfileAvatar person={p} token={token} size={36} /><span><strong translate="no">{p.name}</strong><small>{p.jobTitle || "Сотрудник"}</small></span></EmployeeProfileLink></li>)}</ul>{data.colleagues.length > 6 ? <details className="home-more-colleagues"><summary>{interfaceMessage("Ещё {0} сотрудников отдела", [data.colleagues.length - 6])}</summary><ul className="home-colleagues">{data.colleagues.slice(6).map(p => <li key={p.id}><EmployeeProfileLink userId={p.id} personName={p.name}><ProfileAvatar person={p} token={token} size={36} /><span><strong translate="no">{p.name}</strong><small>{p.jobTitle || "Сотрудник"}</small></span></EmployeeProfileLink></li>)}</ul></details> : null}</> : <Empty>Администратор назначает отдел в разделе «Отделы и подразделения».</Empty>}
     </Panel>,
     mail: <Panel id="mail" title="Мои письма" note="Письма, назначенные лично вам" icon={<Mail24Regular />}
       action={canView("incoming_letters") ? allLink("incoming_letters", "Открыть входящие письма") : undefined}>
       {myReferent.length || myEdo.length ? <ul className="home-list">
-        {myReferent.slice(0, 3).map(l => <Row key={"ref:" + l.id} title={l.subject || "Входящее письмо"}
+        {myReferent.slice(0, 3).map(l => <Row key={"ref:" + l.id} title={l.subject || "Входящее письмо"} preserveTitle={Boolean(l.subject)}
           note={["ИИ-референт", l.platformIncomingNumber, l.senderOrganization].filter(Boolean).join(" · ")}
           onClick={() => onOpen({ section: "ai_referent", entityId: l.id, incomingReferent: true })} />)}
         {myEdo.slice(0, 3).map(l => <Row key={"edo:" + l.id}
-          title={l.description || "Письмо №" + (l.in_num || l.id)}
+          title={l.description || interfaceMessage("Письмо №{0}", [l.in_num || l.id])} preserveTitle
           note={["ЭДО", "№" + (l.in_num || l.id), l.organization,
             l.status === null ? "Не просмотрено" : l.status === 1 ? "В работе"
               : l.status === 2 ? "Выполнено исполнителем" : "Подтверждено",
@@ -195,12 +206,11 @@ export function PersonalHomeView({ variant = "home", token, workspace, canView, 
       <ResourceState loading={mailLoading} onRetry={retryEdo} />
       {referent?.error ? <ResourceState loading={false} error={referent.error} onRetry={retryReferent} /> : null}
       {edoError ? <ResourceState loading={false} error={edoError} onRetry={retryEdo} /> : null}
-      {personalEdo && personalEdo.meta.total > 0 ? <p className="home-notice home-resource-count">Писем, назначенных вам в ЭДО: {personalEdo.meta.total}.
-        {personalEdo.meta.total > myEdo.slice(0, 3).length ? " Здесь показаны до трёх последних писем; полный список — во «Входящих письмах»." : null}</p> : null}
+      {personalEdo && personalEdo.meta.total > 0 ? <p className="home-notice home-resource-count">{interfaceMessage("Писем, назначенных вам в ЭДО: {0}.{1}", [personalEdo.meta.total, (personalEdo.meta.total > myEdo.slice(0, 3).length ? " Здесь показаны до трёх последних писем; полный список — во «Входящих письмах»." : null) ?? ""])}</p> : null}
     </Panel>,
     recognition: <Panel id="recognition" title="Награды и достижения" note="Признание коллег и подтверждённые результаты" icon={<Reward24Regular />} action={openProfile ? <Button size="small" appearance="subtle" onClick={() => openProfile(user.id)}>Мой профиль</Button> : undefined}>
       <ResourceState loading={!recognition} error={recognition?.error} onRetry={retryRecognition} />
-      {recognition?.data?.person.id === user.id ? <><ul className="home-recognition">{[...recognition.data.rewards].filter(r => r.recipientUserId === user.id).sort((a, b) => timestamp(b.createdAt) - timestamp(a.createdAt)).slice(0, 3).map(r => <li key={r.id}><RecognitionBadgeArtwork iconKey={r.iconKey} /><div><strong>{r.title}</strong><EmployeeProfileLink userId={r.issuerUserId} personName={r.issuerName}>От {r.issuerName}</EmployeeProfileLink><small>{r.contextNote || homeDate.format(timestamp(r.createdAt))}</small></div></li>)}</ul><ul className="home-recognition">{recognition.data.achievements.filter(a => a.unlocked).sort((a, b) => timestamp(b.earnedAt) - timestamp(a.earnedAt)).slice(0, 3).map(a => <li key={a.code}><RecognitionBadgeArtwork iconKey={a.iconKey} /><div><strong>{a.title}</strong><small>{a.description}</small></div></li>)}</ul>{!recognition.data.rewards.length && !recognition.data.achievements.some(a => a.unlocked) ? <Empty>Ваши первые награды и достижения появятся здесь.</Empty> : null}</> : null}
+      {recognition?.data?.person.id === user.id ? <><ul className="home-recognition">{[...recognition.data.rewards].filter(r => r.recipientUserId === user.id).sort((a, b) => timestamp(b.createdAt) - timestamp(a.createdAt)).slice(0, 3).map(r => <li key={r.id}><RecognitionBadgeArtwork iconKey={r.iconKey} /><div><strong>{r.title}</strong><EmployeeProfileLink userId={r.issuerUserId} personName={r.issuerName}>{interfaceMessage("От {0}", [r.issuerName])}</EmployeeProfileLink><small>{r.contextNote || formatHomeDate(timestamp(r.createdAt), locale)}</small></div></li>)}</ul><ul className="home-recognition">{recognition.data.achievements.filter(a => a.unlocked).sort((a, b) => timestamp(b.earnedAt) - timestamp(a.earnedAt)).slice(0, 3).map(a => <li key={a.code}><RecognitionBadgeArtwork iconKey={a.iconKey} /><div><strong>{a.title}</strong><small>{a.description}</small></div></li>)}</ul>{!recognition.data.rewards.length && !recognition.data.achievements.some(a => a.unlocked) ? <Empty>Ваши первые награды и достижения появятся здесь.</Empty> : null}</> : null}
     </Panel>,
     feed: canView("feed") ? <Panel id="feed" title="События из ленты" note="Новости, которые стоит прочитать" icon={<Mail24Regular />} action={allLink("feed", "Открыть ленту")}>
       {data.feed.length ? <ul className="home-list">{data.feed.slice(0, 3).map(p => <Row key={p.id} title={p.title} note={(p.isPinned ? "Закреплено · " : "") + p.body} onClick={() => onOpen({ section: "feed", entityId: p.id })} />)}</ul> : <Empty>Новых событий в ленте пока нет.</Empty>}
@@ -212,7 +222,7 @@ export function PersonalHomeView({ variant = "home", token, workspace, canView, 
   };
   return <div className={teamSupplement ? "personal-home personal-home-embedded" : "workspace-view workspace-queue personal-home"} aria-label={teamSupplement ? "Личные блоки председателя" : "Персональная Главная"}>
     {teamSupplement ? <header className="home-embedded-heading"><div><span>Личный контекст</span><h2>Ваше рабочее пространство</h2></div><Button icon={<ArrowSync20Regular />} disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Обновляем…" : "Обновить"}</Button></header>
-      : <WorkspaceSectionHeader motif="team" className="home-hero"><div><span>Главная · ваше рабочее пространство</span><h2>Добрый день, {personalGreetingName(user.name)}</h2><p>{next ? <>В фокусе: {next.title}</> : "Всё важное — рядом. Спокойный день начинается с ясного плана."}</p></div><Button icon={<ArrowSync20Regular />} disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Обновляем…" : "Обновить"}</Button></WorkspaceSectionHeader>}
+      : <WorkspaceSectionHeader motif="team" className="home-hero"><div><span>Главная · ваше рабочее пространство</span><h2>{interfaceMessage("Добрый день, {0}", [personalGreetingName(user.name)])}</h2><p>{next ? <>{interfaceMessage("В фокусе: {0}", [next.title])}</> : "Всё важное — рядом. Спокойный день начинается с ясного плана."}</p></div><Button icon={<ArrowSync20Regular />} disabled={refreshing} onClick={() => void refresh()}>{refreshing ? "Обновляем…" : "Обновить"}</Button></WorkspaceSectionHeader>}
     <div className="home-ready-content">
     {refreshError ? <WorkspaceNotice tone="warning" className="home-notice" role="alert">{refreshError}</WorkspaceNotice> : null}
     {!teamSupplement ? <div className="home-overview" aria-label="Мой день">

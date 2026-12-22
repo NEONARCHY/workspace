@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { DossierProfileEntry } from "./DossierProfileEntry";
@@ -207,10 +209,11 @@ function serviceLabel(profile: EmployeeRecognitionProfile): string {
   if (profile.serviceYears == null || profile.serviceMonths == null || profile.serviceDays == null) {
     return "Стаж пока не заполнен кадровой службой";
   }
-  return `${profile.serviceYears} г. ${profile.serviceMonths} мес. ${profile.serviceDays} дн.`;
+  return formatInterfaceMessage("{0} г. {1} мес. {2} дн.", [profile.serviceYears, profile.serviceMonths, profile.serviceDays]);
 }
 
 function AchievementCard({ achievement }: { readonly achievement: EmployeeAchievement }) {
+  const interfaceMessage = useInterfaceMessages();
   const percent = Math.min(100, Math.round(achievement.progress / achievement.target * 100));
   const [elementRef, onPointerMove, onPointerLeave] = useHolographicMotion<HTMLElement>();
   const ready = useRecognitionReady(elementRef);
@@ -234,8 +237,8 @@ function AchievementCard({ achievement }: { readonly achievement: EmployeeAchiev
         <span className="achievement-tier">{tierLabels[achievement.tier]}</span>
         <h3>{achievement.title}</h3>
         <p>{achievement.description}</p>
-        <small>{achievement.unlocked ? "Получено" : `${achievement.progress} из ${achievement.target}`}</small>
-        <div className="achievement-progress" aria-label={`Прогресс: ${achievement.progress} из ${achievement.target}`}>
+        <small>{achievement.unlocked ? "Получено" : interfaceMessage("{0} из {1}", [achievement.progress, achievement.target])}</small>
+        <div className="achievement-progress" aria-label={interfaceMessage("Прогресс: {0} из {1}", [achievement.progress, achievement.target])}>
           <i style={{ width: `${percent}%` }} />
         </div>
       </div>
@@ -250,6 +253,7 @@ function RewardCard({ group, onOpenHistory, people, token, onOpenIssuer }: {
   readonly token: string;
   readonly onOpenIssuer: (userId: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [elementRef, onPointerMove, onPointerLeave] = useHolographicMotion<HTMLButtonElement>();
   const ready = useRecognitionReady(elementRef);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -302,7 +306,7 @@ function RewardCard({ group, onOpenHistory, people, token, onOpenIssuer }: {
       onBlur={closePreviewSoon}
       onPointerLeave={() => { onPointerLeave(); closePreviewSoon(); }}
       onClick={() => { historyRequested.current = true; if (previewOpenTimer.current) window.clearTimeout(previewOpenTimer.current); setPreviewOpen(false); onOpenHistory(); }}
-      aria-label={`${group.title}: ${countLabel(group.issuances.length, ["награда", "награды", "наград"])}. Открыть историю выдач`}
+      aria-label={interfaceMessage("{0}: {1}. Открыть историю выдач", [group.title, countLabel(group.issuances.length, ["награда", "награды", "наград"])])}
     >
       <span className="recognition-card-surface" aria-hidden="true">
         {ready ? <><span className="recognition-card-foil" /><span className="recognition-card-glare" /></> : null}
@@ -351,6 +355,7 @@ function RewardHistoryContent({ group, onBack, people, token, onOpenIssuer }: {
   readonly token: string;
   readonly onOpenIssuer: (userId: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   return <DialogBody>
         <DialogTitle action={<Button autoFocus appearance="subtle" icon={<ArrowLeft24Regular />} aria-label="Вернуться к профилю" onClick={onBack} />}>
           {group.title}
@@ -362,9 +367,9 @@ function RewardHistoryContent({ group, onBack, people, token, onOpenIssuer }: {
               const issuer = people.find((person) => person.id === reward.issuerUserId);
               return <li key={reward.id}>
               <div><span className="reward-history-issuer-label">Кто выдал:</span><button type="button" className="reward-issuer-link" aria-label={reward.issuerName} onClick={() => onOpenIssuer(reward.issuerUserId)}>{issuer ? <ProfileAvatar person={issuer} token={token} size={24} /> : <span className="reward-issuer-fallback" aria-hidden="true">{reward.issuerName.slice(0, 1)}</span>}<strong>{reward.issuerName}</strong></button><time dateTime={reward.createdAt}>{issuedAt(reward.createdAt)}</time></div>
-              {reward.contextNote ? <p>Повод: {reward.contextNote}</p> : null}
-              {reward.title !== group.title ? <p>Ранее называлась: {reward.title}</p> : null}
-              {reward.description !== group.description ? <p>Ранее указано: {reward.description}</p> : null}
+              {reward.contextNote ? <p>{interfaceMessage("Повод: {0}", [reward.contextNote])}</p> : null}
+              {reward.title !== group.title ? <p>{interfaceMessage("Ранее называлась: {0}", [reward.title])}</p> : null}
+              {reward.description !== group.description ? <p>{interfaceMessage("Ранее указано: {0}", [reward.description])}</p> : null}
             </li>;
             })}</ol>
           </div>
@@ -395,6 +400,7 @@ export function EmployeeProfileDialog({
   readonly onOpenChat?: (userId: string) => Promise<void>;
   readonly onOpenTask?: (taskId: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [profileState, setProfileState] = useState<{
     readonly userId: string;
     readonly token: string;
@@ -687,7 +693,7 @@ export function EmployeeProfileDialog({
                   </div>
                   <div className="employee-profile-hero-stat">
                     <strong>{profile.rewards.length}</strong>
-                    <span>{countWord(profile.rewards.length, ["награда", "награды", "наград"])} от коллег</span>
+                    <span>{interfaceMessage("{0} от коллег", [countWord(profile.rewards.length, ["награда", "награды", "наград"])])}</span>
                     <small>{countLabel(unlocked.length, ["достижение", "достижения", "достижений"])}</small>
                   </div>
                 </header>
@@ -706,14 +712,14 @@ export function EmployeeProfileDialog({
               </div>
 
               <section ref={overviewRef} id="employee-profile-overview" className="employee-profile-overview" aria-label="Обзор">
-                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>с {formatRussianDate(new Date(`${profile.employmentDate}T00:00:00`))}</small> : null}</article>
+                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>{interfaceMessage("с {0}", [formatRussianDate(new Date(`${profile.employmentDate}T00:00:00`))])}</small> : null}</article>
                 <article><span>Активные задачи</span><strong>{profile.activeTaskCount == null ? "Скрыто" : profile.activeTaskCount}</strong><small>{profile.activeTaskCountVisible ? "Видно всем сотрудникам" : "Видимость отключена администратором"}</small></article>
-                <article><span>Награды коллег</span><strong>{profile.rewards.length}</strong><small>{rewardGroups.length} видов · выдаются сотрудниками</small></article>
+                <article><span>Награды коллег</span><strong>{profile.rewards.length}</strong><small>{interfaceMessage("{0} видов · выдаются сотрудниками", [rewardGroups.length])}</small></article>
                 <article className="employee-profile-efficiency" aria-busy={efficiencyLoading}>
                   <span>Выполнение задач в срок</span>
                   <strong>{efficiencyLoading ? "Загрузка…" : efficiencyError ? "Недоступно" : efficiency?.percentage == null ? "Нет данных" : `${Math.round(efficiency.percentage)}%`}</strong>
                   <div className="employee-profile-efficiency-track" role={efficiency?.percentage == null ? undefined : "meter"} aria-hidden={efficiency?.percentage == null} aria-label="Эффективность выполнения задач в срок" aria-valuemin={0} aria-valuemax={100} aria-valuenow={efficiency?.percentage == null ? undefined : Math.round(efficiency.percentage)}><i style={{ width: `${Math.min(100, Math.max(0, efficiency?.percentage ?? 0))}%` }} /></div>
-                  <small>{efficiencyLoading ? "Загружаем подтверждённые показатели" : efficiencyError ? "Не удалось загрузить показатель" : efficiency ? `${efficiency.onTimeCount} из ${efficiency.eligibleCount} задач в срок · ${efficiency.period}` : "Показатель появится после подтверждённых задач"}</small>
+                  <small>{efficiencyLoading ? "Загружаем подтверждённые показатели" : efficiencyError ? "Не удалось загрузить показатель" : efficiency ? interfaceMessage("{0} из {1} задач в срок · {2}", [efficiency.onTimeCount, efficiency.eligibleCount, efficiency.period]) : "Показатель появится после подтверждённых задач"}</small>
                   {efficiencyError ? <Button size="small" appearance="secondary" onClick={() => setEfficiencyRetry((value) => value + 1)}>Повторить загрузку эффективности</Button> : null}
                 </article>
                 <div className="employee-profile-highlight">

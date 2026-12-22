@@ -1,12 +1,26 @@
+import { getInterfaceLocale, interfaceLanguageTags, type Locale } from "@yuksalish/i18n";
+
 const formatters = new Map<string, Intl.DateTimeFormat>();
 const maximumFormatters = 32;
 
 /** Reuse ICU formatters across rows and renders; bound dynamic timezone choices. */
 export function russianDateTimeFormatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = JSON.stringify(options, Object.keys(options).sort());
+  return dateTimeFormatter("ru-RU", options);
+}
+
+export function interfaceDateTimeFormatter(locale: Locale, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return dateTimeFormatter(interfaceLanguageTags[locale], options);
+}
+
+export function workspaceDateTimeFormatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return interfaceDateTimeFormatter(getInterfaceLocale(), options);
+}
+
+function dateTimeFormatter(language: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = language + JSON.stringify(options, Object.keys(options).sort());
   const existing = formatters.get(key);
   if (existing) return existing;
-  const formatter = new Intl.DateTimeFormat("ru-RU", options);
+  const formatter = new Intl.DateTimeFormat(language, options);
   if (formatters.size >= maximumFormatters) formatters.delete(formatters.keys().next().value!);
   formatters.set(key, formatter);
   return formatter;

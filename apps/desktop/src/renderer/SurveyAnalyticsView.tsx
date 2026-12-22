@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -22,7 +24,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : "Н
 const numberFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
 const dateFormatter = russianDateTimeFormatter({ year: "numeric", month: "numeric", day: "numeric" });
 const number = (value: number | undefined) => value === undefined || !Number.isFinite(value) ? "—" : numberFormatter.format(value);
-const fileSize = (bytes: number) => bytes < 1024 ? `${number(bytes)} Б` : bytes < 1024 * 1024 ? `${number(bytes / 1024)} КиБ` : `${number(bytes / 1024 / 1024)} МиБ`;
+const fileSize = (bytes: number) => bytes < 1024 ? formatInterfaceMessage("{0} Б", [number(bytes)]) : bytes < 1024 * 1024 ? formatInterfaceMessage("{0} КиБ", [number(bytes / 1024)]) : formatInterfaceMessage("{0} МиБ", [number(bytes / 1024 / 1024)]);
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
@@ -32,22 +34,24 @@ function download(blob: Blob, name: string) {
 type Tab = "questions" | "comparison" | "quality" | "data";
 
 function Distribution({ rows, question, configuration }: { readonly rows: readonly SurveyRow[]; readonly question: SurveyQuestion; readonly configuration: SurveyConfiguration }) {
+  const interfaceMessage = useInterfaceMessages();
   const summary = useMemo(() => surveyDistribution(rows, question, configuration), [rows, question, configuration]);
   const [limit, setLimit] = useState(20);
   return <div>
-    <p>Ответили: <strong>{summary.answered}</strong> из {rows.length} · Пропуски: {summary.missing}.</p>
+    <p>Ответили: <strong>{summary.answered}</strong>{interfaceMessage(" из {0} · Пропуски: {1}.", [rows.length, summary.missing])}</p>
     {question.type === "multiple" && <p className="survey-note">Каждый вариант считается не более одного раза на строку. Знаменатель — ответившие на вопрос; сумма процентов может быть больше 100%.</p>}
     {summary.entries.length === 0 ? <p>Нет ответов в выбранном срезе.</p> : <div className="survey-bars">
       {summary.entries.slice(0, limit).map((entry) => <div className="survey-bar" key={entry.key}>
         <span>{entry.label}</span><span>{entry.count} / {summary.answered} · {number(entry.percentage)}%</span>
-        <progress aria-label={`${entry.label}: ${entry.count} из ${summary.answered}`} value={entry.percentage} max={100} />
+        <progress aria-label={interfaceMessage("{0}: {1} из {2}", [entry.label, entry.count, summary.answered])} value={entry.percentage} max={100} />
       </div>)}
     </div>}
-    {summary.entries.length > limit && <Button onClick={() => setLimit(limit + 20)}>Ещё варианты ({summary.entries.length - limit})</Button>}
+    {summary.entries.length > limit && <Button onClick={() => setLimit(limit + 20)}>{interfaceMessage("Ещё варианты ({0})", [summary.entries.length - limit])}</Button>}
   </div>;
 }
 
 export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly token: string; readonly canCreate: boolean; readonly canEdit: boolean }) {
+  const interfaceMessage = useInterfaceMessages();
   const [analyses, setAnalyses] = useState<readonly SurveyAnalysis[]>([]);
   const [loadedToken, setLoadedToken] = useState<string>();
   const [detail, setDetail] = useState<SurveyAnalysisDetail>();
@@ -200,7 +204,7 @@ export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly to
           {visibleAnalyses.map((item) => <Button key={item.id}
             className="survey-analysis-item" aria-pressed={detail?.analysis.id === item.id} disabled={busy || dirty}
             onClick={() => void perform(async () => accept(await loadSurveyAnalysis(token, item.id)))}>
-            <span>{item.title}<small>{dateFormatter.format(new Date(item.updatedAt))} · версия {item.revision}</small></span>
+            <span>{item.title}<small>{interfaceMessage("{0} · версия {1}", [dateFormatter.format(new Date(item.updatedAt)), item.revision])}</small></span>
           </Button>)}
           {!visibleAnalyses.length && <div className="survey-library-empty"><Document24Regular aria-hidden="true" /><h3>{listQuery ? "Ничего не найдено" : archive ? "Архив пуст" : "Пока нет анализов"}</h3><p>{listQuery ? "Попробуйте другое название." : archive ? "Здесь будут архивные анализы." : "Загрузите первый опрос. Сохранённые анализы появятся здесь."}</p></div>}
         </div>}
@@ -217,7 +221,7 @@ export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly to
               onChange={(event) => chooseFile(event.target.files?.[0])} />
             <span className="survey-file-icon">{file ? <Document24Regular aria-hidden="true" /> : <ArrowUpload24Regular aria-hidden="true" />}</span>
             <strong>{file ? file.name : "Выберите файл или перетащите его сюда"}</strong>
-            <span>{file ? `${fileSize(file.size)} · нажмите, чтобы заменить` : "CSV, XLSX или XLS · до 10 МиБ"}</span>
+            <span>{file ? interfaceMessage("{0} · нажмите, чтобы заменить", [fileSize(file.size)]) : "CSV, XLSX или XLS · до 10 МиБ"}</span>
             <span className="survey-file-action">{file ? "Заменить файл" : "Выбрать файл"}</span>
           </label>
           <div className="survey-import-options">
@@ -245,7 +249,7 @@ export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly to
           {detail.workbook.warnings.map((warning) => <p className="survey-note" key={warning}>{warning}</p>)}
           <details open className="survey-settings"><summary>1. Проверить структуру и интерпретацию</summary><div className="survey-controls">
             <Field label="Лист книги"><Select value={String(configuration.sheet)} disabled={busy} onChange={(_, data) => { patch({ sheet: Number(data.value), headerRow: 0, types: {}, filters: [], savedViews: [] }); setColumnPage(0); setColumn(0); setGroupColumn(0); setFilterColumn(0); }}>
-              {detail.workbook.sheets.map((sheet, index) => <option key={sheet.name} value={index}>{sheet.name} · {sheet.rows.length} строк</option>)}</Select></Field>
+              {detail.workbook.sheets.map((sheet, index) => <option key={sheet.name} value={index}>{interfaceMessage("{0} · {1} строк", [sheet.name, sheet.rows.length])}</option>)}</Select></Field>
             <Field label="Строка заголовков (в исходном файле)"><Input type="number" min={1} max={detail.workbook.sheets[configuration.sheet]?.rows.length ?? 1} value={String(configuration.headerRow + 1)} onChange={(_, data) => {
               const next = Number(data.value); const count = detail.workbook.sheets[configuration.sheet]?.rows.length ?? 0;
               if (Number.isInteger(next) && next >= 1 && next <= count) {
@@ -255,7 +259,7 @@ export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly to
             }} /></Field>
             <Field label="Разделитель множественного выбора"><Select value={configuration.separator} onChange={(_, data) => patch({ separator: data.value as SurveyConfiguration["separator"] })}><option value=";">Точка с запятой</option><option value="|">Вертикальная черта</option><option value=",">Запятая</option></Select></Field>
             <Field label="Дополнительные пропуски (через ;)"><Input value={missingText} maxLength={2000} onChange={(_, data) => { setMissingText(data.value); patch({ missingValues: data.value.split(";").filter((value) => value.trim()) }); }} /></Field>
-          </div><p>Один столбец — один вопрос. Листы и отдельные checkbox-столбцы не объединяются автоматически. До заголовка строки исключены; полностью пустых строк после него: {dataset.blankRows}. «null», «нет» и 0 не считаются пропусками без вашего указания.</p>
+          </div><p>{interfaceMessage("Один столбец — один вопрос. Листы и отдельные checkbox-столбцы не объединяются автоматически. До заголовка строки исключены; полностью пустых строк после него: {0}. «null», «нет» и 0 не считаются пропусками без вашего указания.", [dataset.blankRows])}</p>
             <div className="survey-table-scroll"><table><caption>Превью: заголовки и первые 3 строки, первые 12 столбцов</caption><thead><tr><th>Строка</th>{dataset.questions.slice(0, 12).map((item) => <th key={item.column}>{item.label}</th>)}</tr></thead><tbody>{dataset.rows.slice(0, 3).map((row) => <tr key={row.sourceRow}><th>{row.sourceRow}</th>{dataset.questions.slice(0, 12).map((item) => <td key={item.column}>{row.values[item.column] ?? ""}</td>)}</tr>)}</tbody></table></div>
           </details>
           <div className="survey-metrics"><div><strong>{dataset.rows.length}</strong><span>непустых строк на листе</span></div><div><strong>{rows.length}</strong><span>строк в текущем срезе</span></div><div><strong>{questions.length}</strong><span>вопросов в сводках</span></div><div><strong>{quality?.flaggedRows ?? 0}</strong><span>строк с флагами проверки</span></div></div>
@@ -266,34 +270,34 @@ export function SurveyAnalyticsView({ token, canCreate, canEdit }: { readonly to
               {filterOperator === "range" && <Field label="До включительно"><Input value={filterUpper} maxLength={2000} onChange={(_, data) => setFilterUpper(data.value)} /></Field>}
               <Button disabled={configuration.filters.length >= 20} onClick={addFilter}>Добавить фильтр</Button>
             </div><p>Все фильтры применяются вместе (И). В множественном выборе «Равно» ищет отдельный вариант.</p>
-            {configuration.filters.map((filter, index) => <div className="survey-filter-chip" key={index}><span>{dataset.questions[filter.column]?.label} · {filterLabels[filter.operator ?? "equals"]} · {filter.value}{filter.upper ? ` — ${filter.upper}` : ""}</span><Button aria-label={`Убрать фильтр ${index + 1}`} onClick={() => patch({ filters: configuration.filters.filter((_, item) => item !== index) })}>Убрать</Button></div>)}
+            {configuration.filters.map((filter, index) => <div className="survey-filter-chip" key={index}><span>{dataset.questions[filter.column]?.label} · {filterLabels[filter.operator ?? "equals"]} · {filter.value}{filter.upper ? ` — ${filter.upper}` : ""}</span><Button aria-label={interfaceMessage("Убрать фильтр {0}", [index + 1])} onClick={() => patch({ filters: configuration.filters.filter((_, item) => item !== index) })}>Убрать</Button></div>)}
             <div className="survey-actions"><Button onClick={() => patch({ query: "", filters: [] })}>Сбросить срез</Button><Field label="Название сохранённого среза"><Input value={viewName} maxLength={100} onChange={(_, data) => setViewName(data.value)} /></Field>
               <Button disabled={!viewName.trim() || configuration.savedViews.length >= 20} onClick={() => { patch({ savedViews: [...configuration.savedViews, { name: viewName.trim(), query: configuration.query, filters: configuration.filters }] }); setViewName(""); }}>Добавить срез к настройкам</Button></div>
-            {configuration.savedViews.map((view, index) => <div className="survey-filter-chip" key={index}><Button onClick={() => patch({ query: view.query, filters: view.filters })}>{view.name}</Button><Button aria-label={`Удалить срез ${view.name}`} onClick={() => patch({ savedViews: configuration.savedViews.filter((_, item) => item !== index) })}>Убрать</Button></div>)}
+            {configuration.savedViews.map((view, index) => <div className="survey-filter-chip" key={index}><Button onClick={() => patch({ query: view.query, filters: view.filters })}>{view.name}</Button><Button aria-label={interfaceMessage("Удалить срез {0}", [view.name])} onClick={() => patch({ savedViews: configuration.savedViews.filter((_, item) => item !== index) })}>Убрать</Button></div>)}
           </details>
           <div className="survey-tabs" role="group" aria-label="Разделы анализа">{([["questions", "Вопросы"], ["comparison", "Сравнение групп"], ["quality", "Качество данных"], ["data", "Ответы"]] as const).map(([key, label]) => <Button key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</Button>)}<Button onClick={exportRows}>Экспорт среза CSV</Button>
             <Button disabled={busy} onClick={() => void perform(async () => download(await exportSurveyWorkbook(token, detail.analysis.id, { configuration, rowNumbers: rows.map((row) => row.sourceRow) }), "survey-export.xlsx"))}>Экспорт среза Excel</Button></div>
           {(tab === "questions" || tab === "comparison") && <div className="survey-controls"><Field label="Вопрос"><Select value={question?.column ?? ""} onChange={(_, data) => setColumn(Number(data.value))}>{questions.map((item) => <option value={item.column} key={item.column}>{item.label}</option>)}</Select></Field>
             {question && <Field label="Тип выбранного вопроса"><Select value={question.type} onChange={(_, data) => patch({ types: { ...configuration.types, [question.column]: data.value as SurveyQuestionType } })}>{Object.entries(typeLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></Field>}
           </div>}
-          {tab === "questions" && (question ? <div><h2>{question.label}</h2><p className="survey-note">{configuration.types[String(question.column)] ? "Тип задан вами." : `Автоопределение — подсказка, не подтверждение: ${question.reason}`}</p>
+          {tab === "questions" && (question ? <div><h2>{question.label}</h2><p className="survey-note">{configuration.types[String(question.column)] ? "Тип задан вами." : interfaceMessage("Автоопределение — подсказка, не подтверждение: {0}", [question.reason])}</p>
             {numeric && <div className="survey-metrics">{([["Корректных чисел", numeric.count], ["Среднее", numeric.mean], ["Медиана", numeric.median], ["Минимум", numeric.min], ["Максимум", numeric.max], ["Нечисловых ответов", numeric.invalid]] as const).map(([label, value]) => <div key={label}><strong>{number(value)}</strong><span>{label}</span></div>)}</div>}
             <Distribution key={`${question.column}-${question.type}`} rows={rows} question={question} configuration={configuration} /><Button onClick={exportSummary}>Экспорт сводки CSV</Button></div> : <p>Нет вопросов в сводках. В разделе качества можно изменить тип исключённого столбца.</p>)}
           {tab === "comparison" && <><Field label="Разбить по вопросу"><Select value={groupColumn} onChange={(_, data) => setGroupColumn(Number(data.value))}>{questions.map((item) => <option key={item.column} value={item.column}>{item.label}</option>)}</Select></Field>
             {question?.column === groupColumn && <p className="survey-note">Выберите другой вопрос для группировки: сравнивать вопрос с самим собой неинформативно.</p>}
-            <p>Сравнение описательное: без статистической значимости и причинных выводов. Без группы: {comparison?.ungrouped ?? rows.length}. {comparison?.overlapping ? "Группы пересекаются: одна строка может входить в несколько групп." : "Процент считается внутри каждой группы от ответивших на выбранный вопрос."}</p>
-            <div className="survey-group-grid">{comparison?.groups.slice(0, 20).map((item) => <article key={item.label}><h3>{item.label}</h3><p>Строк в группе: {item.size} · ответили: {item.distribution.answered} · пропуски: {item.distribution.missing}</p>{item.numeric && <p>Среднее: {number(item.numeric.mean)} · медиана: {number(item.numeric.median)} · корректных чисел: {item.numeric.count}</p>}<ul>{item.distribution.entries.slice(0, 10).map((entry) => <li key={entry.key}>{entry.label}: {entry.count} / {item.distribution.answered} ({number(entry.percentage)}%)</li>)}</ul>{item.distribution.entries.length > 10 && <p>Показаны первые 10 вариантов из {item.distribution.entries.length}. Полная сводка — во вкладке «Вопросы» с фильтром группы.</p>}</article>)}</div>
+            <p>{interfaceMessage("Сравнение описательное: без статистической значимости и причинных выводов. Без группы: {0}. {1}", [comparison?.ungrouped ?? rows.length, comparison?.overlapping ? "Группы пересекаются: одна строка может входить в несколько групп." : "Процент считается внутри каждой группы от ответивших на выбранный вопрос."])}</p>
+            <div className="survey-group-grid">{comparison?.groups.slice(0, 20).map((item) => <article key={item.label}><h3>{item.label}</h3><p>{interfaceMessage("Строк в группе: {0} · ответили: {1} · пропуски: {2}", [item.size, item.distribution.answered, item.distribution.missing])}</p>{item.numeric && <p>{interfaceMessage("Среднее: {0} · медиана: {1} · корректных чисел: {2}", [number(item.numeric.mean), number(item.numeric.median), item.numeric.count])}</p>}<ul>{item.distribution.entries.slice(0, 10).map((entry) => <li key={entry.key}>{entry.label}: {entry.count} / {item.distribution.answered} ({number(entry.percentage)}%)</li>)}</ul>{item.distribution.entries.length > 10 && <p>{interfaceMessage("Показаны первые 10 вариантов из {0}. Полная сводка — во вкладке «Вопросы» с фильтром группы.", [item.distribution.entries.length])}</p>}</article>)}</div>
             {(comparison?.groups.length ?? 0) > 20 && <p>Показаны первые 20 групп. Выберите нужные группы фильтром.</p>}</>}
-          {tab === "quality" && <><h2>Что проверить перед выводами</h2><p>Полностью совпадающие строки: {quality?.repeatedRows.length ?? 0} повторов. Это флаг, а не доказательство повторного участия; строки не удаляются. Пропуск сам по себе не означает ошибку.</p>
+          {tab === "quality" && <><h2>Что проверить перед выводами</h2><p>{interfaceMessage("Полностью совпадающие строки: {0} повторов. Это флаг, а не доказательство повторного участия; строки не удаляются. Пропуск сам по себе не означает ошибку.", [quality?.repeatedRows.length ?? 0])}</p>
             <p>Тип «Исключено» убирает столбец из сводок, но не анонимизирует исходный файл или экспорт ответов.</p>
             <div className="survey-table-scroll"><table><thead><tr><th>Столбец</th><th>Тип</th><th>Пропуски в срезе</th><th>Нечисловые</th></tr></thead><tbody>{dataset.questions.map((item) => {
               const stat = quality?.questions.find((entry) => entry.question.column === item.column);
-              return <tr key={item.column}><th>{item.label}</th><td><Select aria-label={`Тип: ${item.label}`} value={item.type} onChange={(_, data) => patch({ types: { ...configuration.types, [item.column]: data.value as SurveyQuestionType } })}>{Object.entries(typeLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</Select></td><td>{stat ? `${stat.missing} / ${rows.length}` : "Исключено"}</td><td>{stat?.invalid ?? "—"}</td></tr>;
+              return <tr key={item.column}><th>{item.label}</th><td><Select aria-label={interfaceMessage("Тип: {0}", [item.label])} value={item.type} onChange={(_, data) => patch({ types: { ...configuration.types, [item.column]: data.value as SurveyQuestionType } })}>{Object.entries(typeLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</Select></td><td>{stat ? `${stat.missing} / ${rows.length}` : "Исключено"}</td><td>{stat?.invalid ?? "—"}</td></tr>;
             })}</tbody></table></div></>}
           {tab === "data" && <><p>Ответы без изменения исходных значений. Экспорт включает все столбцы, включая личные данные: перед передачей проверьте файл.</p>
-            <div className="survey-actions"><Button disabled={page === 0} onClick={() => setPage(page - 1)}>Предыдущие строки</Button><span>{rows.length ? page * 50 + 1 : 0}–{Math.min((page + 1) * 50, rows.length)} из {rows.length}</span><Button disabled={(page + 1) * 50 >= rows.length} onClick={() => setPage(page + 1)}>Следующие строки</Button>
+            <div className="survey-actions"><Button disabled={page === 0} onClick={() => setPage(page - 1)}>Предыдущие строки</Button><span>{interfaceMessage("{0}–{1} из {2}", [rows.length ? page * 50 + 1 : 0, Math.min((page + 1) * 50, rows.length), rows.length])}</span><Button disabled={(page + 1) * 50 >= rows.length} onClick={() => setPage(page + 1)}>Следующие строки</Button>
               <Button disabled={columnPage === 0} onClick={() => setColumnPage(columnPage - 1)}>Предыдущие столбцы</Button><Button disabled={(columnPage + 1) * 12 >= dataset.questions.length} onClick={() => setColumnPage(columnPage + 1)}>Следующие столбцы</Button></div>
-            <div className="survey-table-scroll"><table><caption>Столбцы {columnPage * 12 + 1}–{Math.min((columnPage + 1) * 12, dataset.questions.length)} из {dataset.questions.length}</caption><thead><tr><th>Строка файла</th>{dataset.questions.slice(columnPage * 12, (columnPage + 1) * 12).map((item) => <th key={item.column}>{item.label}</th>)}</tr></thead><tbody>{rows.slice(page * 50, (page + 1) * 50).map((row) => <tr key={row.sourceRow}><th>{row.sourceRow}</th>{dataset.questions.slice(columnPage * 12, (columnPage + 1) * 12).map((item) => <td key={item.column}>{row.values[item.column] ?? ""}</td>)}</tr>)}</tbody></table></div></>}
+            <div className="survey-table-scroll"><table><caption>{interfaceMessage("Столбцы {0}–{1} из {2}", [columnPage * 12 + 1, Math.min((columnPage + 1) * 12, dataset.questions.length), dataset.questions.length])}</caption><thead><tr><th>Строка файла</th>{dataset.questions.slice(columnPage * 12, (columnPage + 1) * 12).map((item) => <th key={item.column}>{item.label}</th>)}</tr></thead><tbody>{rows.slice(page * 50, (page + 1) * 50).map((row) => <tr key={row.sourceRow}><th>{row.sourceRow}</th>{dataset.questions.slice(columnPage * 12, (columnPage + 1) * 12).map((item) => <td key={item.column}>{row.values[item.column] ?? ""}</td>)}</tr>)}</tbody></table></div></>}
           <footer className="survey-methodology">3. Интерпретация: расчёты невзвешенные. Пропуски исключены из знаменателя вопроса; для числовых сводок также исключены нечисловые значения. Результаты описывают загруженные строки, а не всё население. Автотипы проверяются вручную; выборка, веса и качество сбора — ответственность исследователя.</footer>
         </>}
         </fieldset>

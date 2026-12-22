@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import {
@@ -74,6 +75,7 @@ interface VoicePlayerSurfaceProps {
 }
 
 function VoicePlayerSurface({ ariaLabel, durationMs, waveform, url = "", loading = false, onRequestUrl, onDurationChange, playbackRateControl = false, byteSize, metadata, preview = false, onPositionChange }: VoicePlayerSurfaceProps) {
+  const interfaceMessage = useInterfaceMessages();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
@@ -166,7 +168,7 @@ function VoicePlayerSurface({ ariaLabel, durationMs, waveform, url = "", loading
       {playbackRateControl ? <Button
         className="voice-player-speed"
         appearance="subtle"
-        aria-label={`Скорость воспроизведения: ${playbackRate}×`}
+        aria-label={interfaceMessage("Скорость воспроизведения: {0}×", [playbackRate])}
         onClick={() => {
           const next = nextVoicePlaybackRate(playbackRate);
           preferredVoicePlaybackRate = next;
@@ -176,7 +178,7 @@ function VoicePlayerSurface({ ariaLabel, durationMs, waveform, url = "", loading
       <MediaVolumeControl mediaRef={audioRef} className="voice-player-volume" />
       {!preview ? <div className="voice-player-details">
         <span className="voice-player-time">{formatDuration(currentTimeMs > 0 || playing ? currentTimeMs : durationMs)}
-          {byteSize !== undefined ? <span className="voice-message-size">, {Math.max(1, Math.round(byteSize / 1024))} КБ</span> : null}
+          {byteSize !== undefined ? <span className="voice-message-size">{interfaceMessage(", {0} КБ", [Math.max(1, Math.round(byteSize / 1024))])}</span> : null}
         </span>
         {metadata}
       </div> : null}

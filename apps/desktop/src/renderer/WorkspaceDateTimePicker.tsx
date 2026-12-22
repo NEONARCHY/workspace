@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
@@ -88,6 +89,7 @@ export function WorkspaceDateTimePicker({
   min,
   dateFormat = "long",
 }: WorkspaceDateTimePickerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => initialMonth(value, min));
   const [clockMode, setClockMode] = useState<12 | 24>(24);
@@ -260,7 +262,7 @@ export function WorkspaceDateTimePicker({
       <button
         type="button"
         className={`ws-date-time-trigger${value ? " has-value" : ""}`}
-        aria-label={`${ariaLabel ?? "Дата и время"}: открыть выбор`}
+        aria-label={interfaceMessage("{0}: открыть выбор", [ariaLabel ?? "Дата и время"])}
         disabled={disabled}
       >
         {mode === "time" ? <Clock20Regular aria-hidden="true" /> : <CalendarLtr20Regular aria-hidden="true" />}

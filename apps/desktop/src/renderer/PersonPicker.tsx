@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
@@ -12,6 +13,7 @@ import { employeeScope, type EmployeeScope } from "./employee-scope";
 export function PersonPicker({ people, departments, value, onChange, label, disabled = false, emptyLabel = "Выберите сотрудника", token }: {
   people: readonly WorkspacePerson[]; departments?: readonly WorkspaceDepartment[]; value: string; onChange: (id: string) => void; label: string; disabled?: boolean; emptyLabel?: string; token?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<EmployeeScope>("central");
@@ -58,15 +60,15 @@ export function PersonPicker({ people, departments, value, onChange, label, disa
       </button>
     </PopoverTrigger>
     <PopoverSurface className="person-picker-surface" aria-label={label} style={{ width: placement.width }}>
-      {departments ? <EmployeeScopeSwitch value={scope} onChange={setScope} label={`Группа сотрудников: ${label}`} /> : null}
+      {departments ? <EmployeeScopeSwitch value={scope} onChange={setScope} label={interfaceMessage("Группа сотрудников: {0}", [label])} /> : null}
       <div className="person-picker-search-row">
-        <Input aria-label={`Поиск: ${label}`} placeholder="Имя или должность" contentBefore={<Search20Regular />} value={query} onChange={(_, data) => setQuery(data.value)} />
+        <Input aria-label={interfaceMessage("Поиск: {0}", [label])} placeholder="Имя или должность" contentBefore={<Search20Regular />} value={query} onChange={(_, data) => setQuery(data.value)} />
         {value ? <button type="button" aria-label="Снять выбор сотрудника" title="Снять выбор" onClick={() => { onChange(""); setOpen(false); }}><Dismiss16Regular /></button> : null}
       </div>
       <div className="person-picker-list-viewport" style={{ maxHeight: placement.listHeight }}>
       <div className="person-picker-list" aria-label="Доступные сотрудники">
         {visible.map(person => <button type="button" key={person.id} aria-pressed={person.id === value} onClick={() => { onChange(person.id); setOpen(false); }}>
-          {token ? <ProfileAvatar person={person} token={token} size={36} /> : <Avatar name={person.name} size={36} color="colorful" />}<span><strong>{person.name}</strong><small>{person.jobTitle ?? "Сотрудник"}</small></span>{person.id === value ? <Checkmark20Regular /> : null}
+          {token ? <ProfileAvatar person={person} token={token} size={36} /> : <Avatar name={person.name} size={36} color="colorful" />}<span><strong translate="no">{person.name}</strong><small>{person.jobTitle ?? "Сотрудник"}</small></span>{person.id === value ? <Checkmark20Regular /> : null}
         </button>)}
         {!visible.length && <p role="status">Сотрудники не найдены</p>}
       </div>

@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 /** Offline GeoNames search. No typed trip destination is sent to a map provider. */
 
 export interface TripPlace {
@@ -109,7 +110,7 @@ function regionPlace(index: TripGeoIndex, region: UzbekRegion): TripPlace | unde
   const centerName = preferredCyrillicNames[center.id] ?? center.names.find((name) => /^[А-Яа-яЁё]+$/u.test(name)) ?? center.name;
   return {
     id: "region:UZ:" + region.code, name: region.name,
-    context: "Административный центр · " + centerName, destination: region.name,
+    context: formatInterfaceMessage("Административный центр · {0}", [centerName]), destination: region.name,
     latitude: center.latitude, longitude: center.longitude, kind: "region",
   };
 }
@@ -174,7 +175,7 @@ function cityPlace(city: CityEntry, name: string, index: TripGeoIndex): TripPlac
   const sameName = index.cityNames.get(normalizeTripPlace(name))?.filter((entry) => entry.code === city.code) ?? [];
   const region = sameName.length > 1 && city.region ? ` (${city.region})` : "";
   return {
-    id: `city:${city.id}`, name, context: `${countryName}${region ? ` · регион ${city.region}` : ""}`,
+    id: `city:${city.id}`, name, context: `${countryName}${region ? formatInterfaceMessage(" · регион {0}", [city.region]) : ""}`,
     destination: `${name}${region}, ${countryName}`,
     latitude: city.latitude, longitude: city.longitude, kind: "city",
   };

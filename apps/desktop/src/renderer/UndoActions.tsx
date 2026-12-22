@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import { ArrowUndo20Regular, Dismiss20Regular } from "@fluentui/react-icons";
@@ -64,6 +65,7 @@ export function useUndoActions() {
   return { ...(shared ?? local), isShared: shared !== null };
 }
 export function UndoActionsToast({ manager }: { readonly manager: UndoManager }) {
+  const interfaceMessage = useInterfaceMessages();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!manager.pending.length) return;
@@ -73,7 +75,7 @@ export function UndoActionsToast({ manager }: { readonly manager: UndoManager })
   return <aside className="workspace-undo-stack" aria-label="Отмена действий">
     {manager.pending.map(item => <div className="workspace-undo-toast" key={`${item.scope}:${item.id}`}>
       <ArrowUndo20Regular aria-hidden="true" />
-      <div><strong role="status">{item.label}</strong><small>{item.committing ? "Сохраняем…" : `Можно отменить · ${Math.max(0, Math.min(5, Math.ceil((item.deadline - now) / 1_000)))} сек.`}</small></div>
+      <div><strong role="status">{item.label}</strong><small>{item.committing ? "Сохраняем…" : interfaceMessage("Можно отменить · {0} сек.", [Math.max(0, Math.min(5, Math.ceil((item.deadline - now) / 1_000)))])}</small></div>
       <Button size="small" appearance="primary" disabled={item.committing || item.deadline <= now} onClick={() => manager.undo(item)}>Вернуть</Button>
     </div>)}
     {manager.error ? <div className="workspace-undo-toast is-error" role="alert"><span>{manager.error}</span><Button size="small" appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть ошибку удаления" onClick={manager.clearError} /></div> : null}
