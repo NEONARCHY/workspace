@@ -24,16 +24,18 @@ function messageAnchorElement(row: HTMLElement): HTMLElement {
 /** Record a visible surviving message before the window evicts either edge. */
 export function captureMessageAnchor(pane: HTMLElement, retainedIds?: ReadonlySet<string>): MessageScrollAnchor | undefined {
   const bounds = pane.getBoundingClientRect();
+  let partial: MessageScrollAnchor | undefined;
   let nearest: MessageScrollAnchor | undefined;
   for (const row of pane.querySelectorAll<HTMLElement>("[data-message-row-id]")) {
     const id = row.dataset.messageRowId;
     if (!id || (retainedIds && !retainedIds.has(id))) continue;
     const rect = messageAnchorElement(row).getBoundingClientRect();
     const anchor = { id, offset: rect.top - bounds.top };
-    if (rect.bottom > bounds.top && rect.top < bounds.bottom) return anchor;
+    if (rect.top >= bounds.top && rect.bottom <= bounds.bottom) return anchor;
+    if (rect.bottom > bounds.top && rect.top < bounds.bottom) partial ??= anchor;
     if (!nearest || Math.abs(anchor.offset) < Math.abs(nearest.offset)) nearest = anchor;
   }
-  return nearest;
+  return partial ?? nearest;
 }
 
 export function restoreMessageAnchor(pane: HTMLElement, anchor: MessageScrollAnchor): boolean {

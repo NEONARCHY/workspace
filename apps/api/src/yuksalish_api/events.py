@@ -1,8 +1,9 @@
+from asyncio import gather
 from collections import defaultdict
 from typing import Any
 from uuid import UUID
 
-from fastapi import WebSocket
+from fastapi import WebSocket, WebSocketDisconnect
 
 
 class WorkspaceEventBus:
@@ -20,15 +21,17 @@ class WorkspaceEventBus:
         if not connections:
             self._connections.pop(user_id, None)
 
-    async def publish(self, event: dict[str, Any], *, recipient_id: UUID | None = None) -> None:
-        stale: list[tuple[UUID, WebSocket]] = []
-        for user_id, connections in tuple(self._connections.items()):
-            if recipient_id is not None and user_id != recipient_id:
-                continue
-            for websocket in tuple(connections):
-                try:
-                    await websocket.send_json(event)
-                except RuntimeError:
-                    stale.append((user_id, websocket))
-        for user_id, websocket in stale:
+    async def _send(self, user_id: UUID, websocket: WebSocket, event: dict[str, Any]) -> None:
+        try:
+            await websocket.send_json(event)
+        except (RuntimeError, WebSocketDisconnect):
             self.disconnect(user_id, websocket)
+
+    async def publish(self, event: dict[str, Any], *, recipient_id: UUID | None = None) -> None:
+        # A blocked connection must not delay delivery to another connected client.
+        await gather(*(
+            self._send(user_id, websocket, event)
+            for user_id, connections in self._connections.items()
+            if recipient_id is None or user_id == recipient_id
+            for websocket in connections
+        ))

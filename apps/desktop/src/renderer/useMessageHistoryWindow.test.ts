@@ -147,6 +147,37 @@ describe("bounded chat history", () => {
     expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ pinned: true, query: "Text", limit: 15 });
   });
 
+  it("keeps an acknowledged send visible while a stale history read is still pending", async () => {
+    const { result, rerender } = openHistory({ revision: 1 });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const confirmed: ChatMessage = { ...history[999]!, id: "confirmed", body: "Sent text" };
+    const pending: { finish: (page: ChatMessagePage) => void; signal?: AbortSignal }[] = [];
+    request.mockImplementation((_token, _chatId, _options, signal) => new Promise(finish => pending.push({ finish, signal })));
+    rerender({ ...defaults, revision: 2 });
+    expect(pending).toHaveLength(1);
+
+    act(() => result.current.confirm(confirmed));
+    expect(result.current.page.messages).toHaveLength(15);
+    expect(result.current.page.messages.at(-1)).toEqual(confirmed);
+    expect(pending[0]?.signal?.aborted).toBe(true);
+    expect(pending).toHaveLength(2);
+    await act(async () => pending[0]?.finish(simulatedPage()));
+    expect(result.current.page.messages.at(-1)).toEqual(confirmed);
+    await act(async () => pending[1]?.finish(simulatedPage({}, [...history, confirmed])));
+    expect(result.current.page.messages.filter(message => message.id === confirmed.id)).toEqual([confirmed]);
+  });
+
+  it("retains the existing history window when a background response is unchanged", async () => {
+    const { result, rerender } = openHistory({ revision: 1 });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const { page, serial } = result.current;
+    await act(async () => rerender({ ...defaults, revision: 2 }));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.current.requestKind).toBeUndefined();
+    expect(result.current.page).toBe(page);
+    expect(result.current.serial).toBe(serial);
+  });
+
   it("refreshes deletions inside an older window without replacing it with recent history", async () => {
     const { result, rerender } = openHistory({ revision: 1, initialAround: "message-45" });
     await waitFor(() => expect(result.current.ready).toBe(true));
