@@ -108,6 +108,7 @@ import type {
   MessageOptions,
   ForwardSource,
   MessageReactionEmoji,
+  MessageReadReceipt,
   LinkPreview,
   ModuleAccessRule,
   ModuleAccessSubject,
@@ -1563,6 +1564,13 @@ export interface ChatMessagePageOptions {
   readonly pinned?: boolean;
   readonly own?: boolean;
   readonly query?: string;
+}
+
+export function loadMessageReadReceipts(token: string, chatId: string, messageId: string, signal?: AbortSignal) {
+  return apiRequest<readonly MessageReadReceipt[]>(
+    `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/readers`,
+    { signal }, token,
+  );
 }
 
 export function loadChatMessagePage(token: string, chatId: string, options: ChatMessagePageOptions = {}, signal?: AbortSignal): Promise<ChatMessagePage> {
