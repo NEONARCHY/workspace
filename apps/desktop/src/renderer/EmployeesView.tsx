@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 
 import type {
   ChatSummary,
@@ -14,7 +17,9 @@ import type {
   WorkspaceRole,
   RecognitionSettings,
 } from "@yuksalish/contracts";
-import { Avatar, Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner, Switch, Textarea, useRestoreFocusTarget } from "@fluentui/react-components";
+import { Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Switch, Textarea, useRestoreFocusTarget } from "@fluentui/react-components";
+import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
+import { Input } from "./WorkspaceInput";
 import { Add24Regular, Chat24Regular, Delete24Regular, Dismiss20Regular, MoreHorizontal20Regular, PeopleTeam24Regular, PersonEdit24Regular, Search20Regular } from "@fluentui/react-icons";
 import { EmployeeRecords, employeeRoleLabels, employeeStatusLabel } from "./EmployeeRecords";
 import { DepartmentManagement } from "./DepartmentManagement";
@@ -38,6 +43,7 @@ import {
   updateRecognitionSettings,
   updateEmployeeAccess,
   updateEmployeeStatus,
+  updateOwnSuperadminOrganization,
   updatePosition,
 } from "./workspace-api";
 
@@ -62,11 +68,17 @@ function replaceEmployee(
   return {
     ...directory,
     employees: directory.employees.map((item) => (item.id === employee.id ? employee : item)),
+    positions: directory.positions.map(position => ({
+      ...position,
+      assignedUsersCount: position.assignedUsersCount
+        - (previous?.positionId === position.id && previous.status !== "archived" ? 1 : 0)
+        + (employee.positionId === position.id && employee.status !== "archived" ? 1 : 0),
+    })),
     departments: directory.departments.map((department) => ({
       ...department,
       assignedUsersCount: department.assignedUsersCount
-        - (previous?.departmentId === department.id ? 1 : 0)
-        + (employee.departmentId === department.id ? 1 : 0),
+        - (previous?.departmentId === department.id && previous.status !== "archived" ? 1 : 0)
+        + (employee.departmentId === department.id && employee.status !== "archived" ? 1 : 0),
     })),
   };
 }
@@ -108,6 +120,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
   const [managerScope, setManagerScope] = useState<EmployeeScope>("central");
   const [positionName, setPositionName] = useState("");
   const [positionActive, setPositionActive] = useState(true);
+  const [positionCanReopen, setPositionCanReopen] = useState(false);
   const [newPositionName, setNewPositionName] = useState("");
   const [feedback, setFeedback] = useState("");
   const [feedbackIsError, setFeedbackIsError] = useState(false);
@@ -120,6 +133,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
   const [pendingPositionDelete, setPendingPositionDelete] = useState<WorkspacePosition>();
   const [roleFilter, setRoleFilter] = useState<WorkspaceRole | "all">("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "invited" | "inactive">("all");
+  const [showDismissed, setShowDismissed] = useState(false);
   const [panel, setPanel] = useState<"employee" | "positions" | null>(null);
   const [departmentsOpen, setDepartmentsOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
@@ -136,12 +150,37 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [recognitionSettings, setRecognitionSettings] = useState<RecognitionSettings>();
   const [recognitionSettingsBusy, setRecognitionSettingsBusy] = useState(false);
+  const [managementOpen, setManagementOpen] = useState(false);
+  const managementId = useId();
+  const managementTrigger = <Button className="employees-management-trigger" icon={<MoreHorizontal20Regular />} aria-expanded={managementOpen}
+    aria-controls={managementId} onClick={() => setManagementOpen(value => !value)}>Управление каталогом</Button>;
   const canManage = allowAdministration ?? ["admin", "superadmin"].includes(currentUser.role);
+  const canTerminate = Boolean(directory?.canTerminateEmployees ?? canManage);
   const canManageSidebar = canManage && ["admin", "superadmin"].includes(currentUser.role);
   const canManageDepartments = canManage
     || currentUser.role === "manager"
     || (currentUser.jobTitle ?? "").toLocaleLowerCase("uz").includes("kadr")
     || (currentUser.jobTitle ?? "").includes("Yuksalish");
+
+  const employees = directory?.employees;
+  const departments = directory?.departments;
+  const employeeIndex = useMemo(() => {
+    const departmentNames = new Map(departments?.map(item => [item.id, item.name]));
+    return (employees ?? []).map(employee => ({
+      employee,
+      scope: employeeScope(employee.departmentId, departments ?? []),
+      searchText: `${employee.name} ${employee.username} ${employee.jobTitle ?? ""} ${departmentNames.get(employee.departmentId ?? "") ?? ""}`.toLocaleLowerCase("ru"),
+    }));
+  }, [employees, departments]);
+  const search = employeeQuery.trim().toLocaleLowerCase("ru");
+  const visibleEmployees = useMemo(() => employeeIndex.filter(({ employee, scope, searchText }) =>
+    (showDismissed && canTerminate ? employee.status === "archived" : employee.status !== "archived")
+      && scope === employeeScopeFilter && searchText.includes(search)
+      && (roleFilter === "all" || employee.role === roleFilter)
+      && (statusFilter === "all" || statusFilter === "active" && employee.status === "active"
+        || statusFilter === "invited" && ["pending", "invited"].includes(employee.status)
+        || statusFilter === "inactive" && !["active", "pending", "invited"].includes(employee.status)))
+    .map(({ employee }) => employee), [employeeIndex, search, showDismissed, canTerminate, employeeScopeFilter, roleFilter, statusFilter]);
 
   useEffect(() => {
     if (!canManage) return;
@@ -167,8 +206,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
         const firstEmployee = normalized.employees[0];
         const firstPosition = normalized.positions[0];
         setSelectedEmployeeId(firstEmployee?.id ?? "");
-        if (firstEmployee !== undefined && firstEmployee.role !== "superadmin") {
-          setEmployeeRole(firstEmployee.role);
+        if (firstEmployee !== undefined) {
+          if (firstEmployee.role !== "superadmin") setEmployeeRole(firstEmployee.role);
           setEmployeePositionId(firstEmployee.positionId ?? "");
           setEmployeeDepartmentId(firstEmployee.departmentId ?? "");
           setDirectManagerUserId(firstEmployee.directManagerUserId ?? "");
@@ -177,6 +216,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
         setSelectedPositionId(firstPosition?.id ?? "");
         setPositionName(firstPosition?.name ?? "");
         setPositionActive(firstPosition?.isActive ?? true);
+        setPositionCanReopen(firstPosition?.canReopenCompletedTasks === true);
       })
       .catch((error: unknown) => {
         if (active) showFeedback(error instanceof Error ? error.message : "Не удалось загрузить сотрудников", true);
@@ -190,6 +230,10 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
     () => directory?.employees.find((employee) => employee.id === selectedEmployeeId),
     [directory, selectedEmployeeId],
   );
+  const canEditOwnSuperadminOrganization = canManage
+    && currentUser.role === "superadmin"
+    && selectedEmployee?.role === "superadmin"
+    && selectedEmployee.id === currentUser.id;
   const selectedPosition = useMemo(
     () => directory?.positions.find((position) => position.id === selectedPositionId),
     [directory, selectedPositionId],
@@ -233,23 +277,31 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
     setSelectedPositionId(position.id);
     setPositionName(position.name);
     setPositionActive(position.isActive);
+    setPositionCanReopen(position.canReopenCompletedTasks === true);
   };
 
   const saveEmployee = async () => {
-    if (busy || !canManage || directory === undefined || selectedEmployee === undefined || selectedEmployee.role === "superadmin") return;
+    if (busy || !canManage || directory === undefined || selectedEmployee === undefined
+      || (selectedEmployee.role === "superadmin" && !canEditOwnSuperadminOrganization)) return;
     setBusy(true);
     try {
-      const saved = await updateEmployeeAccess(
-        token,
-        selectedEmployee.id,
-        employeeRole,
-        employeePositionId || undefined,
-        employeeDepartmentId || undefined,
-        directManagerUserId || undefined,
-      );
+      const saved = canEditOwnSuperadminOrganization
+        ? await updateOwnSuperadminOrganization(
+          token, employeePositionId || undefined, employeeDepartmentId || undefined,
+        )
+        : await updateEmployeeAccess(
+          token,
+          selectedEmployee.id,
+          employeeRole,
+          employeePositionId || undefined,
+          employeeDepartmentId || undefined,
+          directManagerUserId || undefined,
+        );
       setDirectory(replaceEmployee(directory, saved));
       onEmployeeChanged?.(saved);
-      showFeedback("Роль, подразделение и должность сотрудника сохранены. Изменение записано в аудит.");
+      showFeedback(canEditOwnSuperadminOrganization
+        ? "Ваша должность и подразделение сохранены. Роль суперадминистратора не изменилась."
+        : "Роль, подразделение и должность сотрудника сохранены. Изменение записано в аудит.");
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : "Не удалось сохранить сотрудника", true);
     } finally {
@@ -258,7 +310,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
   };
 
   const saveEmployeeStatus = async () => {
-    if (busy || !canManage || directory === undefined || selectedEmployee === undefined || employeeStatusAction === undefined || employeeStatusReason.trim().length < 12) return;
+    if (busy || !(canManage || canTerminate && employeeStatusAction === "archived") || directory === undefined || selectedEmployee === undefined || employeeStatusAction === undefined || employeeStatusReason.trim().length < 12) return;
     setBusy(true);
     try {
       const saved = await updateEmployeeStatus(
@@ -271,6 +323,10 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       onEmployeeChanged?.(saved);
       setEmployeeStatusAction(undefined);
       setEmployeeStatusReason("");
+      if (saved.status === "archived") {
+        setPanel(null);
+        setSelectedEmployeeIds(current => new Set([...current].filter(id => id !== saved.id)));
+      }
       showFeedback(
         saved.status === "active"
           ? `${saved.name}: доступ восстановлен.`
@@ -290,6 +346,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       const saved = await updatePosition(token, selectedPosition.id, {
         name: positionName,
         isActive: positionActive,
+        canReopenCompletedTasks: positionCanReopen,
       });
       setDirectory(replacePosition(directory, saved));
       showFeedback("Должность обновлена. Назначенные сотрудники сохранили связь со справочником.");
@@ -338,6 +395,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       setSelectedPositionId(next?.id ?? "");
       setPositionName(next?.name ?? "");
       setPositionActive(next?.isActive ?? true);
+      setPositionCanReopen(next?.canReopenCompletedTasks === true);
       setEmployeePositionId((current) => current === pendingPositionDelete.id ? "" : current);
       showFeedback(`Должность «${pendingPositionDelete.name}» удалена. Связь с сотрудниками снята.`);
       setPendingPositionDelete(undefined);
@@ -398,22 +456,35 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
 
   if (directory === undefined) {
     return (
-      <section className="workspace-view directory-loading" aria-label="Сотрудники">
-        {!feedback && <Spinner label="Загружаем сотрудников и должности" />}
-        {feedback ? <div className="directory-feedback" role="alert">{feedback}</div> : null}
+      <section className="workspace-view workspace-queue employees-view" aria-label="Сотрудники">
+        <WorkspaceSectionHeader motif="employees" className="section-toolbar"><div><h1>Сотрудники</h1><LoadingSkeleton layout="lines" rows={1} /></div>
+          {canManage && onInvite && <Button className="ws-section-header-primary" appearance="primary" icon={<Add24Regular />} onClick={onInvite}>Пригласить сотрудника</Button>}
+        </WorkspaceSectionHeader>
+        <div className="employees-management" data-open={managementOpen}>
+        {managementTrigger}
+        <div id={managementId} className="employees-header-tools" role="group" aria-label="Управление сотрудниками">
+          {canManage && recognitionSettings ? <Switch checked={recognitionSettings.activeTaskCountVisible} disabled label="Активные задачи в профилях" title="Управляет видимостью количества активных задач для всех сотрудников" /> : null}
+          {canManageDepartments && <Button disabled>Отделы и подразделения</Button>}
+          {canManage && <Button disabled>Права модулей</Button>}
+          {canManageSidebar && <Button disabled>Меню сотрудника</Button>}
+          {allowChatAdministration && <Button disabled>Контроль чатов</Button>}
+          <Button icon={<PeopleTeam24Regular />} disabled>Должности</Button>
+        </div>
+        </div>
+        <div className="record-list-controls">
+          {canTerminate && <Button disabled>Уволенные</Button>}
+          <EmployeeScopeSwitch value={employeeScopeFilter} onChange={setEmployeeScopeFilter} label="Показывать сотрудников" />
+          <Input className="employee-search" contentBefore={<Search20Regular />} aria-label="Поиск сотрудников" placeholder="Имя, логин, должность или подразделение" value={employeeQuery} onChange={(_, data) => setEmployeeQuery(data.value)} />
+          <label>Роль<Select aria-label="Фильтр по роли сотрудника" disabled><option>Все роли</option></Select></label>
+          <label>Состояние<Select aria-label="Фильтр состояния сотрудников" disabled><option>Все сотрудники</option></Select></label>
+        </div>
+        {!feedback && <EmployeeRecords loading token={token} employees={[]} departments={[]} filterKey="loading" selectedIds={selectedEmployeeIds} onOpen={selectEmployee} onToggle={toggleEmployee} onTogglePage={toggleEmployees} />}
+        {feedback ? <WorkspaceNotice tone="error" className="directory-feedback" role="alert">{feedback}</WorkspaceNotice> : null}
         {feedback && <Button onClick={() => { setFeedback(""); setLoadAttempt(value => value + 1); }}>Повторить загрузку</Button>}
       </section>
     );
   }
 
-  const search = employeeQuery.trim().toLocaleLowerCase("ru");
-  const visibleEmployees = directory.employees.filter((employee) =>
-    employeeScope(employee.departmentId, directory.departments) === employeeScopeFilter
-      && `${employee.name} ${employee.username} ${employee.jobTitle ?? ""} ${directory.departments.find((department) => department.id === employee.departmentId)?.name ?? ""}`.toLocaleLowerCase("ru").includes(search)
-      && (roleFilter === "all" || employee.role === roleFilter)
-      && (statusFilter === "all" || statusFilter === "active" && employee.status === "active"
-        || statusFilter === "invited" && ["pending", "invited"].includes(employee.status)
-        || statusFilter === "inactive" && !["active", "pending", "invited"].includes(employee.status)));
   const selectedVisibleCount = visibleEmployees.filter((employee) => selectedEmployeeIds.has(employee.id)).length;
   const visibleSelection = selectedVisibleCount === 0 ? false : selectedVisibleCount === visibleEmployees.length ? true : "mixed";
 
@@ -435,13 +506,19 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
   };
 
   return (
-    <section className={`workspace-view employees-view${selectedEmployeeIds.size ? " has-selection" : ""}`} aria-label="Сотрудники">
-      <header className="section-toolbar">
+    <section className={`workspace-view workspace-queue employees-view${selectedEmployeeIds.size ? " has-selection" : ""}`} aria-label="Сотрудники">
+      <WorkspaceSectionHeader motif="employees" className="section-toolbar">
         <div>
-          <h1>Сотрудники</h1>
-          <p>{directory.employees.length} учётных записей · {directory.positions.filter((item) => item.isActive).length} активных должностей</p>
+          <h1>{showDismissed ? "Уволенные сотрудники" : "Сотрудники"}</h1>
+          <p>{showDismissed
+            ? `${directory.employees.filter(employee => employee.status === "archived").length} уволенных сотрудников · рабочая история сохранена`
+            : `${directory.employees.filter(employee => employee.status !== "archived").length} учётных записей · ${directory.positions.filter(item => item.isActive).length} активных должностей`}</p>
         </div>
-        <div className="toolbar-actions">
+        {canManage && onInvite && !showDismissed && <Button className="ws-section-header-primary" appearance="primary" icon={<Add24Regular />} onClick={onInvite}>Пригласить сотрудника</Button>}
+      </WorkspaceSectionHeader>
+        <div className="employees-management" data-open={managementOpen}>
+        {managementTrigger}
+        <div id={managementId} className="employees-header-tools" role="group" aria-label="Управление сотрудниками">
           {canManage && recognitionSettings ? <Switch
             checked={recognitionSettings.activeTaskCountVisible}
             disabled={recognitionSettingsBusy}
@@ -461,21 +538,22 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
           {canManageSidebar ? <Button onClick={() => setSidebarOpen(true)}>Меню сотрудника</Button> : null}
           {allowChatAdministration ? <Button onClick={() => setChatControlOpen(true)}>Контроль чатов</Button> : null}
           <Button {...positionFocusTarget} icon={<PeopleTeam24Regular />} onClick={() => setPanel("positions")}>Должности</Button>
-          {canManage && onInvite && <Button appearance="primary" icon={<Add24Regular />} onClick={onInvite}>Пригласить сотрудника</Button>}
         </div>
-      </header>
+        </div>
 
       <div className="record-list-controls">
+        {canTerminate ? <Button appearance={showDismissed ? "primary" : "secondary"} aria-pressed={showDismissed} onClick={() => { setShowDismissed(value => !value); setStatusFilter("all"); setSelectedEmployeeIds(new Set()); }}>Уволенные</Button> : null}
         <EmployeeScopeSwitch value={employeeScopeFilter} onChange={setEmployeeScopeFilter} label="Показывать сотрудников" />
         <Input className="employee-search" contentBefore={<Search20Regular />} aria-label="Поиск сотрудников" placeholder="Имя, логин, должность или подразделение" value={employeeQuery} onChange={(_, data) => setEmployeeQuery(data.value)} />
         <label>Роль<Select aria-label="Фильтр по роли сотрудника" value={roleFilter} onChange={event => setRoleFilter(event.target.value as typeof roleFilter)}><option value="all">Все роли</option>{Object.entries(employeeRoleLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Select></label>
-        <label>Состояние<Select aria-label="Фильтр состояния сотрудников" value={statusFilter} onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Все сотрудники</option><option value="active">Активные</option><option value="invited">Приглашённые</option><option value="inactive">Неактивные</option></Select></label>
+        {!showDismissed ? <label>Состояние<Select aria-label="Фильтр состояния сотрудников" value={statusFilter} onChange={event => setStatusFilter(event.target.value as typeof statusFilter)}><option value="all">Все сотрудники</option><option value="active">Активные</option><option value="invited">Приглашённые</option><option value="inactive">Неактивные</option></Select></label> : null}
         {(search || roleFilter !== "all" || statusFilter !== "all") && <Button appearance="subtle" onClick={() => { setEmployeeQuery(""); setRoleFilter("all"); setStatusFilter("all"); }}>Сбросить фильтры</Button>}
       </div>
       <EmployeeRecords
+        token={token}
         employees={visibleEmployees}
         departments={directory.departments}
-        filterKey={`${employeeQuery}:${roleFilter}:${statusFilter}:${employeeScopeFilter}`}
+        filterKey={`${employeeQuery}:${roleFilter}:${statusFilter}:${employeeScopeFilter}:${showDismissed}`}
         selectedIds={selectedEmployeeIds}
         onOpen={selectEmployee}
         onToggle={toggleEmployee}
@@ -553,7 +631,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             onClick={() => setPanel(null)}
           />
         </div>
-        {feedback && <div className="directory-feedback" role={feedbackIsError ? "alert" : "status"}>{feedback}</div>}
+        {feedback && <WorkspaceNotice tone={feedbackIsError ? "error" : "success"} className="directory-feedback" role={feedbackIsError ? "alert" : "status"}>{feedback}</WorkspaceNotice>}
         {panel === "employee" ? <div className="employee-detail">
           {selectedEmployee ? (
             <>
@@ -568,7 +646,9 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                 </EmployeeProfileLink>
               </div>
               <div className="directory-form-grid">
-                <Field label="Роль доступа" hint="Влияет на разрешённые действия в системе.">
+                <Field label="Роль доступа" hint={selectedEmployee.role === "superadmin"
+                  ? "Роль суперадминистратора защищена и не меняется."
+                  : "Влияет на разрешённые действия в системе."}>
                   <Select
                     disabled={busy || !canManage || selectedEmployee.role === "superadmin" || selectedEmployee.id === currentUser.id}
                     value={selectedEmployee.role === "superadmin" ? "superadmin" : employeeRole}
@@ -582,7 +662,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                 </Field>
                 <Field label="Должность" hint="Выбирается из редактируемого справочника.">
                   <Select
-                    disabled={busy || !canManage || selectedEmployee.role === "superadmin"}
+                    disabled={busy || !canManage || (selectedEmployee.role === "superadmin" && !canEditOwnSuperadminOrganization)}
                     value={employeePositionId}
                     onChange={(event) => setEmployeePositionId(event.target.value)}
                   >
@@ -597,7 +677,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                 <Field label="Подразделение" hint="Определяет структуру команды и наследуемые права.">
                   <Select
                     aria-label="Подразделение"
-                    disabled={busy || !canManage || selectedEmployee.role === "superadmin"}
+                    disabled={busy || !canManage || (selectedEmployee.role === "superadmin" && !canEditOwnSuperadminOrganization)}
                     value={employeeDepartmentId}
                     onChange={(event) => setEmployeeDepartmentId(event.target.value)}
                   >
@@ -615,21 +695,23 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                   </div>
                 </Field>
               </div>
-              {canManage ? (
+              {canManage || canTerminate ? (
                 <div className="employee-admin-actions">
+                  {canManage ? <>
                   <Button
                     appearance="primary"
-                    disabled={busy || selectedEmployee.role === "superadmin"}
+                    disabled={busy || (selectedEmployee.role === "superadmin" && !canEditOwnSuperadminOrganization)}
                     onClick={() => void saveEmployee()}
                   >
-                    Сохранить сотрудника
+                    {canEditOwnSuperadminOrganization ? "Сохранить должность и подразделение" : "Сохранить сотрудника"}
                   </Button>
+                  </> : null}
                   {selectedEmployee.id !== currentUser.id
                     && (selectedEmployee.role !== "superadmin" || currentUser.role === "superadmin")
                     && (selectedEmployee.role !== "admin" || currentUser.role === "superadmin") ? <div className="employee-status-actions" aria-label="Управление состоянием сотрудника">
-                      {selectedEmployee.status === "blocked" || selectedEmployee.status === "archived" ? <Button disabled={busy} onClick={() => { setEmployeeStatusAction("active"); setEmployeeStatusReason(""); setFeedback(""); }}>Восстановить доступ</Button> : null}
-                      {selectedEmployee.status === "active" ? <Button disabled={busy} onClick={() => { setEmployeeStatusAction("blocked"); setEmployeeStatusReason(""); setFeedback(""); }}>Заблокировать</Button> : null}
-                      {selectedEmployee.status !== "archived" ? <Button className="employee-archive-button" disabled={busy} onClick={() => { setEmployeeStatusAction("archived"); setEmployeeStatusReason(""); setFeedback(""); }}>Архивировать</Button> : null}
+                      {canManage && (selectedEmployee.status === "blocked" || selectedEmployee.status === "archived") ? <Button disabled={busy} onClick={() => { setEmployeeStatusAction("active"); setEmployeeStatusReason(""); setFeedback(""); }}>Восстановить доступ</Button> : null}
+                      {canManage && selectedEmployee.status === "active" ? <Button disabled={busy} onClick={() => { setEmployeeStatusAction("blocked"); setEmployeeStatusReason(""); setFeedback(""); }}>Заблокировать</Button> : null}
+                      {canTerminate && selectedEmployee.status !== "archived" ? <Button className="employee-archive-button" disabled={busy} onClick={() => { setEmployeeStatusAction("archived"); setEmployeeStatusReason(""); setFeedback(""); }}>Уволить</Button> : null}
                     </div> : null}
                 </div>
               ) : null}
@@ -687,6 +769,13 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                 label="Доступна для новых назначений"
                 onChange={(_, data) => setPositionActive(data.checked === true)}
               />
+              <Checkbox
+                checked={positionCanReopen}
+                disabled={busy}
+                label="Возвращать завершённые задачи в работу"
+                onChange={(_, data) => setPositionCanReopen(data.checked === true)}
+              />
+              <small>Только для активной должности и задач, доступных сотруднику.</small>
               <div className="position-editor-actions">
                 <Button disabled={busy || !positionName.trim()} onClick={() => void savePosition()}>
                   Сохранить должность
@@ -752,12 +841,12 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                   ? `${selectedEmployee.name} снова сможет войти в Workspace. Исторические задачи и переписка останутся без изменений.`
                   : employeeStatusAction === "blocked"
                     ? `Доступ ${selectedEmployee.name} будет остановлен немедленно, а все активные сеансы — отозваны. Учётная запись останется в списке.`
-                    : `${selectedEmployee.name} будет перемещён в архив и потеряет доступ. Задачи, согласования и история сохранятся.`}
+                     : `${selectedEmployee.name} потеряет доступ и исчезнет из общего списка. Запись останется в «Уволенные», задачи, согласования и история сохранятся.`}
               </p>
               <Field label="Основание" required hint="Минимум 12 символов. Причина будет записана в аудит.">
                 <Textarea aria-label="Основание изменения состояния сотрудника" resize="vertical" maxLength={500} value={employeeStatusReason} disabled={busy} onChange={(_, data) => setEmployeeStatusReason(data.value)} />
               </Field>
-              {feedback ? <div className="admin-chat-error" role="alert">{feedback}</div> : null}
+              {feedback ? <WorkspaceNotice tone="error" className="admin-chat-error" role="alert">{feedback}</WorkspaceNotice> : null}
             </DialogContent>
             <DialogActions>
               <Button appearance="primary" disabled={busy || employeeStatusReason.trim().length < 12} onClick={() => void saveEmployeeStatus()}>{busy ? "Сохраняем…" : "Подтвердить"}</Button>
@@ -814,7 +903,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
           </DialogBody>
         </DialogSurface>
       </Dialog> : null}
-      {feedback && !panel ? <div className="directory-feedback" role={feedbackIsError ? "alert" : "status"}>{feedback}</div> : null}
+      {feedback && !panel ? <WorkspaceNotice tone={feedbackIsError ? "error" : "success"} className="directory-feedback" role={feedbackIsError ? "alert" : "status"}>{feedback}</WorkspaceNotice> : null}
       <ConfirmActionDialog
         open={pendingPositionDelete !== undefined}
         title="Удалить должность?"

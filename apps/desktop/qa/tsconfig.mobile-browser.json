@@ -1,0 +1,4 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["mobile-browser.tsx", "mobile-domains.tsx", "mobile-workflows.tsx", "mobile-secondary.tsx", "../src/**/*.d.ts"]
+}

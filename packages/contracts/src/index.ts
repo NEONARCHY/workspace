@@ -1,25 +1,48 @@
+import type { ProjectHubPagination, ProjectHubPortfolioSummary, ProjectHubProjectSummary } from "./project-hub-page";
+
+export * from "./project-imports";
+export * from "./saas-runtime";
+export * from "./file-preview";
+export * from "./project-budget";
+export * from "./reference";
+export * from "./grants";
+export * from "./mail";
+export * from "./hr-dossiers";
+export * from "./hr-talent-pool";
+export * from "./monthly-reports";
+import type { ProjectBudgetArticle } from "./project-budget";
+
 export const moduleKeys = [
+  "home",
   "tasks",
+  "grants",
   "team_overview",
   "payment_requests",
   "ai_referent",
+  "incoming_letters",
   "ai_hisobot",
+  "ai_monthly_reports",
   "assistant",
   "telegram_access",
   "feed",
   "projects",
   "project_hub",
+  "reference",
   "project_funding",
   "trip_approvals",
+  "leave_approvals",
   "absences",
   "members",
   "hr",
   "messenger",
+  "mail",
   "calendar",
   "zoom_meetings",
   "employees",
+  "survey_analytics",
 ] as const;
 
+export * from "./survey-analytics";
 export type ModuleKey = (typeof moduleKeys)[number];
 export const navigationKeys = [
   ...moduleKeys.filter((key): key is Exclude<ModuleKey, "assistant"> => key !== "assistant"),
@@ -38,6 +61,11 @@ export interface PersonalPreferences {
   readonly revision: number;
   /** Administrator-managed menu presentation; not a module permission. */
   readonly hiddenNavigationKeys?: readonly NavigationKey[];
+}
+
+export interface PersonalReactionSummary {
+  readonly totalCount: number;
+  readonly reactions: readonly { readonly emoji: string; readonly count: number }[];
 }
 export interface SidebarVisibility {
   readonly userId: string;
@@ -122,6 +150,7 @@ export interface WorkspacePosition {
   readonly sortOrder: number;
   readonly source: string;
   readonly assignedUsersCount: number;
+  readonly canReopenCompletedTasks?: boolean;
 }
 
 export interface DirectoryEmployee {
@@ -134,9 +163,11 @@ export interface DirectoryEmployee {
   readonly jobTitle?: string | null;
   readonly status: string;
   readonly directManagerUserId?: string | null;
+  readonly avatarVersion?: string | null;
 }
 
 export interface DirectoryBootstrap {
+  readonly canTerminateEmployees?: boolean;
   readonly roles: readonly RoleDescriptor[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkspacePosition[];
@@ -255,6 +286,8 @@ export interface WorkspacePerson {
   readonly name: string;
   readonly initials: string;
   readonly role: string;
+  /** Present only for the current administrator's effective session. */
+  readonly adminModeEnabled?: boolean | null;
   readonly departmentId?: string | null;
   readonly positionId?: string | null;
   readonly jobTitle?: string | null;
@@ -385,7 +418,22 @@ export interface CreateChatInput {
   readonly avatarIconKey?: ChatAvatarIconKey | null;
 }
 
+export interface MessageEntity {
+  readonly type: "bold" | "italic" | "underline" | "strikethrough" | "code" | "quote" | "link";
+  /** UTF-16 offsets into the plain message body. */
+  readonly offset: number;
+  readonly length: number;
+  readonly url?: string;
+}
+
+export interface MessageQuote {
+  readonly offset: number;
+  readonly text: string;
+}
+
 export interface MessageOptions {
+  readonly entities?: readonly MessageEntity[];
+  readonly replyQuote?: MessageQuote | null;
   readonly replyToMessageId?: string | null;
   readonly mentionUserIds: readonly string[];
 }
@@ -398,25 +446,44 @@ export interface ChatSummary {
   readonly contextId?: string | null;
   readonly preview: string;
   readonly time: string;
+  readonly lastMessageAt?: string | null;
   readonly unread: number;
+  readonly firstUnreadMessageId?: string | null;
   readonly description: string;
   readonly ownerId?: string | null;
   readonly canDelete?: boolean;
+  readonly canLeave?: boolean;
   readonly avatarIconKey?: ChatAvatarIconKey | null;
   readonly canEditAvatar?: boolean;
   readonly members: readonly ChatMember[];
   readonly permissions: ChatPermissions;
 }
 
+export interface MessageReadReceipt {
+  readonly userId: string;
+  readonly name: string;
+  readonly readAt: string;
+}
+
 export interface ChatMessage {
+  readonly entities?: readonly MessageEntity[];
+  readonly replyQuote?: MessageQuote | null;
+  readonly pinProtected?: boolean;
+  readonly pinHiddenForMe?: boolean;
+  readonly canUnpinForSelf?: boolean;
+  readonly canUnpinForAll?: boolean;
   readonly id: string;
   readonly chatId: string;
   readonly authorId: string;
   readonly body: string;
+  readonly forwarded?: ForwardedContent | null;
+  readonly zoomInvitation?: ZoomInvitation | null;
   readonly systemKind?: "member_left" | "ownership_transferred" | "task_deadline_request" | null;
   readonly time: string;
   readonly createdAt?: string;
   readonly own?: boolean;
+  /** True only after a recipient other than the author opens the conversation. */
+  readonly readByRecipient?: boolean;
   readonly replyToMessageId?: string | null;
   readonly mentionUserIds?: readonly string[];
   readonly editedAt?: string | null;
@@ -429,6 +496,63 @@ export interface ChatMessage {
   readonly pinnedAt?: string | null;
   readonly pinnedByUserId?: string | null;
   readonly canPin?: boolean;
+}
+
+export interface ChatMessagePreview {
+  readonly id: string;
+  readonly chatId: string;
+  readonly authorId: string;
+  readonly body: string;
+  readonly time: string;
+  readonly createdAt: string;
+  readonly pinnedAt?: string | null;
+  readonly isPinned: boolean;
+  readonly pinHiddenForMe: boolean;
+  readonly attachmentName?: string | null;
+}
+
+export interface ChatMessagePage {
+  readonly messages: readonly ChatMessage[];
+  readonly attachments: readonly WorkspaceAttachment[];
+  readonly hasOlder: boolean;
+  readonly hasNewer: boolean;
+  readonly pins: readonly ChatMessagePreview[];
+  readonly replyPreviews: readonly ChatMessagePreview[];
+}
+
+export interface ChatMessageSearchResult {
+  readonly chatIds: readonly string[];
+}
+
+export interface ZoomInvitation {
+  readonly meetingId: string;
+  readonly topic: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly timezone: string;
+  readonly status: string;
+  readonly organizerId: string | null;
+  readonly participants: readonly { readonly userId: string; readonly response: "pending" | "accepted" | "declined" }[];
+  readonly joinUrl: string | null;
+  readonly passcode: string | null;
+  readonly response: "pending" | "accepted" | "declined" | null;
+  readonly canRespond: boolean;
+  readonly available: boolean;
+}
+
+/** Provenance is set by the server, never inferred from message text. */
+export interface ForwardedContent {
+  readonly kind: "message" | "feed";
+  readonly authorId: string | null;
+  readonly authorName: string;
+  readonly postId?: string | null;
+  readonly title?: string | null;
+  readonly available: boolean;
+}
+
+export interface ForwardSource {
+  readonly kind: "message" | "feed";
+  readonly id: string;
 }
 
 export interface LinkPreview {
@@ -499,6 +623,7 @@ export interface AssistantChat {
   readonly id: string;
   readonly title: string;
   readonly isDefault: boolean;
+  readonly isPinned?: boolean;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -512,6 +637,8 @@ export interface AssistantMessage {
   readonly sourceLabels?: readonly string[];
   readonly references?: readonly AssistantReference[];
   readonly actionDraft?: AssistantActionDraft;
+  /** Spoken request, returned only with the live response to a voice command. */
+  readonly voicePrompt?: string;
 }
 
 export interface BirthdayPreference {
@@ -523,6 +650,7 @@ export type GreetingLanguage = "ru" | "uz_latn" | "uz_cyrl";
 
 export type CalendarEventType = "meeting" | "deadline" | "trip" | "task" | "general";
 export type CalendarAttendanceStatus = "accepted" | "pending" | "declined";
+export type CalendarEventIconKey = "trees" | "blood" | "hearing" | "assembly" | "meeting" | "trip" | "project" | "teambuilding" | "mountains" | "contract" | "memorandum" | "training" | "interview";
 
 export interface CalendarEventAttendee {
   readonly userId: string;
@@ -533,9 +661,14 @@ export interface CalendarEventAttendee {
 export interface CalendarEvent {
   readonly id: string;
   readonly organizerUserId: string;
+  readonly projectId?: string | null;
+  readonly workstreamId?: string | null;
+  readonly projectItemId?: string | null;
   readonly title: string;
   readonly description: string;
   readonly eventType: CalendarEventType;
+  readonly color?: string | null;
+  readonly iconKey?: CalendarEventIconKey | null;
   readonly startsAt: string;
   readonly endsAt: string;
   readonly allDay: boolean;
@@ -555,16 +688,138 @@ export interface CalendarEventInput {
   readonly title: string;
   readonly description: string;
   readonly eventType: CalendarEventType;
+  readonly color?: string | null;
+  readonly iconKey?: CalendarEventIconKey | null;
   readonly startsAt: string;
   readonly endsAt: string;
   readonly allDay: boolean;
   readonly location: string;
   readonly attendeeIds: readonly string[];
+  /** Explicit command; the API resolves all active staff of this scope at save time. */
+  readonly audienceScope?: "central" | "regional" | "all" | null;
+  readonly projectId?: string | null;
+  readonly workstreamId?: string | null;
+  readonly projectItemId?: string | null;
 }
 
 export type AbsenceKind = "vacation" | "personal_time" | "late_arrival" | "sick_leave" | "business_event";
 export type AbsenceStatus = "draft" | "pending" | "approved" | "acknowledged" | "rejected" | "cancelled";
 export type AbsenceAction = "submit" | "approve" | "acknowledge" | "reject" | "cancel";
+
+export type LeaveStatus = "pending_hr" | "pending_deputy" | "needs_revision" | "approved" | "rejected" | "withdrawn";
+export type LeaveDecision = "approve" | "return" | "reject";
+
+export interface LeaveActionHistory {
+  readonly id: string;
+  readonly actorUserId: string;
+  readonly fromStatus: LeaveStatus | null;
+  readonly toStatus: LeaveStatus;
+  readonly action: "created" | "revised" | "hr_corrected" | "hr_approved" | "deputy_approved" | "returned" | "rejected" | "withdrawn";
+  readonly comment: string | null;
+  readonly createdAt: string;
+}
+
+export interface LeaveRequest {
+  readonly id: string;
+  readonly requesterUserId: string;
+  readonly applicationText: string;
+  readonly requestedStartsOn: string;
+  readonly requestedEndsOn: string | null;
+  readonly startsOn: string | null;
+  readonly endsOn: string | null;
+  readonly workYearStartsOn: string | null;
+  readonly workYearEndsOn: string | null;
+  readonly calendarDays: number | null;
+  readonly paidDays: number | null;
+  readonly tenureAdditionalDays: number | null;
+  readonly organizationEmploymentDate: string | null;
+  readonly returnOn: string | null;
+  readonly accountingOfficer: string | null;
+  readonly orderEmployeeName: string | null;
+  readonly orderJobTitle: string | null;
+  readonly orderSignerName: string | null;
+  readonly orderClause1: string | null;
+  readonly orderClause2: string | null;
+  readonly orderClause3: string | null;
+  readonly status: LeaveStatus;
+  readonly statusLabel: string;
+  readonly orderNumber: string | null;
+  readonly orderYear: number | null;
+  readonly signedByUserId: string | null;
+  readonly approvedAt: string | null;
+  readonly canRevise: boolean;
+  readonly canReviewHr: boolean;
+  readonly canReviewDeputy: boolean;
+  readonly canWithdraw: boolean;
+  readonly hasOrder: boolean;
+  readonly actions: readonly LeaveActionHistory[];
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface LeaveContext {
+  readonly hrUserId: string;
+  readonly deputyUserId: string;
+  readonly canConfigureSignature: boolean;
+  readonly signatureReady: boolean;
+  readonly tenureRules: readonly LeaveTenureRule[];
+  readonly canEditTenureRules: boolean;
+}
+
+export type TeamApprovalInboxKind = "trips" | "leaves";
+
+export interface TeamApprovalItem {
+  readonly id: string;
+  readonly title: string;
+  readonly requesterName: string;
+  readonly startsOn: string;
+  readonly endsOn: string | null;
+}
+
+export interface TeamApprovalInbox {
+  readonly enabled: boolean;
+  readonly items: readonly TeamApprovalItem[];
+}
+
+export interface LeaveTenureRule {
+  readonly afterYears: number;
+  readonly extraDays: number;
+}
+
+export interface LeaveRequestInput {
+  readonly expectedUpdatedAt?: string;
+  readonly applicationText: string;
+  readonly startsOn: string;
+  readonly endsOn?: string | null;
+}
+
+export interface LeaveHrDecisionInput {
+  readonly expectedUpdatedAt?: string;
+  readonly action: LeaveDecision;
+  readonly startsOn?: string;
+  readonly endsOn?: string;
+  readonly workYearStartsOn?: string;
+  readonly workYearEndsOn?: string;
+  readonly calendarDays?: number;
+  readonly paidDays?: number;
+  readonly tenureAdditionalDays?: number;
+  readonly returnOn?: string;
+  readonly accountingOfficer?: string;
+  readonly orderEmployeeName?: string;
+  readonly orderJobTitle?: string;
+  readonly orderSignerName?: string;
+  readonly orderNumber?: string;
+  readonly orderClause1?: string;
+  readonly orderClause2?: string;
+  readonly orderClause3?: string;
+  readonly comment?: string;
+}
+
+export interface LeaveDeputyDecisionInput {
+  readonly expectedUpdatedAt?: string;
+  readonly action: LeaveDecision;
+  readonly comment?: string;
+}
 
 export interface AbsenceActionHistory {
   readonly id: string;
@@ -644,6 +899,7 @@ export interface WorkdayTeamMember {
   readonly session: WorkdaySession | null;
   readonly absenceKind: string | null;
   readonly canEditSchedule: boolean;
+  readonly avatarVersion?: string | null;
 }
 
 export interface WorkdayTeam {
@@ -699,24 +955,151 @@ export type NotificationKind =
   | "zoom"
   | "hisobot"
   | "support"
-  | "birthday";
+  | "leadership_suggestion"
+  | "birthday"
+  | "feed";
+export interface LeadershipSuggestionAccess {
+  readonly canSend: boolean;
+  readonly canReadInbox: boolean;
+  readonly recipientIds: readonly string[] | null;
+}
+export interface LeadershipSuggestion {
+  readonly id: string;
+  readonly body: string;
+  readonly authorName: string | null;
+  readonly authorPosition: string | null;
+  readonly createdAt: string;
+}
+export interface LeadershipSuggestionPage {
+  readonly items: readonly LeadershipSuggestion[];
+  readonly nextBefore: string | null;
+}
+
 export type NotificationPriority = "normal" | "attention" | "urgent";
 export type NotificationSection = Extract<
   WorkspaceSection,
+  | "home"
+  | "grants"
   | "messenger"
   | "tasks"
   | "payment_requests"
   | "project_hub"
   | "project_funding"
   | "trip_approvals"
+  | "leave_approvals"
   | "calendar"
   | "absences"
   | "zoom_meetings"
   | "hr"
   | "ai_referent"
   | "ai_hisobot"
+  | "ai_monthly_reports"
   | "feed"
 > | "notifications";
+
+export type ChairmanMemoStatus = "draft" | "pending" | "approved" | "needs_revision" | "hr_pending" | "accountant_pending" | "completed";
+export type MemoDocumentScript = "latin" | "cyrillic";
+export interface ChairmanMemoContext {
+  readonly documentLabels?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly requesterName: string;
+  readonly requesterTitle: string;
+  readonly enabled: boolean;
+  readonly canCreate: boolean;
+  readonly canReview: boolean;
+  readonly pendingCount: number;
+  readonly chairName: string | null;
+  readonly configurationError: string | null;
+}
+export interface ChairmanMemoSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly status: ChairmanMemoStatus;
+  readonly revision: number;
+  readonly requesterName: string;
+  readonly chairName: string;
+  readonly createdAt: string;
+  readonly submittedAt: string | null;
+  readonly decidedAt: string | null;
+}
+export interface ChairmanMemo extends ChairmanMemoSummary {
+  readonly documentScript?: MemoDocumentScript | null;
+  readonly documentLabels?: Readonly<Record<string, string>>;
+  readonly canStartProcessing?: boolean;
+  readonly canAttachOrder?: boolean;
+  readonly canComplete?: boolean;
+  readonly hrName?: string | null;
+  readonly accountantName?: string | null;
+  readonly orderFileName?: string | null;
+  readonly orderByteSize?: number;
+  readonly hrCompletedAt?: string | null;
+  readonly completedAt?: string | null;
+  readonly body: string;
+  readonly requesterTitle: string;
+  readonly decisionComment: string;
+  readonly canEdit: boolean;
+  readonly canSubmit: boolean;
+  readonly canDecide: boolean;
+  readonly canWithdraw: boolean;
+  readonly hasPdf: boolean;
+  readonly pdfByteSize: number;
+}
+export interface ChairmanMemoRegistry {
+  readonly items: readonly ChairmanMemoSummary[];
+  readonly total: number;
+}
+export interface ChairmanMemoFields { readonly title: string; readonly body: string; readonly documentScript?: MemoDocumentScript }
+
+export interface ExchangeRate {
+  readonly code: string;
+  readonly rateUzs: string;
+  readonly changeUzs: string | null;
+}
+export interface ExchangeSnapshot {
+  readonly effectiveDate: string;
+  readonly fetchedAt: string;
+  readonly stale: boolean;
+  readonly rates: readonly ExchangeRate[];
+}
+export interface WeatherConditions {
+  readonly asOf: string;
+  readonly temperature: number | null;
+  readonly feelsLike: number | null;
+  readonly humidity: number | null;
+  readonly isDay: boolean;
+  readonly code: number;
+  readonly precipitation: number | null;
+  readonly cloudCover: number | null;
+  readonly pressure: number | null;
+  readonly windSpeed: number | null;
+  readonly windDirection: number | null;
+  readonly windGusts: number | null;
+  readonly todayMin: number | null;
+  readonly todayMax: number | null;
+  readonly sunrise: string | null;
+  readonly sunset: string | null;
+}
+export interface AirConditions {
+  readonly asOf: string;
+  readonly usAqi: number | null;
+  readonly pm25: number | null;
+  readonly pm10: number | null;
+  readonly ozone: number | null;
+  readonly nitrogenDioxide: number | null;
+}
+export interface PlaceWeather {
+  readonly id: string;
+  readonly region: string;
+  readonly city: string;
+  readonly weather: WeatherConditions | null;
+  readonly air: AirConditions | null;
+}
+export interface WeatherSnapshot {
+  readonly weatherFetchedAt: string | null;
+  readonly airFetchedAt: string | null;
+  readonly weatherStale: boolean;
+  readonly airStale: boolean;
+  readonly locations: readonly PlaceWeather[];
+}
 
 export interface WorkspaceNotification {
   readonly id: string;
@@ -735,6 +1118,9 @@ export interface WorkspaceNotification {
 }
 
 export interface NotificationPreferences {
+  readonly feedEnabled?: boolean;
+  readonly soundEnabled?: boolean;
+  readonly soundVolume?: number;
   readonly desktopEnabled: boolean;
   readonly messagesEnabled: boolean;
   readonly tasksEnabled: boolean;
@@ -866,6 +1252,7 @@ export interface ZoomAvailability {
 }
 
 export type AttachmentOwnerType =
+  | "grant"
   | "message"
   | "task"
   | "approval_request"
@@ -886,6 +1273,8 @@ export interface WorkspaceAttachment {
   readonly mediaKind?: "file" | "voice";
   readonly mediaDurationMs?: number | null;
   readonly mediaCodec?: "opus" | null;
+  readonly imageWidth?: number | null;
+  readonly imageHeight?: number | null;
   readonly createdAt: string;
 }
 
@@ -904,6 +1293,7 @@ export type AIReferentStatus =
   | "sent"
   | "failed"
   | "cancelled"
+  | "rejected"
   | "signed";
 export type AIReferentWorkflowKind = "delivery" | "sign_only";
 export type AIReferentSource = "workspace" | "telegram" | "import";
@@ -912,6 +1302,7 @@ export type AIReferentAction =
   | "replace_document"
   | "mark_sent"
   | "prepare_replacement"
+  | "retry_failed_delivery"
   | "release_delivery"
   | "send"
   | "confirm_sent"
@@ -919,9 +1310,47 @@ export type AIReferentAction =
   | "submit"
   | "approve"
   | "return_for_revision"
+  | "reject"
   | "cancel"
   | "queue_delivery"
-  | "retry_delivery";
+  | "retry_delivery"
+  | "stop_mailing"
+  | "retry_recipient"
+  | "confirm_recipient_sent"
+  | "confirm_recipient_not_sent";
+
+export interface AIReferentMailingRecipientInput {
+  readonly organization: string;
+  readonly address: string;
+  readonly directoryId?: string | null;
+}
+
+export interface AIReferentMailingRecipient extends AIReferentMailingRecipientInput {
+  readonly id: string;
+  readonly route: AIReferentRoute;
+  readonly status: "draft" | "queued" | "sending" | "sent" | "failed" | "unknown" | "stopped";
+  readonly detail: string;
+  readonly attempts: number;
+}
+
+export interface AIReferentGroupedDeliveryJob {
+  readonly kind: "send_group";
+  readonly id: string;
+  readonly leaseToken: string;
+  readonly letterId: string;
+  readonly route: AIReferentRoute;
+  readonly mailing: true;
+  readonly recipientOrganization: string;
+  readonly recipients: readonly Pick<AIReferentMailingRecipient, "id" | "address" | "organization">[];
+  readonly signedFile: { readonly id: string; readonly sha256: string } | null;
+  readonly files: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly role: string;
+    readonly sha256: string;
+    readonly byteSize: number;
+  }[];
+}
 
 export interface AIReferentDocumentCheck {
   readonly id: string;
@@ -946,10 +1375,13 @@ export interface AIReferentEvent {
   readonly toStatus?: AIReferentStatus | null;
   readonly comment: string;
   readonly audio?: AIReferentCommentAudio | null;
+  readonly recipientId?: string | null;
   readonly createdAt: string;
 }
 
 export interface AIReferentLetter {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipient[] | null;
+  readonly retryBlockReason?: string;
   readonly submissionBlockReason?: string;
   readonly documentCheck?: AIReferentDocumentCheck | null;
   readonly finalPdfFileId?: string | null;
@@ -985,7 +1417,10 @@ export interface AIReferentLetter {
   readonly canEdit: boolean;
 }
 
+export type AIReferentParticipation = "all" | "mine";
+
 export interface AIReferentRegistry {
+  readonly participation?: AIReferentParticipation;
   readonly letters: readonly AIReferentLetter[];
   readonly totalCount: number;
   readonly pendingReviewCount: number;
@@ -1016,6 +1451,7 @@ export interface AIReferentManualRecipientInput {
 }
 
 export interface AIReferentLetterInput {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipientInput[];
   readonly workflowKind?: AIReferentWorkflowKind;
   readonly finalReviewerUserId?: string | null;
   readonly operationId?: string;
@@ -1055,6 +1491,179 @@ export interface AIReferentJournalFile {
 }
 
 export type AIReferentIncomingSource = "exat" | "webmail" | "import";
+
+export type IncomingDocumentFilter = "all" | "unassigned" | "active" | "review" | "completed" | "overdue";
+export type DocumentRegistryDirection = "incoming" | "outgoing";
+
+export interface IncomingDocumentExecution {
+  readonly taskId: string;
+  readonly status: TaskStatus;
+  readonly dueAt: string | null;
+  readonly assigneeId: string;
+  readonly assigneeName: string;
+  readonly authorId: string;
+}
+
+export interface IncomingDocument {
+  readonly id: string;
+  readonly revision: number;
+  readonly direction?: DocumentRegistryDirection;
+  readonly number: string;
+  readonly subject: string;
+  readonly sender: string;
+  readonly receivedAt: string | null;
+  /** Registration timestamp supplied by the source; never inferred from import time. */
+  readonly registeredAt?: string | null;
+  readonly registrationDate?: string | null;
+  /** First persisted in Workspace; unchanged by later source synchronizations. */
+  readonly addedAt?: string | null;
+  readonly source: string;
+  readonly filesExpected: boolean;
+  readonly execution: IncomingDocumentExecution | null;
+  readonly canAssign: boolean;
+  readonly canOpenTask: boolean;
+}
+
+export interface IncomingDocumentFile {
+  readonly id: string;
+  readonly name: string;
+  readonly byteSize: number;
+  readonly sha256: string;
+}
+
+export interface IncomingDocumentDetail {
+  readonly document: IncomingDocument;
+  readonly files: readonly IncomingDocumentFile[];
+  readonly executionDetail?: IncomingExecutionDetail | null;
+}
+
+export interface IncomingExecutionDetail {
+  readonly description: string;
+  readonly resultText: string | null;
+  readonly coAssigneeIds: readonly string[];
+  readonly latestReturn: NonNullable<WorkspaceTask["latestReturn"]> | null;
+  readonly files: readonly WorkspaceAttachment[];
+  readonly canSubmit: boolean;
+  readonly canAccept: boolean;
+  readonly canReturn: boolean;
+}
+
+export interface IncomingDocumentPage {
+  readonly documents: readonly IncomingDocument[];
+  readonly total: number;
+  readonly offset: number;
+  readonly limit: number;
+  readonly canRegister?: boolean;
+}
+
+export interface DocumentRegistryRegistration {
+  readonly operationId: string;
+  readonly direction: DocumentRegistryDirection;
+  readonly number: string;
+  readonly subject: string;
+  readonly counterparty: string;
+  readonly registrationDate: string;
+}
+
+export interface IncomingDocumentAssign {
+  readonly operationId: string;
+  readonly expectedRevision: number;
+  readonly instruction: string;
+  readonly assigneeId: string;
+  readonly coAssigneeIds: readonly string[];
+  readonly fileIds: readonly string[];
+  readonly dueAt: string;
+}
+
+export type EdoIncomingStatus = null | 1 | 2 | 3;
+export type EdoIncomingFilter = "unread" | "in_progress" | "completed" | "confirmed";
+
+export interface EdoIncomingAssignment {
+  readonly user_id: number;
+  readonly employee_id: string | null;
+  readonly queue: number;
+  readonly assigned_at_legacy: string | null;
+  readonly viewed: boolean;
+}
+
+export interface EdoIncomingAttachment {
+  readonly id: string;
+  readonly name: string;
+  readonly size: number;
+}
+
+export interface EdoIncomingLetter {
+  readonly id: number;
+  readonly version: number;
+  readonly status: EdoIncomingStatus;
+  readonly in_num: string | null;
+  readonly in_date: string | null;
+  readonly out_num: string | null;
+  readonly out_date: string | null;
+  readonly organization: string | null;
+  readonly region: string | null;
+  readonly description: string | null;
+  readonly deadline: string | null;
+  readonly deadline2: string | null;
+  readonly type: string | null;
+  readonly comment: string | null;
+  readonly result: string | null;
+  readonly result_time: string | null;
+  readonly legacy_dates_timezone: string;
+  readonly assignments: readonly EdoIncomingAssignment[];
+  readonly attachments: readonly EdoIncomingAttachment[];
+  readonly overdue: boolean | null;
+}
+
+export type EdoVisibility = "assigned" | "departments" | "all";
+
+export interface EdoAccessRule {
+  readonly userId: string;
+  readonly mode: EdoVisibility;
+  readonly departmentIds: readonly string[];
+  readonly revision: number;
+  readonly editable: boolean;
+}
+
+export interface EdoAccessConfiguration {
+  readonly rules: readonly EdoAccessRule[];
+  readonly departments: readonly { readonly id: string; readonly name: string }[];
+}
+
+export interface EdoEmployeeSyncStatus {
+  readonly enabled: boolean;
+  readonly configured: boolean;
+  readonly entries: readonly {
+    readonly userId: string;
+    readonly name: string;
+    readonly status: "pending" | "synced" | "retry" | "conflict";
+    readonly revision: number;
+    readonly deliveredRevision: number;
+    readonly edoUserId: number | null;
+    readonly attempts: number;
+    readonly lastErrorCode: string | null;
+    readonly lastSyncedAt: string | null;
+  }[];
+}
+
+export interface EdoAccessUpdate {
+  readonly expectedRevision: number;
+  readonly mode: EdoVisibility;
+  readonly departmentIds: readonly string[];
+}
+
+export interface EdoIncomingPage {
+  readonly data: readonly EdoIncomingLetter[];
+  readonly meta: { readonly page: number; readonly limit: number; readonly total: number };
+  readonly deadline_timezone_verified: boolean;
+  readonly visibility?: EdoVisibility;
+}
+
+export interface EdoIncomingDetail {
+  readonly data: EdoIncomingLetter;
+  readonly deadline_timezone_verified: boolean;
+  readonly visibility?: EdoVisibility;
+}
 
 export interface AIReferentIncomingLetter {
   readonly id: string;
@@ -1113,6 +1722,40 @@ export interface AIReferentReviewerBinding {
   readonly canApprove: boolean;
 }
 
+export type AIReferentIncomingMode = "none" | "assigned" | "all";
+export type AIReferentIncomingRuleMode = "default" | AIReferentIncomingMode;
+
+export interface AIReferentIncomingResponsible {
+  readonly agentId: string;
+  readonly externalId: string;
+}
+
+export interface AIReferentIncomingAccessRule {
+  readonly userId: string;
+  readonly mode: AIReferentIncomingRuleMode;
+  readonly effectiveMode: AIReferentIncomingMode;
+  readonly responsibles: readonly AIReferentIncomingResponsible[];
+  readonly revision: number;
+}
+
+export interface AIReferentIncomingAccess {
+  readonly rules: readonly AIReferentIncomingAccessRule[];
+  readonly responsibles: readonly (AIReferentIncomingResponsible & { readonly displayName: string })[];
+}
+
+export interface AIReferentIncomingAccessUpdate {
+  readonly expectedRevision: number;
+  readonly mode: AIReferentIncomingRuleMode;
+  readonly responsibles: readonly AIReferentIncomingResponsible[];
+}
+
+export interface AIReferentVisibility {
+  readonly incomingMode: AIReferentIncomingMode;
+  readonly canViewJournals: boolean;
+  readonly canManageVisibility: boolean;
+  readonly revision: number;
+}
+
 export interface AIReferentConfiguration {
   readonly revision: number;
   readonly updatedAt: string;
@@ -1128,6 +1771,7 @@ export interface AIReferentConfiguration {
 }
 
 export interface AIReferentAuthorityStatus {
+  readonly mailingEnabled?: boolean;
   readonly writable: boolean;
   readonly mode: "legacy" | "online" | "replay_required";
   readonly leaseUntil: string | null;
@@ -1144,7 +1788,12 @@ export interface AIReferentConfigurationUpdate {
   }[];
 }
 
-export type TelegramBotKey = "ai_referent" | "hisobot" | "takliflar" | "hudud_rating" | "ai_news_reader";
+export type TelegramBotKey = "ai_referent" | "hisobot" | "takliflar" | "hudud_rating" | "ai_news_reader" | "workspace_notifications";
+
+export interface WorkspaceNoticeTarget {
+  readonly section: WorkspaceSection;
+  readonly entityId: string;
+}
 
 export interface TelegramBotDescriptor {
   readonly key: TelegramBotKey;
@@ -1225,6 +1874,15 @@ export interface HisobotUnit {
   readonly memberCount: number;
 }
 
+export interface HisobotActivityDraft {
+  readonly reportDate: string;
+  readonly generatedAt: string;
+  readonly seenAt: string | null;
+  readonly content: string;
+  readonly activityCount: number;
+  readonly omittedCount: number;
+}
+
 export interface HisobotProfile {
   readonly telegramId: string;
   readonly fullName: string;
@@ -1232,6 +1890,8 @@ export interface HisobotProfile {
   readonly reportScope: "central" | "hudud";
   readonly regionName: string | null;
   readonly reportRequired: boolean;
+  readonly dayRequired: boolean;
+  readonly canManageReportingDays: boolean;
   readonly managementAccess: boolean;
   readonly absenceKind: "vacation" | "sick_leave" | "personal_time" | null;
   readonly today: string;
@@ -1239,10 +1899,19 @@ export interface HisobotProfile {
   readonly canSubmitUnit?: boolean;
   readonly windowOpensAt: string;
   readonly windowClosesAt: string;
+  readonly deadlineAt: string;
+  readonly isOverdue: boolean;
   readonly todayReport: HisobotReport | null;
   readonly unit?: HisobotUnit | null;
   readonly todayUnitReport?: HisobotUnitReport | null;
   readonly coveredByReport?: boolean;
+  readonly activityDraft?: HisobotActivityDraft | null;
+}
+
+export interface HisobotReportingDay {
+  readonly reportDate: string;
+  readonly forceRequired: boolean;
+  readonly required: boolean;
 }
 
 export interface AIReferentIncomingRegistry {
@@ -1321,8 +1990,10 @@ export interface TaskReturn {
 export interface WorkspaceTask {
   readonly id: string;
   readonly title: string;
+  readonly incomingDocumentId?: string | null;
   readonly description?: string;
   readonly project: string;
+  readonly projectId?: string | null;
   readonly authorId: string;
   readonly assigneeId: string;
   readonly dueLabel: string;
@@ -1346,6 +2017,26 @@ export interface WorkspaceTask {
   readonly comments: readonly TaskComment[];
   readonly dependencies: readonly TaskDependency[];
   readonly cycle?: TaskCycle | null;
+}
+
+export interface TaskHistoryEvent {
+  readonly id: string;
+  readonly kind: string;
+  readonly occurredAt: string;
+  readonly actorUserId?: string | null;
+  readonly actorName?: string | null;
+  readonly oldDueAt?: string | null;
+  readonly dueAt?: string | null;
+  readonly oldStatus?: string | null;
+  readonly status?: string | null;
+  readonly reasonCode?: string | null;
+  readonly reason?: string | null;
+}
+
+export interface TaskHistoryPage {
+  readonly events: readonly TaskHistoryEvent[];
+  readonly historyComplete: boolean;
+  readonly nextOffset?: number | null;
 }
 
 export interface TaskDeadlineRequest {
@@ -1377,6 +2068,8 @@ export interface WorkspaceTaskCreateInput {
   readonly title: string;
   readonly description?: string;
   readonly project?: string;
+  readonly projectId?: string | null;
+  readonly planIds?: readonly string[] | null;
   readonly assigneeId: string;
   readonly sourceMessageId?: string;
   readonly calendarEventId?: string;
@@ -1395,6 +2088,158 @@ export interface WorkspaceTaskCreateInput {
   readonly cycle?: TaskCycleInput | null;
 }
 
+export interface WorkspaceTaskUpdateInput {
+  readonly title: string;
+  readonly description: string;
+  readonly project: string;
+  readonly projectId?: string | null;
+  /** Omitted/null preserves links; an empty array removes all plan links. */
+  readonly planIds?: readonly string[] | null;
+  readonly assigneeId: string;
+  readonly priority: WorkspaceTask["priority"];
+  readonly dueAt?: string | null;
+}
+
+/** Pending imports may wait for the chair to select a primary assignee. */
+export type TaskProposalDraft = Omit<WorkspaceTaskCreateInput, "assigneeId"> & { readonly assigneeId?: string | null };
+
+export interface TaskProposal {
+  readonly id: string;
+  readonly creatorUserId: string;
+  readonly authorUserId: string;
+  readonly status: "pending" | "approved" | "rejected" | "cancelled";
+  readonly task: TaskProposalDraft;
+  readonly taskId: string | null;
+  readonly reason: string;
+  readonly createdAt: string;
+  readonly decidedAt: string | null;
+  readonly importBatchId?: string | null;
+  readonly importSourceKey?: string | null;
+}
+
+export interface TaskProposalWrite {
+  readonly requestId: string;
+  readonly authorUserId: string;
+  readonly task: WorkspaceTaskCreateInput;
+}
+
+export interface TaskProposalContext {
+  readonly chairmanAuthorId: string | null;
+}
+
+export interface TaskProposalImportContext {
+  readonly canImport: boolean;
+  readonly chairUserId: string | null;
+  readonly chairName: string | null;
+  readonly configurationError: string | null;
+}
+
+export interface TaskProposalImportRow {
+  readonly sourceKey: string;
+  readonly numberHint: string;
+  readonly title: string;
+  readonly description: string;
+  readonly assigneeHint: string;
+  readonly coexecutorHints: readonly string[];
+  readonly dueDateHint: string | null;
+  readonly dueAtHint: string | null;
+  readonly deadlineText: string;
+  readonly note: string;
+  readonly warnings: readonly string[];
+}
+
+export interface TaskProposalImportPreview {
+  readonly sourceName: string;
+  readonly rows: readonly TaskProposalImportRow[];
+}
+
+export interface TaskProposalImportWrite {
+  readonly requestId: string;
+  readonly authorUserId: string;
+  readonly sourceName: string;
+  readonly items: readonly { readonly sourceKey: string; readonly task: TaskProposalDraft }[];
+}
+
+export interface TaskProposalImportResult {
+  readonly batchId: string;
+  readonly proposals: readonly TaskProposal[];
+  readonly reused: boolean;
+}
+
+export interface TaskProjectOption {
+  readonly id: string;
+  readonly code: string;
+  readonly title: string;
+}
+
+export interface TaskPlan {
+  readonly id: string;
+  readonly title: string;
+  readonly kind: "work" | "regional" | "other";
+  readonly periodStart: string | null;
+  readonly periodEnd: string | null;
+  readonly ownerUserId: string;
+  readonly status: "active" | "completed";
+  readonly createdByUserId: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly taskIds: readonly string[];
+}
+
+export interface TaskPlanWrite {
+  readonly title: string;
+  readonly kind: TaskPlan["kind"];
+  readonly periodStart?: string | null;
+  readonly periodEnd?: string | null;
+  readonly ownerUserId?: string | null;
+}
+
+export interface TaskPlanImportRow {
+  readonly title: string;
+  readonly source: string;
+  readonly warning: string | null;
+  readonly assigneeHint?: string | null;
+  readonly coexecutorsHint?: string | null;
+  readonly groupKey?: string | null;
+  readonly dueDateHint?: string | null;
+  readonly deadlineText?: string | null;
+  readonly mechanismItems?: readonly string[];
+  readonly completedWorkText?: string | null;
+  readonly originalTitle?: string | null;
+  readonly responsibleText?: string | null;
+  readonly executorsText?: string | null;
+  readonly section?: string | null;
+  readonly greenCompletion?: boolean;
+  readonly deadlineNeedsReview?: boolean;
+}
+
+export interface TaskPlanImportPreview {
+  readonly suggestedTitle: string;
+  readonly rows: readonly TaskPlanImportRow[];
+  readonly annualWorkPlan?: boolean;
+}
+
+export interface TaskPlanImportItem {
+  readonly title: string;
+  readonly source: string;
+  readonly mode: "create" | "link";
+  readonly assigneeId?: string | null;
+  readonly coAssigneeIds?: readonly string[];
+  readonly observerIds?: readonly string[];
+  readonly dueAt?: string | null;
+  readonly taskId?: string | null;
+  readonly description?: string;
+  readonly checklist?: readonly string[];
+  readonly historicalCompleted?: boolean;
+}
+
+export interface TaskPlanImportConfirm {
+  readonly operationId: string;
+  readonly plan: TaskPlanWrite;
+  readonly items: readonly TaskPlanImportItem[];
+  readonly annualWorkPlan?: boolean;
+}
+
 export type EfficiencyHistoryCompleteness = "complete" | "partial" | "unavailable";
 
 export interface EfficiencyHistoryPoint {
@@ -1409,6 +2254,7 @@ export interface EmployeeEfficiency {
   readonly userId: string;
   readonly name: string;
   readonly jobTitle: string;
+  readonly avatarVersion?: string | null;
   readonly period: string;
   readonly timezone: string;
   readonly percentage?: number | null;
@@ -1528,6 +2374,8 @@ export interface ProjectHubProject {
   readonly managerUserId: string;
   readonly responsibleUserIds: readonly string[];
   readonly approverUserIds: readonly string[];
+  /** null/omitted: legacy route; []: chairman directly; otherwise sequential deputies. */
+  readonly paymentApproverUserIds?: readonly string[] | null;
   readonly startDate?: string | null;
   readonly endDate?: string | null;
   readonly budget: number;
@@ -1544,7 +2392,7 @@ export interface ProjectHubProject {
 export type ProjectHubProjectInput = Pick<ProjectHubProject,
   "code" | "title" | "description" | "managerUserId" | "responsibleUserIds" |
   "approverUserIds" | "startDate" | "endDate" | "budget" | "currency" |
-  "accessStatus" | "lifecycleStatus"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
+  "accessStatus" | "lifecycleStatus" | "paymentApproverUserIds"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
 
 export interface ProjectHubWorkstream {
   readonly id: string;
@@ -1570,6 +2418,7 @@ export interface ProjectHubItemAction {
 }
 
 export interface ProjectHubItem {
+  readonly schedulePending?: boolean;
   readonly id: string;
   readonly projectId: string;
   readonly workstreamId: string;
@@ -1625,39 +2474,114 @@ export interface ProjectHubRequest {
 
 export interface ProjectHubOverview {
   readonly projects: readonly ProjectHubProject[];
+  readonly pagination?: ProjectHubPagination;
+  readonly portfolio?: ProjectHubPortfolioSummary;
+  readonly summaries?: readonly ProjectHubProjectSummary[];
+  readonly detailProjectId?: string | null;
+  readonly canImportDocuments?: boolean;
+  readonly canCreate?: boolean;
+  readonly canAdmin?: boolean;
+  readonly canWrite?: boolean;
   readonly workstreams: readonly ProjectHubWorkstream[];
   readonly items: readonly ProjectHubItem[];
   readonly requests: readonly ProjectHubRequest[];
 }
 
-export type TripStage = "launch" | "manager_approval" | "hr" | "approved" | "rejected";
-export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected";
-export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit" | "move";
+export type {
+  ProjectHubPageOptions, ProjectHubPagination, ProjectHubPortfolioBudget,
+  ProjectHubPortfolioCounts, ProjectHubPortfolioDeadline, ProjectHubPortfolioMember,
+  ProjectHubPortfolioSummary,
+} from "./project-hub-page";
+
+export type TripStage = "launch" | "deputy_approval" | "manager_approval" | "hr" | "approved" | "rejected";
+export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected" | "annulled";
+export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit" | "move" | "withdraw" | "annul" | "complete"
+  | "update_order_details"
+  | "revise_order" | "approve_revision" | "complete_revision" | "cancel_revision";
+
+export interface TripCertificateMark {
+  readonly departurePlace: string;
+  readonly departureDate: string | null;
+  readonly arrivalPlace: string;
+  readonly arrivalDate: string | null;
+}
+
+export interface TripCertificateState {
+  readonly orderVersion: string;
+  readonly revision: number;
+  readonly marks: readonly TripCertificateMark[];
+}
+
+export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived" | "certificate";
+
+export interface TripDocumentVersion {
+  readonly id: string;
+  readonly kind: "order" | "resolution" | "brief";
+  readonly number: string;
+  readonly series: string;
+  readonly issued: string;
+  readonly createdAt: string;
+}
+
+export interface TripOrderInput {
+  readonly orderNumber: string;
+  readonly orderSeries: string;
+  readonly orderPurpose: string;
+  readonly orderDate?: string;
+}
 
 export interface TripActionHistory {
   readonly id: string;
   readonly actorUserId: string;
   readonly fromStage?: TripStage | null;
   readonly toStage: TripStage;
-  readonly action: "created" | TripAction;
+  readonly action: "created" | "deleted" | TripAction;
   readonly comment?: string | null;
   readonly createdAt: string;
 }
 
 export interface TripRequest {
+  readonly hrProcessingRequired?: boolean;
+  readonly hrProcessorUserId?: string | null;
+  readonly hasResolution?: boolean;
+  readonly resolutionAt?: string | null;
+  readonly orderSeries?: string;
+  readonly orderPurpose?: string;
+  readonly orderManuallyRegistered?: boolean;
+  readonly orderRevisionStage?: "chair" | "hr" | null;
+  readonly orderRevisionHrUserId?: string | null;
+  readonly documentVersions?: readonly TripDocumentVersion[];
   readonly id: string;
   readonly number: string;
   readonly requesterUserId: string;
+  readonly workflowVersion?: number;
   readonly purpose: string;
   readonly destination: string;
   readonly startDate: string;
   readonly endDate: string;
   readonly employeeIds: readonly string[];
+  readonly briefText?: string;
+  readonly briefFormat?: "manual" | "generated" | "edited";
+  readonly briefFontSize?: number;
+  readonly briefFontWeight?: "regular" | "bold";
+  readonly expenseSource?: string;
+  readonly briefAttachmentName?: string | null;
+  readonly briefAttachmentType?: string | null;
+  readonly briefAttachmentSize?: number | null;
+  readonly originalSignatureConfirmed?: boolean;
+  readonly hasEmployeeSignature?: boolean;
+  readonly hasSignedBrief?: boolean;
+  readonly orderNumber?: string | null;
+  readonly orderIssuedAt?: string | null;
+  readonly hasOrderPdf?: boolean;
+  readonly hasTravelCertificate?: boolean;
+  readonly canEditTravelCertificate?: boolean;
   readonly stage: TripStage;
   readonly stageLabel: string;
   readonly status: TripStatus;
   readonly statusLabel: string;
   readonly canEdit: boolean;
+  readonly canDelete?: boolean;
   readonly allowedActions: readonly TripAction[];
   readonly chatId?: string | null;
   readonly actions: readonly TripActionHistory[];
@@ -1673,6 +2597,11 @@ export interface TripRequestInput {
   readonly startDate: string;
   readonly endDate: string;
   readonly employeeIds: readonly string[];
+  readonly briefText?: string;
+  readonly briefFormat?: "manual" | "generated" | "edited";
+  readonly briefFontSize?: number;
+  readonly briefFontWeight?: "regular" | "bold";
+  readonly expenseSource?: string;
 }
 
 export type ApprovalNodeKind =
@@ -1749,9 +2678,15 @@ export interface ApprovalDeadlineControl {
 }
 
 export interface PaymentRequestDetails {
+  readonly budgetArticleId?: string | null;
+  readonly budgetArticleTitle?: string;
   readonly transferType?: "Гонорар (с расчетом)" | "Конвертация" | "Другие услуги" | null;
   readonly projectName: string;
   readonly projectCode: string;
+  readonly projectId?: string | null;
+  readonly workstreamId?: string | null;
+  readonly projectItemId?: string | null;
+  readonly calendarEventId?: string | null;
   readonly sourceAccount: string;
   readonly destinationAccount: string;
   readonly requestPriority: "normal" | "urgent";
@@ -1766,6 +2701,17 @@ export interface PaymentRequestDetails {
   readonly responsibleUserId?: string | null;
 }
 
+export interface PaymentProjectTargets {
+  readonly budgetArticles?: readonly ProjectBudgetArticle[];
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string;
+    readonly paymentApproverUserIds?: readonly string[] | null;
+    readonly accessStatus?: "open" | "closed";
+    readonly lifecycleStatus?: "active" | "completed" }[];
+  readonly workstreams: readonly { readonly id: string; readonly projectId: string; readonly title: string }[];
+  readonly items: readonly { readonly id: string; readonly projectId: string; readonly workstreamId: string;
+    readonly kind: "task" | "event"; readonly title: string }[];
+}
+
 export interface ApprovalRequestSummary {
   readonly id: string;
   readonly workflowId?: string;
@@ -1775,6 +2721,9 @@ export interface ApprovalRequestSummary {
   readonly currency: string;
   readonly status: ApprovalStatus;
   readonly statusLabel: string;
+  readonly routeVariant?: "subsidy" | null;
+  readonly paymentApprovalRoute?: readonly { readonly userId: string; readonly name: string }[] | null;
+  readonly paymentApprovalStep?: number;
   readonly activeNodeKeys: readonly string[];
   readonly activeStages: readonly ApprovalStage[];
   readonly stageLabel: string;
@@ -1823,23 +2772,84 @@ export interface WorkflowDefinition {
   readonly edges: readonly WorkflowEdgeDefinition[];
 }
 
+export type ApprovalArchiveStatus = "completed" | "cancelled" | "finished";
+
+export type ApprovalArchiveScope = "all" | "mine";
+
+export interface ArchivePage<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly offset: number;
+}
+
+export type TripMapEntry = Pick<
+  TripRequest,
+  "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
+>;
+
+export interface PaymentArchiveYearTotal {
+  readonly year: number;
+  readonly status: "completed" | "cancelled";
+  readonly currency: string;
+  readonly amount: string;
+}
+
+export interface PaymentArchiveYears {
+  readonly currentYear: number;
+  readonly totals: readonly PaymentArchiveYearTotal[];
+}
+
+export interface ApprovalArchiveCounts {
+  readonly completed: number;
+  readonly cancelled: number;
+}
+
+export interface WorkspaceApprovalArchiveCounts {
+  readonly payments: ApprovalArchiveCounts;
+  readonly trips: ApprovalArchiveCounts;
+}
+
+export interface ApprovalRequestDetail {
+  readonly request: ApprovalRequestSummary;
+  readonly attachments: readonly WorkspaceAttachment[];
+}
+
+export interface ApprovalRequestLink {
+  readonly id: string;
+  readonly title: string;
+  readonly number: string;
+  readonly statusLabel: string;
+  readonly stageLabel: string;
+  readonly calendarEventId?: string | null;
+  readonly details: Pick<PaymentRequestDetails, "projectId" | "workstreamId" | "projectItemId">;
+}
+
 export interface WorkspaceBootstrap {
   readonly personalPreferences: PersonalPreferences;
   readonly currentUser: WorkspacePerson;
   readonly moduleAccess: readonly EffectiveModuleAccess[];
   readonly canCreatePaymentRequests: boolean;
+  /** Older APIs omit this capability, so bulk invitations remain hidden. */
+  readonly canInviteCalendarAudience?: boolean;
+  readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
   readonly chats: readonly ChatSummary[];
+  readonly messageHistoryPaged?: boolean;
   readonly messages: readonly ChatMessage[];
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];
   readonly absenceRequests: readonly AbsenceRequest[];
   readonly presenceSummary: readonly PresenceSummaryItem[];
+  /** Explicit open workday sessions; older servers omit the avatar signal. */
+  readonly workingUserIds?: readonly string[];
   readonly feedPosts: readonly FeedPost[];
   readonly calendarEvents: readonly CalendarEvent[];
   readonly notifications: readonly WorkspaceNotification[];
@@ -1914,3 +2924,6 @@ export interface DesktopUpdatePolicy {
   readonly updatedAt: string | null;
   readonly release: DesktopRelease | null;
 }
+export type { HiringFields, HiringSignatureBox, HiringSummary, HiringDetail, HiringRegistry,
+  HiringActionName, HiringActionRequest, HiringDocumentKind, IdentityRecognition } from "./hr-hiring";
+export type { ReleaseReadState, ReleaseReadInput } from "./release-history";

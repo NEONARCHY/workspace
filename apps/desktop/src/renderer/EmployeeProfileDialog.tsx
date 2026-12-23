@@ -1,3 +1,7 @@
+import { formatRussianDate } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { DossierProfileEntry } from "./DossierProfileEntry";
+import { LoadingSkeleton } from "./LoadingSkeleton";
 import {
   Button,
   DialogBody,
@@ -9,7 +13,6 @@ import {
   Popover,
   PopoverSurface,
   PopoverTrigger,
-  Spinner,
   Tooltip,
 } from "@fluentui/react-components";
 import {
@@ -37,8 +40,8 @@ import type {
   EmployeeEfficiency,
   WorkspacePerson,
 } from "@yuksalish/contracts";
-import { SlidingSegmented } from "./SlidingSegmented";
 import { ProfileAvatar } from "./ProfileAvatar";
+import { employeeDisplayName } from "./employee-display-name";
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import { RecognitionBadgeArtwork, prewarmRecognitionArtwork } from "./RecognitionBadgeArtwork";
 import { getPreparedProfile, invalidatePreparedProfile, loadPreparedProfile, loadPreparedProfileEfficiency } from "./profile-preload";
@@ -90,7 +93,7 @@ function groupRewards(rewards: readonly EmployeeReward[], catalog: readonly Empl
 }
 
 function issuedAt(value: string) {
-  return new Date(value).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+  return formatRussianDate(new Date(value), { day: "numeric", month: "long", year: "numeric" });
 }
 
 function countLabel(value: number, forms: readonly [string, string, string]): string {
@@ -376,6 +379,7 @@ export function EmployeeProfileDialog({
   open,
   onOpenChange,
   people = [],
+  showFullName = false,
   onOpenPersonProfile,
   onOpenChat,
   onOpenTask,
@@ -386,6 +390,7 @@ export function EmployeeProfileDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly people?: readonly WorkspacePerson[];
+  readonly showFullName?: boolean;
   readonly onOpenPersonProfile?: (userId: string) => void;
   readonly onOpenChat?: (userId: string) => Promise<void>;
   readonly onOpenTask?: (taskId: string) => void;
@@ -501,7 +506,7 @@ export function EmployeeProfileDialog({
     if (!open || !profile) return;
     return prewarmRecognitionArtwork([
       ...profile.achievements.filter((item) => item.unlocked).slice(-4).map((item) => item.iconKey),
-      ...profile.rewards.map((item) => item.iconKey), ...profile.achievements.map((item) => item.iconKey),
+      ...profile.rewards.slice(0, 3).map((item) => item.iconKey),
     ]);
   }, [open, profile]);
 
@@ -646,16 +651,17 @@ export function EmployeeProfileDialog({
             action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть профиль" onClick={() => onOpenChange(false)} />}
           >{personalShown ? "Моя эффективность" : "Профиль сотрудника"}</DialogTitle>
           <DialogContent ref={profileContentRef}>
-            {!profile && !error ? <div className="employee-profile-loading"><Spinner label="Загружаем профиль" /></div> : null}
-            {error && !profile ? <div className="employee-profile-error" role="alert">{error}</div> : null}
+            {!profile && !error ? <LoadingSkeleton layout="profile" label="Загружаем профиль" /> : null}
+            {error && !profile ? <WorkspaceNotice tone="error" className="employee-profile-error" role="alert">{error}</WorkspaceNotice> : null}
             {profile && personalShown ? <PersonalEfficiencyView token={token} onBack={() => setPersonalUserId(undefined)} onOpenTask={onOpenTask ? (taskId) => { onOpenTask(taskId); onOpenChange(false); } : undefined} /> : profile ? <div className="employee-profile-shell">
               <div ref={profileHeaderRef} className="employee-profile-sticky">
                 <header className="employee-profile-hero">
-                  <ProfileAvatar person={profile.person} token={token} size={72} />
+                  <ProfileAvatar person={profile.person} token={token} size={128} />
                   <div className="employee-profile-identity">
                     <span className="employee-profile-eyebrow">Рабочий профиль</span>
-                    <h2>{profile.person.name}</h2>
+                    <h2>{showFullName ? profile.person.name : employeeDisplayName(profile.person.name)}</h2>
                     <p>{profile.person.jobTitle ?? "Должность не указана"}</p>
+                    <DossierProfileEntry key={`${token}:${profile.person.id}`} token={token} userId={profile.person.id} people={people} />
                     {profile.departmentName ? <small className="employee-profile-department">{profile.departmentName}</small> : null}
                     {profile.person.id === currentUserId ? <Button ref={personalTriggerRef} className="employee-profile-chat-action" size="small" icon={<DataTrending24Regular />} onClick={() => {
                       profileScrollRef.current = profileContentRef.current?.scrollTop ?? 0;
@@ -685,9 +691,9 @@ export function EmployeeProfileDialog({
                     <small>{countLabel(unlocked.length, ["достижение", "достижения", "достижений"])}</small>
                   </div>
                 </header>
-                {chatError?.userId === profile.person.id ? <p className="employee-profile-chat-error" role="alert">{chatError.message}</p> : null}
+                {chatError?.userId === profile.person.id ? <WorkspaceNotice tone="error" className="employee-profile-chat-error" role="alert">{chatError.message}</WorkspaceNotice> : null}
 
-                <SlidingSegmented as="nav" className="employee-profile-tabs employee-scope-switch" aria-label="Навигация по профилю">
+                <nav className="employee-profile-tabs employee-scope-switch" aria-label="Навигация по профилю">
                   {(["overview", "rewards", "achievements"] as const).map((key) => <button
                     type="button"
                     key={key}
@@ -696,11 +702,11 @@ export function EmployeeProfileDialog({
                     aria-controls={`employee-profile-${key}`}
                     onClick={() => navigateTo(key)}
                   >{{ overview: "Обзор", rewards: "Награды", achievements: "Достижения" }[key]}</button>)}
-                </SlidingSegmented>
+                </nav>
               </div>
 
               <section ref={overviewRef} id="employee-profile-overview" className="employee-profile-overview" aria-label="Обзор">
-                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>с {new Date(`${profile.employmentDate}T00:00:00`).toLocaleDateString("ru-RU")}</small> : null}</article>
+                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>с {formatRussianDate(new Date(`${profile.employmentDate}T00:00:00`))}</small> : null}</article>
                 <article><span>Активные задачи</span><strong>{profile.activeTaskCount == null ? "Скрыто" : profile.activeTaskCount}</strong><small>{profile.activeTaskCountVisible ? "Видно всем сотрудникам" : "Видимость отключена администратором"}</small></article>
                 <article><span>Награды коллег</span><strong>{profile.rewards.length}</strong><small>{rewardGroups.length} видов · выдаются сотрудниками</small></article>
                 <article className="employee-profile-efficiency" aria-busy={efficiencyLoading}>
@@ -747,7 +753,7 @@ export function EmployeeProfileDialog({
                     {profile.rewardCatalog.map((option) => <RewardCatalogOption key={option.iconKey} option={option} selected={rewardIcon === option.iconKey} onSelect={() => setRewardIcon(option.iconKey)} />)}
                   </div>
                   <Field label="Повод · необязательно" hint="Например, после завершения проекта или конкретной задачи"><Input maxLength={240} value={rewardContext} onChange={(_, data) => setRewardContext(data.value)} placeholder="Что хочется отметить именно сейчас?" /></Field>
-                  {error ? <p className="reward-composer-error" role="alert">{error}</p> : null}
+                  {error ? <WorkspaceNotice tone="error" className="reward-composer-error" role="alert">{error}</WorkspaceNotice> : null}
                   <div className="reward-composer-actions"><Button disabled={rewardBusy} onClick={() => { setRewardOpen(false); setErrorState(undefined); }}>Отмена</Button><Button appearance="primary" disabled={rewardBusy || !profile.rewardCatalog.some((item) => item.iconKey === rewardIcon)} onClick={() => void submitReward()}>{rewardBusy ? "Сохраняем…" : "Выдать награду"}</Button></div>
         </div> : null}
       </DialogContent></DialogBody></DialogSurface>

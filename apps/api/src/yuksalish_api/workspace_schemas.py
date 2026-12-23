@@ -1,8 +1,9 @@
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 def to_camel(value: str) -> str:
@@ -12,6 +13,53 @@ def to_camel(value: str) -> str:
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+ApprovalArchiveStatus = Literal["completed", "cancelled", "finished"]
+ApprovalArchiveScope = Literal["all", "mine"]
+ArchiveItem = TypeVar("ArchiveItem")
+
+
+class ArchivePage(ApiModel, Generic[ArchiveItem]):
+    items: list[ArchiveItem]
+    total: int
+    offset: int
+
+
+class ApprovalArchiveCounts(ApiModel):
+    completed: int = 0
+    cancelled: int = 0
+
+
+class PaymentArchiveYearTotal(ApiModel):
+    year: int
+    status: Literal["completed", "cancelled"]
+    currency: str
+    amount: str
+
+
+class PaymentArchiveYears(ApiModel):
+    current_year: int
+    totals: list[PaymentArchiveYearTotal]
+
+
+class WorkspaceApprovalArchiveCounts(ApiModel):
+    payments: ApprovalArchiveCounts
+    trips: ApprovalArchiveCounts
+
+
+class TripMapEntry(ApiModel):
+    id: str
+    number: str
+    status: Literal["approved"]
+    destination: str
+    start_date: date
+    end_date: date
+    employee_ids: list[str]
+
+
+class TripMapResponse(ApiModel):
+    items: list[TripMapEntry]
 
 
 class PersonResponse(ApiModel):
@@ -26,6 +74,7 @@ class PersonResponse(ApiModel):
     color: str
     status: Literal["pending", "active", "blocked", "archived"]
     avatar_version: str | None = None
+    admin_mode_enabled: bool | None = None
 
 
 class ProfileAvatarResponse(ApiModel):
@@ -76,8 +125,18 @@ class ChatMemberResponse(ApiModel):
 
 
 ChatAvatarIconKey = Literal[
-    "team", "plane", "project", "briefcase", "building", "globe",
-    "calendar", "document", "target", "compass", "star", "sparkles",
+    "team",
+    "plane",
+    "project",
+    "briefcase",
+    "building",
+    "globe",
+    "calendar",
+    "document",
+    "target",
+    "compass",
+    "star",
+    "sparkles",
 ]
 
 
@@ -140,10 +199,13 @@ class ChatSummaryResponse(ApiModel):
     context_id: str | None = None
     preview: str
     time: str
+    last_message_at: datetime | None = None
     unread: int
+    first_unread_message_id: str | None = None
     description: str = ""
     owner_id: str | None = None
     can_delete: bool = False
+    can_leave: bool = False
     avatar_icon_key: ChatAvatarIconKey | None = None
     can_edit_avatar: bool = False
     members: list[ChatMemberResponse] = Field(default_factory=list)
@@ -157,17 +219,104 @@ class MessageReactionResponse(ApiModel):
     reactor_user_ids: list[str] = Field(default_factory=list)
 
 
+class ForwardedContentResponse(ApiModel):
+    kind: Literal["message", "feed"]
+    author_id: str | None
+    author_name: str
+    post_id: str | None = None
+    title: str | None = None
+    available: bool = True
+
+
+class ForwardMessageRequest(ApiModel):
+    request_id: UUID
+    kind: Literal["message", "feed"]
+    source_id: UUID
+
+
+class ZoomInvitationParticipant(ApiModel):
+    user_id: str
+    response: Literal["pending", "accepted", "declined"] = "pending"
+
+
+class ZoomInvitationResponse(ApiModel):
+    meeting_id: str
+    topic: str
+    starts_at: datetime
+    ends_at: datetime
+    timezone: str
+    status: str
+    organizer_id: str | None
+    participants: list[ZoomInvitationParticipant] = Field(default_factory=list)
+    join_url: str | None = None
+    passcode: str | None = None
+    response: Literal["pending", "accepted", "declined"] | None = None
+    can_respond: bool = False
+    available: bool = True
+
+
+class ZoomInvitationReplyRequest(ApiModel):
+    response: Literal["accepted", "declined"]
+
+
+class MessageEntity(ApiModel):
+    type: Literal["bold", "italic", "underline", "strikethrough", "code", "quote", "link"]
+    offset: int = Field(ge=0, strict=True)
+    length: int = Field(gt=0, strict=True)
+    url: str | None = Field(default=None, max_length=2048)
+
+    @model_validator(mode="after")
+    def safe_link(self) -> "MessageEntity":
+        if self.type == "link":
+            try:
+                parts = urlsplit(self.url or "")
+                valid = parts.scheme.lower() in {"https", "http"} and bool(parts.hostname)
+            except ValueError:
+                valid = False
+            if not valid or any(ord(c) <= 32 for c in (self.url or "")):
+                raise ValueError("Link must be an absolute HTTP(S) URL")
+        elif self.url is not None:
+            raise ValueError("Only link entities may contain a URL")
+        return self
+
+
+class MessageQuote(ApiModel):
+    offset: int = Field(ge=0, strict=True)
+    text: str = Field(min_length=1, max_length=4096)
+
+    @field_validator("text")
+    @classmethod
+    def valid_unicode(cls, value: str) -> str:
+        value.encode("utf-16-le")
+        return value
+
+
+class MessageReadReceiptResponse(ApiModel):
+    user_id: str
+    name: str
+    read_at: datetime
+
+
 class ChatMessageResponse(ApiModel):
+    entities: list[MessageEntity] = Field(default_factory=list)
+    reply_quote: MessageQuote | None = None
+    pin_protected: bool = False
+    pin_hidden_for_me: bool = False
+    can_unpin_for_self: bool = False
+    can_unpin_for_all: bool = False
     id: str
     chat_id: str
     author_id: str
     body: str
-    system_kind: Literal[
-        "member_left", "ownership_transferred", "task_deadline_request"
-    ] | None = None
+    forwarded: ForwardedContentResponse | None = None
+    zoom_invitation: ZoomInvitationResponse | None = None
+    system_kind: Literal["member_left", "ownership_transferred", "task_deadline_request"] | None = (
+        None
+    )
     time: str
     created_at: datetime
     own: bool
+    read_by_recipient: bool = False
     reply_to_message_id: str | None = None
     mention_user_ids: list[str] = Field(default_factory=list)
     edited_at: datetime | None = None
@@ -194,7 +343,12 @@ class LinkPreviewResponse(ApiModel):
 
 
 AttachmentOwnerType = Literal[
-    "message", "task", "approval_request", "absence", "ai_referent_letter",
+    "grant",
+    "message",
+    "task",
+    "approval_request",
+    "absence",
+    "ai_referent_letter",
     "project_funding_request",
 ]
 
@@ -212,10 +366,46 @@ class AttachmentResponse(ApiModel):
     media_kind: Literal["file", "voice"] = "file"
     media_duration_ms: int | None = Field(default=None, ge=500, le=600_000)
     media_codec: Literal["opus"] | None = None
+    image_width: int | None = Field(default=None, ge=1, le=100_000)
+    image_height: int | None = Field(default=None, ge=1, le=100_000)
     created_at: datetime
 
 
+CHAT_MESSAGE_PAGE_SIZE = 15
+CHAT_MESSAGE_PREVIEW_LENGTH = 240
+CHAT_MESSAGE_PIN_LIMIT = 50
+CHAT_MESSAGE_SEARCH_CHAT_LIMIT = 1000
+
+
+class ChatMessagePreview(ApiModel):
+    id: str
+    chat_id: str
+    author_id: str
+    body: str = Field(max_length=CHAT_MESSAGE_PREVIEW_LENGTH)
+    time: str
+    created_at: datetime
+    pinned_at: datetime | None = None
+    is_pinned: bool = False
+    pin_hidden_for_me: bool = False
+    attachment_name: str | None = None
+
+
+class ChatMessagePageResponse(ApiModel):
+    messages: list[ChatMessageResponse] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+    attachments: list[AttachmentResponse]
+    has_older: bool
+    has_newer: bool
+    pins: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PIN_LIMIT)
+    reply_previews: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+
+
+class ChatMessageSearchResponse(ApiModel):
+    chat_ids: list[str] = Field(max_length=CHAT_MESSAGE_SEARCH_CHAT_LIMIT)
+
+
 class SendMessageRequest(ApiModel):
+    entities: list[MessageEntity] = Field(default_factory=list, max_length=128)
+    reply_quote: MessageQuote | None = None
     body: str = Field(min_length=1, max_length=20_000)
     reply_to_message_id: UUID | None = None
     mention_user_ids: list[UUID] = Field(default_factory=list, max_length=100)
@@ -227,6 +417,23 @@ class SendMessageRequest(ApiModel):
         if not stripped:
             raise ValueError("Message must not be blank")
         return stripped
+
+    @model_validator(mode="after")
+    def valid_rich_text(self) -> "SendMessageRequest":
+        # JS selections use UTF-16, not Python code-point offsets. No split emoji.
+        boundaries = {0}
+        size = 0
+        for char in self.body:
+            size += len(char.encode("utf-16-le")) // 2
+            boundaries.add(size)
+        if size > 20_000:
+            raise ValueError("Message is too long")
+        for entity in self.entities:
+            if entity.offset not in boundaries or entity.offset + entity.length not in boundaries:
+                raise ValueError("Formatting range is outside the message or splits a character")
+        if self.reply_quote and self.reply_to_message_id is None:
+            raise ValueError("A quote requires a reply message")
+        return self
 
 
 class EditMessageRequest(SendMessageRequest):
@@ -243,6 +450,13 @@ class MessageReactionRequest(ApiModel):
 
 class PinMessageRequest(ApiModel):
     pinned: bool
+    scope: Literal["all", "self"] = "all"
+
+    @model_validator(mode="after")
+    def valid_scope(self) -> "PinMessageRequest":
+        if self.scope == "self" and self.pinned:
+            raise ValueError("Personal scope only hides an existing pin")
+        return self
 
 
 TaskStatus = Literal[
@@ -323,11 +537,32 @@ class TaskDeadlineRequestResponse(ApiModel):
     created_at: datetime
 
 
+class TaskHistoryEventResponse(ApiModel):
+    id: str
+    kind: str
+    occurred_at: datetime
+    actor_user_id: str | None = None
+    actor_name: str | None = None
+    old_due_at: datetime | None = None
+    due_at: datetime | None = None
+    old_status: str | None = None
+    status: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+
+
+class TaskHistoryResponse(ApiModel):
+    events: list[TaskHistoryEventResponse]
+    history_complete: bool
+    next_offset: int | None = None
+
+
 class TaskResponse(ApiModel):
     id: str
     title: str
     description: str
     project: str
+    project_id: str | None = None
     author_id: str
     assignee_id: str
     due_label: str
@@ -338,6 +573,7 @@ class TaskResponse(ApiModel):
     checklist_done: int = 0
     checklist_total: int = 0
     source_message_id: str | None = None
+    incoming_document_id: str | None = None
     calendar_event_id: str | None = None
     result_text: str | None = None
     parent_task_id: str | None = None
@@ -351,6 +587,12 @@ class TaskResponse(ApiModel):
     comments: list[TaskCommentResponse] = Field(default_factory=list)
     dependencies: list[TaskDependencyResponse] = Field(default_factory=list)
     cycle: TaskCycleResponse | None = None
+
+
+class TaskProjectOption(ApiModel):
+    id: str
+    code: str
+    title: str
 
 
 class TaskCreateParticipantRequest(ApiModel):
@@ -411,7 +653,9 @@ class TaskCreateCycleRequest(ApiModel):
 class CreateTaskRequest(ApiModel):
     title: str = Field(min_length=1, max_length=240)
     description: str = Field(default="", max_length=20_000)
-    project: str = Field(default="Без проекта", max_length=96)
+    project: str = Field(default="Без проекта", max_length=240)
+    project_id: str | None = None
+    plan_ids: list[UUID] | None = Field(default=None, max_length=100)
     assignee_id: str | None = None
     source_message_id: str | None = None
     calendar_event_id: str | None = None
@@ -435,7 +679,9 @@ class CreateTaskRequest(ApiModel):
 class UpdateTaskRequest(ApiModel):
     title: str = Field(min_length=1, max_length=240)
     description: str = Field(default="", max_length=20_000)
-    project: str = Field(default="Без проекта", max_length=96)
+    project: str = Field(default="Без проекта", max_length=240)
+    project_id: str | None = None
+    plan_ids: list[UUID] | None = Field(default=None, max_length=100)
     assignee_id: str
     priority: Literal["low", "normal", "high", "urgent"] = "normal"
     due_at: datetime | None = None
@@ -512,6 +758,15 @@ class ReturnTaskForRevisionRequest(ApiModel):
         return self
 
 
+class ReopenTaskRequest(ApiModel):
+    reason: str = Field(min_length=1, max_length=2_000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def strip_reason(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
 class TaskEfficiencyExclusionRequest(ApiModel):
     excluded: bool
     reason_code: TaskEfficiencyExclusionReason | None = None
@@ -541,6 +796,7 @@ class EmployeeEfficiencyResponse(ApiModel):
     user_id: str
     name: str
     job_title: str
+    avatar_version: str | None = None
     period: str
     timezone: str
     percentage: float | None
@@ -715,6 +971,8 @@ class ApprovalDeadlineControlResponse(ApiModel):
 
 
 class PaymentRequestDetails(ApiModel):
+    budget_article_id: str | None = None
+    budget_article_title: str = Field(default="", max_length=500)
     transfer_type: (
         Literal[
             "Гонорар (с расчетом)",  # noqa: RUF001 - Cyrillic enum value
@@ -725,6 +983,10 @@ class PaymentRequestDetails(ApiModel):
     ) = None
     project_name: str = Field(default="", max_length=240)
     project_code: str = Field(default="", max_length=96)
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
+    calendar_event_id: str | None = None
     source_account: str = Field(default="", max_length=500)
     destination_account: str = Field(default="", max_length=500)
     request_priority: Literal["normal", "urgent"] = "normal"
@@ -757,6 +1019,11 @@ class PaymentRequestDetails(ApiModel):
         return value
 
 
+class PaymentRouteApprover(ApiModel):
+    user_id: str
+    name: str
+
+
 class ApprovalRequestResponse(ApiModel):
     id: str
     workflow_id: str
@@ -766,6 +1033,9 @@ class ApprovalRequestResponse(ApiModel):
     currency: str
     status: ApprovalStatus
     status_label: str
+    route_variant: Literal["subsidy"] | None = None
+    payment_approval_route: list[PaymentRouteApprover] | None = None
+    payment_approval_step: int = 0
     active_node_keys: list[str]
     active_stages: list[ApprovalStageResponse] = Field(default_factory=list)
     stage_label: str
@@ -799,11 +1069,10 @@ class ApprovalRequestVersionResponse(ApiModel):
 
 class CreateApprovalRequest(PaymentRequestDetails):
     title: str = Field(min_length=1, max_length=240)
-    amount: int = Field(gt=0)
+    amount: int = Field(gt=0, le=9_007_199_254_740_991)
     currency: str = Field(default="UZS", min_length=3, max_length=3)
     purpose: str = Field(default="", max_length=20_000)
     source_task_id: str | None = None
-    calendar_event_id: str | None = None
 
     @field_validator("title")
     @classmethod
@@ -813,10 +1082,20 @@ class CreateApprovalRequest(PaymentRequestDetails):
             raise ValueError("Title must not be blank")
         return stripped
 
+    @model_validator(mode="after")
+    def event_payment_needs_calendar_event(self) -> "CreateApprovalRequest":
+        if self.payment_purpose == "Мероприятия" and not self.calendar_event_id:
+            raise ValueError("Select a calendar meeting or event for event payments")
+        return self
+
+
+class SubmitApprovalRequest(CreateApprovalRequest):
+    request_id: UUID
+
 
 class UpdateApprovalRequest(PaymentRequestDetails):
     title: str = Field(min_length=1, max_length=240)
-    amount: int = Field(gt=0)
+    amount: int = Field(gt=0, le=9_007_199_254_740_991)
     currency: str = Field(default="UZS", min_length=3, max_length=3)
     purpose: str = Field(default="", max_length=20_000)
     change_comment: str | None = Field(default=None, max_length=4000)
@@ -964,13 +1243,173 @@ class ChangeProjectStageRequest(ApiModel):
     comment: str = Field(default="", max_length=4000)
 
 
-TripStage = Literal["launch", "manager_approval", "hr", "approved", "rejected"]
-TripStatus = Literal["draft", "running", "needs_revision", "approved", "rejected"]
-TripAction = Literal["submit", "approve", "return", "reject", "resubmit", "move"]
+TripStage = Literal[
+    "launch",
+    "deputy_approval",
+    "manager_approval",
+    "hr",
+    "approved",
+    "rejected",
+]
+TripStatus = Literal["draft", "running", "needs_revision", "approved", "rejected", "annulled"]
+TripAction = Literal[
+    "submit",
+    "approve",
+    "return",
+    "reject",
+    "resubmit",
+    "move",
+    "withdraw",
+    "annul",
+    "complete",
+    "revise_order",
+    "update_order_details",
+    "approve_revision",
+    "complete_revision",
+    "cancel_revision",
+]
 
 AbsenceKind = Literal["vacation", "personal_time", "late_arrival", "sick_leave", "business_event"]
 AbsenceStatus = Literal["draft", "pending", "approved", "acknowledged", "rejected", "cancelled"]
 AbsenceAction = Literal["submit", "approve", "acknowledge", "reject", "cancel"]
+
+LeaveStatus = Literal[
+    "pending_hr", "pending_deputy", "needs_revision", "approved", "rejected", "withdrawn"
+]
+LeaveDecision = Literal["approve", "return", "reject"]
+
+
+class LeaveActionHistoryResponse(ApiModel):
+    id: str
+    actor_user_id: str
+    from_status: LeaveStatus | None
+    to_status: LeaveStatus
+    action: Literal[
+        "created", "revised", "hr_corrected", "hr_approved", "deputy_approved",
+        "returned", "rejected", "withdrawn"
+    ]
+    comment: str | None
+    created_at: datetime
+
+
+class LeaveRequestResponse(ApiModel):
+    id: str
+    requester_user_id: str
+    application_text: str
+    requested_starts_on: date
+    requested_ends_on: date | None
+    starts_on: date | None
+    ends_on: date | None
+    work_year_starts_on: date | None
+    work_year_ends_on: date | None
+    calendar_days: int | None
+    paid_days: int | None
+    tenure_additional_days: int | None
+    organization_employment_date: date | None
+    return_on: date | None
+    accounting_officer: str | None
+    order_employee_name: str | None
+    order_job_title: str | None
+    order_signer_name: str | None
+    order_clause_1: str | None
+    order_clause_2: str | None
+    order_clause_3: str | None
+    status: LeaveStatus
+    status_label: str
+    order_number: str | None
+    order_year: int | None
+    signed_by_user_id: str | None
+    approved_at: datetime | None
+    can_revise: bool
+    can_review_hr: bool
+    can_review_deputy: bool
+    can_withdraw: bool
+    has_order: bool
+    actions: list[LeaveActionHistoryResponse] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class LeaveTenureRule(ApiModel):
+    after_years: int = Field(ge=0, le=50)
+    extra_days: int = Field(ge=1, le=30)
+
+
+class LeaveContextResponse(ApiModel):
+    hr_user_id: str
+    deputy_user_id: str
+    can_configure_signature: bool
+    signature_ready: bool
+    tenure_rules: list[LeaveTenureRule]
+    can_edit_tenure_rules: bool
+
+
+class LeaveTenureRulesWrite(ApiModel):
+    rules: list[LeaveTenureRule] = Field(min_length=1, max_length=10)
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> "LeaveTenureRulesWrite":
+        years = [rule.after_years for rule in self.rules]
+        days = [rule.extra_days for rule in self.rules]
+        if years != sorted(set(years)) or days != sorted(set(days)):
+            raise ValueError("Пороги и дополнительные дни должны строго возрастать")
+        return self
+
+
+class LeaveWriteRequest(ApiModel):
+    expected_updated_at: AwareDatetime | None = None
+    application_text: str = Field(min_length=1, max_length=12000)
+    starts_on: date
+    ends_on: date | None = None
+
+    @model_validator(mode="after")
+    def valid_leave(self) -> "LeaveWriteRequest":
+        self.application_text = self.application_text.strip()
+        if not self.application_text:
+            raise ValueError("Текст заявления обязателен")
+        if self.ends_on is not None and self.ends_on < self.starts_on:
+            raise ValueError("Конец отпуска не может быть раньше начала")
+        return self
+
+
+class LeaveHrDecisionRequest(ApiModel):
+    expected_updated_at: AwareDatetime | None = None
+    action: LeaveDecision
+    starts_on: date | None = None
+    ends_on: date | None = None
+    work_year_starts_on: date | None = None
+    work_year_ends_on: date | None = None
+    calendar_days: int | None = Field(default=None, ge=1, le=366)
+    paid_days: int | None = Field(default=None, ge=1, le=366)
+    tenure_additional_days: int = Field(default=0, ge=0, le=30)
+    return_on: date | None = None
+    accounting_officer: str = Field(default="", max_length=200)
+    order_employee_name: str = Field(default="", max_length=200)
+    order_job_title: str = Field(default="", max_length=240)
+    order_signer_name: str = Field(default="", max_length=200)
+    order_number: str = Field(default="", max_length=40)
+    order_clause_1: str = Field(default="", max_length=4000)
+    order_clause_2: str = Field(default="", max_length=2000)
+    order_clause_3: str = Field(default="", max_length=3000)
+    comment: str = Field(default="", max_length=4000)
+
+    @model_validator(mode="after")
+    def valid_day_counts(self) -> "LeaveHrDecisionRequest":
+        if self.action == "approve":
+            if (self.paid_days is not None and self.calendar_days is not None
+                    and self.paid_days > self.calendar_days):
+                raise ValueError("Дней для расчёта не может быть больше дней отпуска")
+            if (self.starts_on is not None and self.ends_on is not None
+                    and self.calendar_days is not None
+                    and self.calendar_days > (self.ends_on - self.starts_on).days + 1):
+                raise ValueError("Количество дней превышает указанный период отпуска")
+        return self
+
+
+class LeaveDeputyDecisionRequest(ApiModel):
+    expected_updated_at: AwareDatetime | None = None
+    action: LeaveDecision
+    comment: str = Field(default="", max_length=4000)
 
 
 class AbsenceActionHistoryResponse(ApiModel):
@@ -1036,8 +1475,17 @@ class TripActionHistoryResponse(ApiModel):
     actor_user_id: str
     from_stage: TripStage | None
     to_stage: TripStage
-    action: Literal["created", "submit", "approve", "return", "reject", "resubmit", "move"]
+    action: Literal["created", "deleted"] | TripAction
     comment: str | None
+    created_at: datetime
+
+
+class TripDocumentVersionResponse(ApiModel):
+    id: str
+    kind: Literal["order", "resolution", "brief"]
+    number: str = ""
+    series: str = ""
+    issued: str = ""
     created_at: datetime
 
 
@@ -1045,16 +1493,44 @@ class TripRequestResponse(ApiModel):
     id: str
     number: str
     requester_user_id: str
+    workflow_version: int = 1
+    hr_processing_required: bool = False
+    hr_processor_user_id: str | None = None
+    has_resolution: bool = False
+    resolution_at: datetime | None = None
+    order_series: str = ""
+    order_purpose: str = ""
+    order_manually_registered: bool = False
+    order_revision_stage: Literal["chair", "hr"] | None = None
+    order_revision_hr_user_id: str | None = None
+    document_versions: list[TripDocumentVersionResponse] = Field(default_factory=list)
     purpose: str
     destination: str
     start_date: date
     end_date: date
     employee_ids: list[str]
+    brief_text: str = ""
+    brief_format: Literal["manual", "generated", "edited"] = "manual"
+    brief_font_size: int = 11
+    brief_font_weight: Literal["regular", "bold"] = "regular"
+    expense_source: str = ""
+    brief_attachment_name: str | None = None
+    brief_attachment_type: str | None = None
+    brief_attachment_size: int | None = None
+    original_signature_confirmed: bool = False
+    has_employee_signature: bool = False
+    has_signed_brief: bool = False
+    order_number: str | None = None
+    order_issued_at: datetime | None = None
+    has_order_pdf: bool = False
+    has_travel_certificate: bool = False
+    can_edit_travel_certificate: bool = False
     stage: TripStage
     stage_label: str
     status: TripStatus
     status_label: str
     can_edit: bool
+    can_delete: bool = False
     allowed_actions: list[TripAction]
     chat_id: str | None = None
     actions: list[TripActionHistoryResponse] = Field(default_factory=list)
@@ -1064,19 +1540,29 @@ class TripRequestResponse(ApiModel):
 
 
 class TripWriteRequest(ApiModel):
-    purpose: str = Field(min_length=1, max_length=4000)
+    purpose: str = Field(default="", max_length=4000)
     destination: str = Field(min_length=1, max_length=240)
     start_date: date
     end_date: date
     employee_ids: list[str] = Field(min_length=1, max_length=100)
+    brief_text: str = Field(default="", max_length=6000)
+    brief_format: Literal["manual", "generated", "edited"] = "manual"
+    brief_font_size: int = Field(default=11, ge=9, le=14)
+    brief_font_weight: Literal["regular", "bold"] = "regular"
+    expense_source: str = Field(default="", max_length=300)
 
-    @field_validator("purpose", "destination")
+    @field_validator("destination")
     @classmethod
-    def trip_text_must_not_be_blank(cls, value: str) -> str:
+    def trip_destination_must_not_be_blank(cls, value: str) -> str:
         stripped = value.strip()
         if not stripped:
-            raise ValueError("Trip purpose and destination must not be blank")
+            raise ValueError("Trip destination must not be blank")
         return stripped
+
+    @field_validator("purpose")
+    @classmethod
+    def strip_trip_purpose(cls, value: str) -> str:
+        return value.strip()
 
     @model_validator(mode="after")
     def validate_trip_dates(self) -> "TripWriteRequest":
@@ -1099,6 +1585,29 @@ class TripActionRequest(ApiModel):
     action: TripAction
     comment: str = Field(default="", max_length=4000)
     target_stage: TripStage | None = None
+    order_number: str = Field(default="", max_length=40)
+    order_series: str = Field(default="", max_length=24)
+    order_purpose: str = Field(default="", max_length=4000)
+    order_date: date | None = None
+
+    @model_validator(mode="after")
+    def validate_order_fields(self) -> "TripActionRequest":
+        self.order_number = self.order_number.strip()
+        self.order_series = self.order_series.strip()
+        self.order_purpose = self.order_purpose.strip()
+        if self.action in {"complete", "complete_revision", "update_order_details"} and (
+            not self.order_number or not self.order_series
+        ):
+            raise ValueError("Укажите номер и серию приказа")
+        if self.action not in {"complete", "complete_revision", "update_order_details"} and (
+            self.order_number or self.order_series or self.order_purpose or self.order_date
+        ):
+            raise ValueError("Реквизиты приказа доступны только при кадровом оформлении")
+        if self.action == "update_order_details" and self.order_purpose:
+            raise ValueError("Кадровые реквизиты не изменяют цель утверждённой поездки")
+        if self.action in {"revise_order", "cancel_revision"} and not self.comment.strip():
+            raise ValueError("Укажите причину переоформления или отмены")
+        return self
 
 
 class FeedCommentResponse(ApiModel):
@@ -1170,12 +1679,34 @@ class CalendarEventAttendeeResponse(ApiModel):
     responded_at: datetime | None
 
 
+CalendarEventIcon = Literal[
+    "trees",
+    "blood",
+    "hearing",
+    "assembly",
+    "meeting",
+    "trip",
+    "project",
+    "teambuilding",
+    "mountains",
+    "contract",
+    "memorandum",
+    "training",
+    "interview",
+]
+
+
 class CalendarEventResponse(ApiModel):
     id: str
     organizer_user_id: str
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
     title: str
     description: str
     event_type: CalendarEventType
+    color: str | None = None
+    icon_key: CalendarEventIcon | None = None
     starts_at: datetime
     ends_at: datetime
     all_day: bool
@@ -1194,11 +1725,19 @@ class CalendarEventWriteRequest(ApiModel):
     title: str = Field(min_length=1, max_length=240)
     description: str = Field(default="", max_length=20_000)
     event_type: CalendarEventType = "general"
+    color: str | None = Field(
+        default=None, min_length=7, max_length=7, pattern=r"^#[0-9A-Fa-f]{6}$"
+    )
+    icon_key: CalendarEventIcon | None = None
     starts_at: datetime
     ends_at: datetime
     all_day: bool = False
     location: str = Field(default="", max_length=240)
     attendee_ids: list[str] = Field(default_factory=list, max_length=100)
+    audience_scope: Literal["central", "regional", "all"] | None = None
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
 
     @field_validator("title")
     @classmethod
@@ -1214,6 +1753,12 @@ class CalendarEventWriteRequest(ApiModel):
             raise ValueError("Calendar event end must be after start")
         if len(set(self.attendee_ids)) != len(self.attendee_ids):
             raise ValueError("Calendar attendees must be unique")
+        if self.project_id and not self.workstream_id:
+            raise ValueError("A project direction is required for a linked event")
+        if not self.project_id and (self.workstream_id or self.project_item_id):
+            raise ValueError("A project is required for a linked event")
+        if self.project_id and self.event_type not in {"meeting", "general"}:
+            raise ValueError("Only meetings and events can be linked to a project")
         return self
 
 
@@ -1230,18 +1775,32 @@ class RespondCalendarEventRequest(ApiModel):
 
 
 NotificationKind = Literal[
-    "message", "task", "approval", "trip", "calendar", "absence", "zoom", "hisobot",
+    "message",
+    "task",
+    "approval",
+    "trip",
+    "calendar",
+    "absence",
+    "zoom",
+    "hisobot",
     "support",
+    "leadership_suggestion",
+    "birthday",
+    "feed",
 ]
 NotificationPriority = Literal["normal", "attention", "urgent"]
 NotificationSection = Literal[
+    "home",
+    "grants",
     "ai_referent",
     "ai_hisobot",
+    "ai_monthly_reports",
     "messenger",
     "tasks",
     "team_overview",
     "payment_requests",
     "trip_approvals",
+    "leave_approvals",
     "calendar",
     "absences",
     "zoom_meetings",
@@ -1269,6 +1828,9 @@ class NotificationResponse(ApiModel):
 
 
 class NotificationPreferencesResponse(ApiModel):
+    feed_enabled: bool = True
+    sound_enabled: bool = True
+    sound_volume: int = Field(default=100, ge=0, le=100)
     desktop_enabled: bool = True
     messages_enabled: bool = True
     tasks_enabled: bool = True
@@ -1281,6 +1843,10 @@ class NotificationPreferencesResponse(ApiModel):
 
 
 class NotificationPreferencesUpdate(ApiModel):
+    # Older clients must not overwrite these new preferences.
+    feed_enabled: bool | None = None
+    sound_enabled: bool | None = None
+    sound_volume: int | None = Field(default=None, ge=0, le=100)
     desktop_enabled: bool
     messages_enabled: bool
     tasks_enabled: bool
@@ -1293,17 +1859,25 @@ class NotificationPreferencesUpdate(ApiModel):
 
 
 NavigationKey = Literal[
+    "mail",
+    "grants",
+    "survey_analytics",
+    "home",
     "tasks",
     "team_overview",
+    "reference",
     "payment_requests",
     "ai_referent",
+    "incoming_letters",
     "ai_hisobot",
+    "ai_monthly_reports",
     "telegram_access",
     "feed",
     "projects",
     "project_hub",
     "project_funding",
     "trip_approvals",
+    "leave_approvals",
     "messenger",
     "calendar",
     "zoom_meetings",
@@ -1315,24 +1889,32 @@ NavigationKey = Literal[
     "settings",
 ]
 DEFAULT_NAVIGATION: list[NavigationKey] = [
+    "home",
     "tasks",
+    "grants",
     "team_overview",
     "payment_requests",
     "ai_referent",
+    "incoming_letters",
     "ai_hisobot",
+    "ai_monthly_reports",
     "telegram_access",
     "feed",
     "projects",
     "project_hub",
+    "reference",
     "project_funding",
     "trip_approvals",
+    "leave_approvals",
     "messenger",
+    "mail",
     "calendar",
     "zoom_meetings",
     "absences",
     "members",
     "hr",
     "employees",
+    "survey_analytics",
     "notifications",
     "settings",
 ]
@@ -1396,34 +1978,75 @@ class NavigationOrder(ApiModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
     # Derived from the catalog so adding a section never silently breaks reordering.
     order: list[NavigationKey] = Field(
-        min_length=len(DEFAULT_NAVIGATION), max_length=len(DEFAULT_NAVIGATION)
+        min_length=len(DEFAULT_NAVIGATION) - 4, max_length=len(DEFAULT_NAVIGATION)
     )
     revision: int = Field(ge=0)
 
     @field_validator("order")
     @classmethod
     def complete_order(cls, value: list[NavigationKey]) -> list[NavigationKey]:
+        # Older clients may omit Home and/or the newly added leave module.
+        missing = set(DEFAULT_NAVIGATION) - set(value)
+        if len(value) != len(set(value)) or missing - {"home", "leave_approvals", "grants", "mail"}:
+            raise ValueError("Меню должно содержать все разделы без повторений")
+        value = list(value)
+        if "home" in missing:
+            value.insert(0, "home")
+        if "leave_approvals" in missing:
+            value.insert(value.index("trip_approvals") + 1, "leave_approvals")
+        if "grants" in missing:
+            value.insert(value.index("tasks") + 1, "grants")
+        if "mail" in missing:
+            value.insert(value.index("messenger") + 1, "mail")
         if set(value) != set(DEFAULT_NAVIGATION):
             raise ValueError("Меню должно содержать все разделы без повторений")
         return value
+
+
+class ApprovalRequestDetail(ApiModel):
+    request: ApprovalRequestResponse
+    attachments: list[AttachmentResponse]
+
+
+class ApprovalRequestLinkDetails(ApiModel):
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
+
+
+class ApprovalRequestLink(ApiModel):
+    id: str
+    title: str
+    number: str
+    status_label: str
+    stage_label: str
+    calendar_event_id: str | None = None
+    details: ApprovalRequestLinkDetails
 
 
 class WorkspaceBootstrapResponse(ApiModel):
     current_user: PersonResponse
     module_access: list[EffectiveModuleAccessResponse]
     can_create_payment_requests: bool
+    can_invite_calendar_audience: bool = False
+    can_reopen_completed_tasks: bool = False
+    owner_console_url: str | None = None
     people: list[PersonResponse]
     departments: list["WorkspaceDepartmentResponse"]
     positions: list[WorkflowPositionResponse]
     chats: list[ChatSummaryResponse]
+    message_history_paged: bool = False
     messages: list[ChatMessageResponse]
     tasks: list[TaskResponse]
     requests: list[ApprovalRequestResponse]
+    approval_archive_counts: WorkspaceApprovalArchiveCounts | None = None
+    linked_archived_payments: list[ApprovalRequestLink] | None = None
     request_workflows: list[WorkflowResponse]
     projects: list[ProjectResponse]
     trip_requests: list[TripRequestResponse]
     absence_requests: list[AbsenceRequestResponse]
     presence_summary: list[PresenceSummaryItemResponse]
+    working_user_ids: list[UUID] = Field(default_factory=list)
     feed_posts: list[FeedPostResponse]
     calendar_events: list[CalendarEventResponse]
     notifications: list[NotificationResponse]

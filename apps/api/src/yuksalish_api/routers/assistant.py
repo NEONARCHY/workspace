@@ -16,11 +16,14 @@ from yuksalish_api.assistant_chats import (
     chat_message_scope,
     clear_chat,
     create_chat,
+    delete_chat,
     list_chats,
+    pin_chat,
     touch_chat,
 )
 from yuksalish_api.assistant_service import (
     MAX_ASSISTANT_FILE_BASE64_CHARS,
+    AssistantActionKind,
     AssistantMessageRecord,
     AssistantModel,
     ask_assistant,
@@ -41,17 +44,24 @@ Connection = Annotated[AsyncConnection, Depends(get_connection)]
 
 class AskRequest(BaseModel):
     model: AssistantModel = "flash-lite"
-    message: str = Field(min_length=1, max_length=4000)
+    message: str = Field(default="", max_length=4000)
     attachment: "AskAttachment | None" = None
     continue_draft: bool = False
     chat_id: UUID | None = None
+    action_kind: AssistantActionKind | None = None
 
     @field_validator("message")
     @classmethod
-    def nonblank_message(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Напишите сообщение")
+    def strip_message(cls, value: str) -> str:
         return value.strip()
+
+    @model_validator(mode="after")
+    def require_prompt(self) -> "AskRequest":
+        if not self.message and (
+            self.attachment is None or self.attachment.mime_type != "audio/webm"
+        ):
+            raise ValueError("Напишите сообщение или добавьте голосовую запись")
+        return self
 
 
 class AskAttachment(BaseModel):
@@ -62,9 +72,17 @@ class AskAttachment(BaseModel):
         "image/jpeg",
         "image/webp",
         "text/plain",
+        "audio/webm",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ]
     data_base64: str = Field(min_length=1, max_length=MAX_ASSISTANT_FILE_BASE64_CHARS)
+    as_prompt: bool = False
+
+    @model_validator(mode="after")
+    def validate_audio_prompt(self) -> "AskAttachment":
+        if self.as_prompt and self.mime_type != "audio/webm":
+            raise ValueError("Голосовой командой может быть только аудиозапись WebM")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -143,6 +161,24 @@ async def erase_chat(chat_id: UUID, user: User, connection: Connection) -> None:
     await clear_chat(connection, user.id, chat_id)
 
 
+class ChatPinRequest(BaseModel):
+    pinned: bool
+
+
+@router.patch("/chats/{chat_id}/pin")
+async def set_chat_pin(
+    chat_id: UUID, payload: ChatPinRequest, user: User, connection: Connection,
+) -> list[AssistantChatRecord]:
+    return await pin_chat(connection, user.id, chat_id, payload.pinned)
+
+
+@router.delete("/chats/{chat_id}")
+async def remove_chat(
+    chat_id: UUID, user: User, connection: Connection,
+) -> list[AssistantChatRecord]:
+    return await delete_chat(connection, user.id, chat_id)
+
+
 @router.post("/messages")
 async def post_message(
     payload: AskRequest,
@@ -163,6 +199,7 @@ async def post_message(
                 payload.attachment.name,
                 payload.attachment.mime_type,
                 payload.attachment.data_base64,
+                payload.attachment.as_prompt,
             )
         except ValueError as error:
             raise HTTPException(422, str(error)) from error
@@ -176,9 +213,12 @@ async def post_message(
             attachment,
             payload.continue_draft,
             scope,
+            requested_kind=payload.action_kind,
         )
         if payload.chat_id is not None:
-            await touch_chat(connection, user.id, payload.chat_id, payload.message)
+            await touch_chat(
+                connection, user.id, payload.chat_id, result.get("voicePrompt", payload.message)
+            )
         return result
     except OverflowError as error:
         raise HTTPException(429, str(error)) from error
@@ -261,7 +301,10 @@ async def birthday_greeting(
         await connection.execute(
             select(feed_posts.c.birthday_user_id, users.c.full_name)
             .join(users, users.c.id == feed_posts.c.birthday_user_id)
-            .where(feed_posts.c.id == payload.post_id, feed_posts.c.system_kind == "birthday")
+            .where(
+                feed_posts.c.id == payload.post_id, feed_posts.c.system_kind == "birthday",
+                feed_posts.c.deleted_at.is_(None),
+            )
         )
     ).one_or_none()
     if row is None:

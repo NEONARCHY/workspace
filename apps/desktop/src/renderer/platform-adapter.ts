@@ -31,12 +31,17 @@ export interface WebVersionManifest {
 }
 
 export interface ReleaseHistoryEntry {
+  readonly id?: string;
+  readonly date?: string;
   readonly version: string;
   readonly title: string;
   readonly items: readonly string[];
 }
 
 export interface WorkspacePlatform {
+  readonly openExternalLink?: (url: string) => Promise<boolean>;
+  readonly openMailAuthorization?: (url: string) => Promise<boolean>;
+  readonly openZoomMeeting?: (url: string) => Promise<boolean>;
   readonly kind: "electron" | "web";
   readonly platform: string;
   readonly version: string;
@@ -82,7 +87,7 @@ const webPlatform: WorkspacePlatform = {
   reportDiagnostic: async () => undefined,
   showNotification: async (payload) => {
     if (!("Notification" in window) || Notification.permission !== "granted") return false;
-    const notification = new Notification(payload.title, { body: payload.body, tag: payload.id });
+    const notification = new Notification(payload.title, { body: payload.body, tag: payload.id, silent: true });
     notification.onclick = () => {
       window.focus();
       for (const listener of notificationListeners) listener(payload);
@@ -138,6 +143,9 @@ function electronPlatform(): WorkspacePlatform | undefined {
   const bridge = window.yuksalish;
   if (!bridge) return undefined;
   return {
+    openExternalLink: bridge.openExternalLink,
+    openZoomMeeting: bridge.openZoomMeeting,
+    openMailAuthorization: bridge.openMailAuthorization,
     kind: "electron",
     platform: bridge.platform,
     version: bridge.version,

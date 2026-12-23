@@ -1,0 +1,30 @@
+.talent-pool-scroll { min-width: 0; }
+.talent-pool-scroll table { min-width: 560px; }
+.talent-candidate-name.fui-Button {
+  max-width: 100%;
+  padding-inline: 4px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.talent-candidate-dialog.fui-DialogSurface {
+  width: min(660px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+}
+.talent-candidate-dialog .fui-DialogBody { max-height: calc(100dvh - 80px); min-height: 0; }
+.talent-candidate-dialog .fui-DialogContent { overflow: auto; scrollbar-width: thin; }
+.talent-candidate-dialog .fui-DialogActions { flex-wrap: wrap; }
+.talent-candidate-fields {
+  border: 0;
+  padding: 0;
+  margin: 0 0 12px;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.talent-candidate-wide { grid-column: 1 / -1; }
+@media (max-width: 660px) {
+  .talent-candidate-fields { grid-template-columns: minmax(0, 1fr); }
+}

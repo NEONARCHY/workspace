@@ -62,25 +62,33 @@ async def test_module_catalog_has_all_locales() -> None:
 
     assert response.status_code == 200
     assert [module["key"] for module in payload["modules"]] == [
+        "home",
         "tasks",
+        "grants",
         "team_overview",
         "payment_requests",
         "ai_referent",
+        "incoming_letters",
         "ai_hisobot",
+        "ai_monthly_reports",
         "assistant",
         "telegram_access",
         "feed",
         "projects",
         "project_hub",
+        "reference",
         "project_funding",
         "trip_approvals",
+        "leave_approvals",
         "messenger",
+        "mail",
         "calendar",
         "zoom_meetings",
         "absences",
         "members",
         "hr",
         "employees",
+        "survey_analytics",
     ]
     assert all(
         set(module["label"]) == {"ru", "uz_cyrl", "uz_latn"} for module in payload["modules"]

@@ -16,6 +16,9 @@ export interface DesktopNotificationNavigation {
 }
 
 export interface DesktopBridge {
+  readonly openExternalLink?: (url: string) => Promise<boolean>;
+  readonly openMailAuthorization?: (url: string) => Promise<boolean>;
+  readonly openZoomMeeting?: (url: string) => Promise<boolean>;
   readonly platform: NodeJS.Platform;
   readonly version: string;
   readonly reportDiagnostic: (payload: { category: string; name: string; frames: string }) => Promise<void>;
@@ -43,6 +46,9 @@ export interface DesktopUpdateStatus {
 }
 
 const bridge: DesktopBridge = Object.freeze({
+  openExternalLink: (url: string) => ipcRenderer.invoke("links:open", url) as Promise<boolean>,
+  openMailAuthorization: (url: string) => ipcRenderer.invoke("mail:authorize", url) as Promise<boolean>,
+  openZoomMeeting: (url: string) => ipcRenderer.invoke("zoom:join", url) as Promise<boolean>,
   platform: process.platform,
   version: ipcRenderer.sendSync("app:version") as string,
   reportDiagnostic: (payload: { category: string; name: string; frames: string }) => ipcRenderer.invoke("diagnostics:record", payload) as Promise<void>,

@@ -1,14 +1,18 @@
+import { formatRussianTime } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useState } from "react";
 
 import type { WorkdayTeam, WorkdayTeamMember } from "@yuksalish/contracts";
 import {
-  Avatar, Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
+  Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
 } from "@fluentui/react-components";
 import { ArrowSync20Regular, Clock20Regular, PeopleTeam24Regular } from "@fluentui/react-icons";
 
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import { loadTeamWorkday, saveWorkdaySchedule } from "./workspace-api";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
+import { ProfileAvatar } from "./ProfileAvatar";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { useContextMotion } from "./useContextMotion";
@@ -19,6 +23,7 @@ const absenceLabels: Record<string, string> = {
   late_arrival: "Согласованное позднее прибытие",
   sick_leave: "На больничном",
   business_event: "На мероприятии",
+  trip: "В поездке",
 };
 
 function statusLabel(person: WorkdayTeamMember): string {
@@ -31,19 +36,19 @@ function statusLabel(person: WorkdayTeamMember): string {
 }
 
 function clockLabel(value: string): string {
-  return new Date(value).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return formatRussianTime(new Date(value), { hour: "2-digit", minute: "2-digit" });
 }
 
 export function TeamPresencePanel({ token }: { readonly token: string }) {
   const [data, setData] = useState<WorkdayTeam>();
   const [error, setError] = useState("");
-  const [onlyWorking, setOnlyWorking] = useState(true);
+  const [presenceFilter, setPresenceFilter] = useState<"working" | "vacation" | "trip" | "all">("working");
   const [editing, setEditing] = useState<WorkdayTeamMember>();
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
-  const peopleMotion = useContextMotion(`${Boolean(data)}:${onlyWorking}`, {
+  const peopleMotion = useContextMotion(`${Boolean(data)}:${presenceFilter}`, {
     resize: true, duration: 360, fade: false,
   });
 
@@ -97,7 +102,11 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
     }
   };
 
-  const members = data?.members.filter((person) => !onlyWorking || person.status === "working") ?? [];
+  const members = data?.members.filter((person) => presenceFilter === "all"
+    || presenceFilter === "working" && person.status === "working"
+    || presenceFilter === person.absenceKind) ?? [];
+  const vacationCount = data?.members.filter((person) => person.absenceKind === "vacation").length ?? 0;
+  const tripCount = data?.members.filter((person) => person.absenceKind === "trip").length ?? 0;
   return <section className="team-presence-panel" aria-labelledby="team-presence-title">
     <header className="team-presence-heading">
       <div className="team-presence-intro">
@@ -105,16 +114,20 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
         <h3 id="team-presence-title">Команда в работе</h3>
         <p>На основе кнопки начала и завершения работы, не геолокации. Согласованные отсутствия показаны отдельно.</p>
       </div>
-      <div className="team-presence-count" aria-live="polite">
-        <PeopleTeam24Regular aria-hidden="true" />
-        <strong>{data?.workingCount ?? "—"}</strong>
-        <span>из {data?.members.length ?? "—"} работают</span>
+      <div className="team-presence-summary" aria-label="Состояние команды" aria-live="polite">
+        <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "working"} onClick={() => setPresenceFilter("working")}>
+          <PeopleTeam24Regular aria-hidden="true" />
+          <strong>{data?.workingCount ?? "—"}</strong>
+          <span>из {data?.members.length ?? "—"} работают</span>
+        </button>
+        <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "vacation"} onClick={() => setPresenceFilter("vacation")}><strong>{data ? vacationCount : "—"}</strong><span>в отпуске</span></button>
+        <button type="button" className="team-presence-count" aria-pressed={presenceFilter === "trip"} onClick={() => setPresenceFilter("trip")}><strong>{data ? tripCount : "—"}</strong><span>в поездке</span></button>
       </div>
     </header>
     <div className="team-presence-toolbar">
       <SlidingSegmented className="team-presence-filter" role="group" aria-label="Показать сотрудников">
-        <button type="button" aria-pressed={onlyWorking} className={onlyWorking ? "active" : ""} onClick={() => setOnlyWorking(true)}>Сейчас работают</button>
-        <button type="button" aria-pressed={!onlyWorking} className={!onlyWorking ? "active" : ""} onClick={() => setOnlyWorking(false)}>Вся команда</button>
+        <button type="button" aria-pressed={presenceFilter === "working"} className={presenceFilter === "working" ? "active" : ""} onClick={() => setPresenceFilter("working")}>Сейчас работают</button>
+        <button type="button" aria-pressed={presenceFilter === "all"} className={presenceFilter === "all" ? "active" : ""} onClick={() => setPresenceFilter("all")}>Вся команда</button>
       </SlidingSegmented>
       <div className="team-presence-toolbar-meta"><small>Обновлено в {data ? clockLabel(data.asOf) : "—"}</small>
         <Button appearance="subtle" size="small" icon={<ArrowSync20Regular />} aria-label="Обновить отметки" onClick={() => {
@@ -125,11 +138,11 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
         }} />
       </div>
     </div>
-    {error ? <div className="team-presence-error" role="alert">{error}</div> : null}
+    {error ? <WorkspaceNotice tone="error" className="team-presence-error" role="alert">{error}</WorkspaceNotice> : null}
     <div className="team-presence-viewport" ref={peopleMotion}>
     <div className="team-presence-people">
       {members.map((person) => <div key={person.userId} className={`team-presence-person is-${person.status}`}>
-        <EmployeeProfileLink userId={person.userId} personName={person.name}><Avatar name={person.name} size={36} color="colorful" /></EmployeeProfileLink>
+        <EmployeeProfileLink userId={person.userId} personName={person.name} className="team-presence-avatar"><ProfileAvatar person={{ id: person.userId, name: person.name, avatarVersion: person.avatarVersion }} token={token} size={36} /></EmployeeProfileLink>
         <EmployeeProfileLink userId={person.userId} personName={person.name} className="team-presence-person-name"><strong>{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></EmployeeProfileLink>
         <span className={`team-presence-status is-${person.status}`}>{statusLabel(person)}</span>
         <span className="team-presence-times">{person.session
@@ -139,8 +152,8 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
         <div className="team-presence-actions">{person.canEditSchedule ? <Button appearance="subtle" size="small" onClick={() => openSchedule(person)}>График</Button> : null}</div>
         {person.session?.isWeekend ? <small className="team-presence-weekend">Работа в выходной</small> : null}
       </div>)}
-      {!data && !error ? <p className="team-presence-empty">Загружаем отметки команды…</p> : null}
-      {data && !members.length ? <p className="team-presence-empty">{onlyWorking ? "Сейчас никто не начал рабочий день." : "Сотрудников пока нет."}</p> : null}
+      {!data && !error ? <LoadingSkeleton layout="rows" rows={3} label="Загружаем отметки команды…" /> : null}
+      {data && !members.length ? <p className="team-presence-empty">{presenceFilter === "working" ? "Сейчас никто не начал рабочий день." : presenceFilter === "vacation" ? "Сегодня никто не в отпуске." : presenceFilter === "trip" ? "Сегодня никто не в поездке." : "Сотрудников пока нет."}</p> : null}
     </div>
     </div>
     <Dialog open={Boolean(editing)} onOpenChange={(_event, next) => { if (!next.open && !saving) setEditing(undefined); }}>
@@ -153,7 +166,7 @@ export function TeamPresencePanel({ token }: { readonly token: string }) {
               <Field label="Начало"><WorkspaceDateTimePicker mode="time" ariaLabel="Начало рабочего дня" value={start} onChange={setStart} /></Field>
               <Field label="Окончание"><WorkspaceDateTimePicker mode="time" ariaLabel="Окончание рабочего дня" value={end} onChange={setEnd} /></Field>
             </div>
-            {formError ? <p className="team-presence-error" role="alert">{formError}</p> : null}
+            {formError ? <WorkspaceNotice tone="error" className="team-presence-error" role="alert">{formError}</WorkspaceNotice> : null}
           </DialogContent>
           <DialogActions>
             <Button disabled={saving} onClick={() => setEditing(undefined)}>Отмена</Button>

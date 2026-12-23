@@ -1,19 +1,19 @@
 {
   "name": "@yuksalish/desktop",
-  "version": "1.0.18",
+  "version": "2.0.0",
   "private": true,
   "main": "dist-electron/main/main.js",
   "scripts": {
     "build": "pnpm build:renderer && pnpm build:electron",
     "build:renderer": "vite build",
     "build:web": "vite build --mode web",
-    "dist:win": "pnpm build && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist",
+    "dist:win": "pnpm build && electron-builder --win nsis --x64 --config.electronDist=node_modules/electron/dist --publish never && node scripts/verify-update-package.mjs",
     "dev": "pnpm build:electron && concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "build:electron": "tsup src/main/main.ts src/preload/preload.ts --format cjs --platform node --target node20 --out-dir dist-electron --sourcemap --clean --external electron",
     "lint": "eslint src vite.config.mts",
     "postinstall": "node node_modules/electron/install.js",
     "start": "electron .",
-    "test": "vitest run",
+    "test": "vitest run --maxWorkers=4",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
@@ -30,6 +30,7 @@
     "electron-updater": "6.8.9",
     "framer-motion": "^13.4.4",
     "lucide-react": "^1.48.0",
+    "pdfjs-dist": "5.5.207",
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "tailwind-merge": "^3.7.0",
@@ -46,19 +47,25 @@
     "@vitejs/plugin-react": "6.1.1",
     "concurrently": "10.0.5",
     "cross-env": "10.1.0",
-    "electron": "44.1.1",
+    "electron": "44.9.1",
     "electron-builder": "26.15.3",
     "jsdom": "26.1.0",
     "tabster": "8.8.0",
     "tsup": "8.5.1",
-    "vite": "8.2.2",
-    "vitest": "4.1.11",
+    "vite": "8.2.6",
+    "vitest": "4.1.12",
     "wait-on": "9.1.0"
   },
   "build": {
     "appId": "uz.yuksalish.workspace",
     "productName": "Yuksalish Workspace",
     "asar": true,
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://workspace.opinions.uz/api/v1/updates/feed/"
+      }
+    ],
     "directories": {
       "output": "release"
     },
@@ -68,6 +75,7 @@
       "package.json"
     ],
     "win": {
+      "icon": "build/app-icon.ico",
       "target": [
         {
           "target": "nsis",

@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from .position_policy import latin_position_name
 from .workspace_schemas import ApiModel, ModulePermissionSet
@@ -24,6 +24,7 @@ class PositionResponse(ApiModel):
     sort_order: int
     source: str
     assigned_users_count: int
+    can_reopen_completed_tasks: bool = False
 
 
 class PositionCreateRequest(ApiModel):
@@ -39,6 +40,7 @@ class PositionCreateRequest(ApiModel):
 class PositionUpdateRequest(ApiModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     is_active: bool | None = None
+    can_reopen_completed_tasks: bool | None = None
     sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
 
     @field_validator("name")
@@ -132,6 +134,7 @@ class DirectoryEmployeeResponse(ApiModel):
     job_title: str | None
     status: str
     direct_manager_user_id: str | None = None
+    avatar_version: str | None = None
 
 
 class EmployeeAccessUpdateRequest(ApiModel):
@@ -141,7 +144,15 @@ class EmployeeAccessUpdateRequest(ApiModel):
     direct_manager_user_id: UUID | None = None
 
 
+class SelfSuperadminOrganizationUpdateRequest(ApiModel):
+    model_config = ConfigDict(extra="forbid")
+
+    department_id: UUID | None = None
+    position_id: UUID | None = None
+
+
 class DirectoryBootstrapResponse(ApiModel):
+    can_terminate_employees: bool = False
     roles: list[RoleDescriptorResponse]
     departments: list[DepartmentResponse]
     positions: list[PositionResponse]

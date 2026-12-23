@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button, Field, Input } from "@fluentui/react-components";
-import { Eye24Regular, EyeOff24Regular } from "@fluentui/react-icons";
+import { ChevronRight16Regular, Eye24Regular, EyeOff24Regular } from "@fluentui/react-icons";
 import { AuthWaves } from "./AuthWaves";
 import { CompanyLogo } from "./CompanyLogo";
 import { SlidingSegmented } from "./SlidingSegmented";
+import { workspaceDisplayName } from "./workspace-runtime";
+import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 
 interface LoginViewProps {
   readonly busy: boolean;
@@ -25,6 +27,7 @@ export function LoginView({
   onCompletePasswordReset,
   onRetryConnection,
 }: LoginViewProps) {
+  useWorkspaceRuntime();
   const [mode, setMode] = useState<"login" | "invitation" | "recovery">("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +35,20 @@ export function LoginView({
   const [inviteToken, setInviteToken] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const totpDisclosure = useRef<HTMLDetailsElement>(null);
+  const totpInput = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (mode !== "login" || !error || ![
+      "Введите шестизначный код приложения-аутентификатора.",
+      "Код неверный или уже использован.",
+      "TOTP code required",
+      "Invalid or already used TOTP code",
+    ].includes(error)) return;
+    // A server-required second factor stays discoverable even when initially collapsed.
+    if (totpDisclosure.current) totpDisclosure.current.open = true;
+    totpInput.current?.focus();
+  }, [error, mode]);
 
   const passwordVisibilityControl = (
     <Button
@@ -63,12 +80,11 @@ export function LoginView({
     <main className="auth-screen">
       <AuthWaves />
       <section className="auth-intro">
-        <CompanyLogo tone="color" className="auth-brand" />
+        <CompanyLogo tone="auto" className="auth-brand" />
         <p className="auth-kicker">Workspace</p>
-        <h1>Рабочее пространство команды</h1>
       </section>
 
-      <section className="auth-card" aria-label="Вход в Yuksalish Workspace">
+      <section className="auth-card" aria-label={`Вход в ${workspaceDisplayName()}`}>
         <SlidingSegmented className="auth-mode-switch" role="group" aria-label="Способ входа">
           <button
             type="button"
@@ -98,13 +114,13 @@ export function LoginView({
 
         <form id="auth-form" aria-labelledby="auth-form-heading" onSubmit={submit}>
           <div>
-            <h2 id="auth-form-heading">
+            <h1 id="auth-form-heading">
               {mode === "login"
                 ? "Добро пожаловать"
                 : mode === "invitation"
                   ? "Создание учётной записи"
                   : "Новый пароль"}
-            </h2>
+            </h1>
             <p>
               {mode === "login"
                 ? "Введите корпоративные данные доступа."
@@ -137,6 +153,7 @@ export function LoginView({
 
           <Field label="Пароль" required>
             <Input
+              className="auth-password-input"
               type={passwordVisible ? "text" : "password"}
               value={password}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
@@ -146,15 +163,24 @@ export function LoginView({
           </Field>
 
           {mode === "login" ? (
-            <Field label="Код приложения-аутентификатора" hint="Нужен только при включённом TOTP">
-              <Input
-                inputMode="numeric"
-                maxLength={6}
-                value={totpCode}
-                autoComplete="one-time-code"
-                onChange={(_, data) => setTotpCode(data.value.replace(/\D/g, ""))}
-              />
-            </Field>
+            <details className="auth-totp" ref={totpDisclosure}>
+              <summary>
+                <ChevronRight16Regular aria-hidden="true" />
+                Двухфакторная авторизация
+              </summary>
+              <div className="auth-totp-content">
+                <Field label="Код приложения-аутентификатора" hint="Нужен только при включённом TOTP">
+                  <Input
+                    ref={totpInput}
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={totpCode}
+                    autoComplete="one-time-code"
+                    onChange={(_, data) => setTotpCode(data.value.replace(/\D/g, ""))}
+                  />
+                </Field>
+              </div>
+            </details>
           ) : (
             <Field
               label="Повторите пароль"
@@ -164,6 +190,7 @@ export function LoginView({
               }
             >
               <Input
+                className="auth-password-input"
                 type={passwordVisible ? "text" : "password"}
                 value={confirmation}
                 autoComplete="new-password"

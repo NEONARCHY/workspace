@@ -1,8 +1,9 @@
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -26,8 +27,15 @@ from .directory_schemas import (
     PositionResponse,
     PositionUpdateRequest,
     RoleDescriptorResponse,
+    SelfSuperadminOrganizationUpdateRequest,
 )
-from .position_policy import is_executive_leader, is_human_resources_position
+from .position_policy import (
+    is_employee_lifecycle_leader,
+    is_executive_leader,
+    is_human_resources_position,
+)
+from .saas_access import ensure_licensed_module, settings_from_connection
+from .saas_policy import tenant_module_enabled
 from .tables import (
     audit_events,
     auth_invitations,
@@ -36,6 +44,8 @@ from .tables import (
     chats,
     departments,
     hisobot_unit_reports,
+    hr_employee_profiles,
+    hr_settings,
     messages,
     module_access_rules,
     positions,
@@ -49,6 +59,17 @@ class DirectoryServiceError(ValueError):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+async def can_terminate_employees(connection: AsyncConnection, actor: AuthenticatedUser) -> bool:
+    if (actor.role in {"admin", "superadmin", "manager"}
+        or is_employee_lifecycle_leader(actor.job_title)
+        or is_human_resources_position(actor.job_title)):
+        return True
+    return bool(await connection.scalar(select(or_(
+        exists(select(hr_settings.c.id).where(hr_settings.c.hr_user_id == actor.id)),
+        exists(select(departments.c.id).where(departments.c.lead_user_id == actor.id)),
+    ))))
 
 
 ROLE_DESCRIPTORS = [
@@ -116,7 +137,9 @@ async def _position_response(
                     positions,
                     func.count(users.c.id).label("assigned_users_count"),
                 )
-                .outerjoin(users, users.c.position_id == positions.c.id)
+                .outerjoin(users, and_(
+                    users.c.position_id == positions.c.id, users.c.status != "archived",
+                ))
                 .where(positions.c.id == position_id)
                 .group_by(positions.c.id)
             )
@@ -133,6 +156,7 @@ async def _position_response(
         sort_order=row["sort_order"],
         source=row["source"],
         assigned_users_count=row["assigned_users_count"],
+        can_reopen_completed_tasks=row["can_reopen_completed_tasks"],
     )
 
 
@@ -147,7 +171,9 @@ async def _department_response(
                     departments,
                     func.count(users.c.id).label("assigned_users_count"),
                 )
-                .outerjoin(users, users.c.department_id == departments.c.id)
+                .outerjoin(users, and_(
+                    users.c.department_id == departments.c.id, users.c.status != "archived",
+                ))
                 .where(departments.c.id == department_id)
                 .group_by(departments.c.id)
             )
@@ -158,7 +184,9 @@ async def _department_response(
     if row is None:
         raise DirectoryServiceError(404, "Department was not found")
     member_ids = list((await connection.execute(
-        select(users.c.id).where(users.c.department_id == department_id).order_by(users.c.full_name)
+        select(users.c.id).where(
+            users.c.department_id == department_id, users.c.status != "archived",
+        ).order_by(users.c.full_name)
     )).scalars().all())
     chat_id = await connection.scalar(select(chats.c.id).where(
         chats.c.context_type == "department", chats.c.context_id == department_id,
@@ -194,6 +222,7 @@ async def load_directory(
     connection: AsyncConnection,
     actor: AuthenticatedUser | None = None,
 ) -> DirectoryBootstrapResponse:
+    can_terminate = await can_terminate_employees(connection, actor) if actor else False
     department_rows = (
         (
             await connection.execute(
@@ -201,7 +230,9 @@ async def load_directory(
                     departments,
                     func.count(users.c.id).label("assigned_users_count"),
                 )
-                .outerjoin(users, users.c.department_id == departments.c.id)
+                .outerjoin(users, and_(
+                    users.c.department_id == departments.c.id, users.c.status != "archived",
+                ))
                 .group_by(departments.c.id)
                 .order_by(departments.c.name)
             )
@@ -216,7 +247,9 @@ async def load_directory(
                     positions,
                     func.count(users.c.id).label("assigned_users_count"),
                 )
-                .outerjoin(users, users.c.position_id == positions.c.id)
+                .outerjoin(users, and_(
+                    users.c.position_id == positions.c.id, users.c.status != "archived",
+                ))
                 .group_by(positions.c.id)
                 .order_by(positions.c.is_active.desc(), positions.c.sort_order, positions.c.name)
             )
@@ -237,6 +270,7 @@ async def load_directory(
                     users.c.direct_manager_user_id,
                     func.coalesce(positions.c.name, users.c.job_title).label("job_title"),
                     users.c.status,
+                    users.c.avatar_updated_at,
                 )
                 .outerjoin(positions, positions.c.id == users.c.position_id)
                 .order_by(users.c.full_name)
@@ -261,6 +295,7 @@ async def load_directory(
             .all()
         )
     return DirectoryBootstrapResponse(
+        can_terminate_employees=can_terminate,
         roles=ROLE_DESCRIPTORS,
         departments=[await _department_response(connection, row["id"]) for row in department_rows],
         positions=[
@@ -271,6 +306,7 @@ async def load_directory(
                 sort_order=row["sort_order"],
                 source=row["source"],
                 assigned_users_count=row["assigned_users_count"],
+                can_reopen_completed_tasks=row["can_reopen_completed_tasks"],
             )
             for row in position_rows
         ],
@@ -284,11 +320,15 @@ async def load_directory(
                 position_id=str(row["position_id"]) if row["position_id"] else None,
                 job_title=row["job_title"],
                 status=row["status"],
+                avatar_version=(
+                    row["avatar_updated_at"].isoformat() if row.get("avatar_updated_at") else None
+                ),
                 direct_manager_user_id=(
                     str(row["direct_manager_user_id"]) if row["direct_manager_user_id"] else None
                 ),
             )
             for row in employee_rows
+            if row["status"] != "archived" or can_terminate or actor is None
         ],
         modules=[
             ModuleAccessDescriptorResponse(
@@ -297,6 +337,8 @@ async def load_directory(
                 status=module.status,
             )
             for module in MODULE_CATALOG
+            if (runtime := settings_from_connection(connection)) is None
+            or tenant_module_enabled(runtime, module.key)
         ],
         access_rules=[_module_access_rule(row) for row in access_rule_rows],
     )
@@ -638,6 +680,7 @@ async def set_module_access_rule(
         raise DirectoryServiceError(422, "Access subject type is invalid")
     if module_key not in MODULE_KEYS:
         raise DirectoryServiceError(422, "Module is invalid")
+    ensure_licensed_module(connection, module_key, "view")
     await _validate_access_subject(connection, subject_type, subject_key)
     now = datetime.now(UTC)
     values = {
@@ -813,6 +856,8 @@ async def update_position(
         values["name"] = payload.name
     if payload.is_active is not None:
         values["is_active"] = payload.is_active
+    if payload.can_reopen_completed_tasks is not None:
+        values["can_reopen_completed_tasks"] = payload.can_reopen_completed_tasks
     if payload.sort_order is not None:
         values["sort_order"] = payload.sort_order
     await connection.execute(
@@ -835,11 +880,15 @@ async def update_position(
                 "name": existing["name"],
                 "isActive": existing["is_active"],
                 "sortOrder": existing["sort_order"],
+                "canReopenCompletedTasks": existing["can_reopen_completed_tasks"],
             },
             "after": {
                 "name": values.get("name", existing["name"]),
                 "isActive": values.get("is_active", existing["is_active"]),
                 "sortOrder": values.get("sort_order", existing["sort_order"]),
+                "canReopenCompletedTasks": values.get(
+                    "can_reopen_completed_tasks", existing["can_reopen_completed_tasks"],
+                ),
             },
         },
     )
@@ -884,6 +933,32 @@ async def delete_position(
     return detached_count
 
 
+async def _validated_position_name(
+    connection: AsyncConnection, position_id: UUID | None,
+) -> str | None:
+    if position_id is None:
+        return None
+    position = (
+        (await connection.execute(
+            select(positions.c.name).where(
+                positions.c.id == position_id, positions.c.is_active.is_(True),
+            )
+        )).mappings().first()
+    )
+    if position is None:
+        raise DirectoryServiceError(422, "Position is not active or does not exist")
+    return str(position["name"])
+
+
+async def _validate_department(
+    connection: AsyncConnection, department_id: UUID | None,
+) -> None:
+    if department_id is not None and await connection.scalar(
+        select(departments.c.id).where(departments.c.id == department_id)
+    ) is None:
+        raise DirectoryServiceError(422, "Department does not exist")
+
+
 async def update_employee_access(
     connection: AsyncConnection,
     actor: AuthenticatedUser,
@@ -919,29 +994,8 @@ async def update_employee_access(
         if manager is None or manager["status"] != "active":
             raise DirectoryServiceError(422, "Direct manager must be an active employee")
 
-    position_name = None
-    if payload.position_id is not None:
-        position = (
-            (
-                await connection.execute(
-                    select(positions.c.name).where(
-                        positions.c.id == payload.position_id,
-                        positions.c.is_active.is_(True),
-                    )
-                )
-            )
-            .mappings()
-            .first()
-        )
-        if position is None:
-            raise DirectoryServiceError(422, "Position is not active or does not exist")
-        position_name = position["name"]
-    if payload.department_id is not None:
-        department_exists = await connection.scalar(
-            select(departments.c.id).where(departments.c.id == payload.department_id)
-        )
-        if department_exists is None:
-            raise DirectoryServiceError(422, "Department does not exist")
+    position_name = await _validated_position_name(connection, payload.position_id)
+    await _validate_department(connection, payload.department_id)
     now = datetime.now(UTC)
     if employee["department_id"] != payload.department_id:
         await connection.execute(update(departments).where(
@@ -992,8 +1046,83 @@ async def update_employee_access(
         position_id=str(payload.position_id) if payload.position_id else None,
         job_title=position_name,
         status=employee["status"],
+        avatar_version=(
+            employee["avatar_updated_at"].isoformat() if employee.get("avatar_updated_at") else None
+        ),
         direct_manager_user_id=(
             str(payload.direct_manager_user_id) if payload.direct_manager_user_id else None
+        ),
+    )
+
+
+async def update_own_superadmin_organization(
+    connection: AsyncConnection,
+    actor: AuthenticatedUser,
+    payload: SelfSuperadminOrganizationUpdateRequest,
+) -> DirectoryEmployeeResponse:
+    if actor.role != "superadmin":
+        raise DirectoryServiceError(403, "Superadmin role required")
+    employee = (
+        (await connection.execute(select(users).where(users.c.id == actor.id).with_for_update()))
+        .mappings()
+        .first()
+    )
+    if employee is None:
+        raise DirectoryServiceError(404, "Employee was not found")
+    if employee["role"] != "superadmin":
+        raise DirectoryServiceError(403, "Superadmin role required")
+
+    position_name = await _validated_position_name(connection, payload.position_id)
+    await _validate_department(connection, payload.department_id)
+    changed = (
+        employee["position_id"] != payload.position_id
+        or employee["department_id"] != payload.department_id
+        or employee["job_title"] != position_name
+    )
+    if changed:
+        if employee["department_id"] != payload.department_id:
+            await connection.execute(
+                update(departments).where(departments.c.lead_user_id == actor.id)
+                .values(lead_user_id=None)
+            )
+        await connection.execute(
+            update(users).where(users.c.id == actor.id).values(
+                position_id=payload.position_id,
+                department_id=payload.department_id,
+                job_title=position_name,
+                updated_at=datetime.now(UTC),
+            )
+        )
+        await _audit(
+            connection, actor, "employee.own_organization_updated", "user", actor.id,
+            {
+                "before": {
+                    "positionId": str(employee["position_id"]) if employee["position_id"] else None,
+                    "departmentId": (
+                        str(employee["department_id"]) if employee["department_id"] else None
+                    ),
+                },
+                "after": {
+                    "positionId": str(payload.position_id) if payload.position_id else None,
+                    "departmentId": str(payload.department_id) if payload.department_id else None,
+                },
+            },
+        )
+    return DirectoryEmployeeResponse(
+        id=str(actor.id),
+        username=employee["username"],
+        name=employee["full_name"],
+        role="superadmin",
+        department_id=str(payload.department_id) if payload.department_id else None,
+        position_id=str(payload.position_id) if payload.position_id else None,
+        job_title=position_name,
+        status=employee["status"],
+        avatar_version=(
+            employee["avatar_updated_at"].isoformat() if employee.get("avatar_updated_at") else None
+        ),
+        direct_manager_user_id=(
+            str(employee["direct_manager_user_id"])
+            if employee["direct_manager_user_id"] else None
         ),
     )
 
@@ -1004,7 +1133,11 @@ async def update_employee_status(
     employee_id: UUID,
     payload: EmployeeStatusUpdateRequest,
 ) -> DirectoryEmployeeResponse:
-    _require_admin(actor)
+    if payload.status == "archived":
+        if not await can_terminate_employees(connection, actor):
+            raise DirectoryServiceError(403, "Employee termination permission required")
+    else:
+        _require_admin(actor)
     employee = (
         (await connection.execute(select(users).where(users.c.id == employee_id).with_for_update()))
         .mappings()
@@ -1050,6 +1183,15 @@ async def update_employee_status(
         )
     )
     if payload.status != "active":
+        if payload.status == "archived":
+            await connection.execute(update(hr_employee_profiles).where(
+                hr_employee_profiles.c.user_id == employee_id,
+                hr_employee_profiles.c.employment_status == "active",
+            ).values(
+                employment_status="terminated",
+                terminated_on=now.astimezone(ZoneInfo("Asia/Tashkent")).date(),
+                termination_reason=payload.reason, updated_at=now,
+            ))
         await connection.execute(update(departments).where(
             departments.c.lead_user_id == employee_id
         ).values(lead_user_id=None))
@@ -1092,4 +1234,7 @@ async def update_employee_status(
         position_id=str(employee["position_id"]) if employee["position_id"] else None,
         job_title=employee["job_title"],
         status=payload.status,
+        avatar_version=(
+            employee["avatar_updated_at"].isoformat() if employee.get("avatar_updated_at") else None
+        ),
     )

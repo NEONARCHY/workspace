@@ -1,4 +1,5 @@
 import os
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -6,6 +7,93 @@ from pydantic import SecretStr
 
 from yuksalish_api.main import create_app
 from yuksalish_api.settings import Settings
+
+
+@pytest.mark.anyio
+@pytest.mark.postgres
+async def test_mobile_web_module_session_remains_bound_to_native_login() -> None:
+    database_url = os.environ.get("YUKSALISH_TEST_DATABASE_URL")
+    if not database_url:
+        pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
+    origin = "https://workspace.test"
+    password = "Yuksalish-Local-2026!"
+    settings = Settings(
+        environment="test", database_url=database_url, seed_demo_data=True,
+        demo_password=SecretStr(password), cors_origins=[origin],
+        auth_signing_key=SecretStr("mobile-module-integration-signing-key"),
+        auth_encryption_key=SecretStr("mobile-module-integration-encryption-key"),
+    )
+    app = create_app(settings)
+    transport = ASGITransport(app=app)
+    launch = "/api/v1/auth/web/mobile/"
+    refresh = "/api/v1/auth/web/refresh"
+    common = {"Origin": origin, "Sec-Fetch-Site": "same-origin"}
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url=origin) as native,
+        AsyncClient(transport=transport, base_url=origin) as web,
+    ):
+        assert (await web.post(launch + "ai_referent")).status_code == 401
+        login = await native.post("/api/v1/auth/login", json={
+            "username": "malika", "password": password, "deviceLabel": "iPhone integration",
+        })
+        assert login.status_code == 200
+        native_token = login.json()["accessToken"]
+        native_headers = {"Authorization": f"Bearer {native_token}"}
+        unknown_section = await web.post(launch + "unknown-section", headers=native_headers)
+        assert unknown_section.status_code == 422
+        record = str(uuid4())
+        invalid_entity = await web.post(
+            launch + "tasks", params={"entityId": "not-an-id"}, headers=native_headers,
+        )
+        assert invalid_entity.status_code == 422
+        unsupported_entity = await web.post(
+            launch + "settings", params={"entityId": record}, headers=native_headers,
+        )
+        assert unsupported_entity.status_code == 422
+        previous_token = ""
+        sections = (
+            "ai_referent", "ai_hisobot", "ai_monthly_reports", "home", "calendar", "assistant",
+            "settings", "incoming_letters", "mail", "zoom_meetings", "telegram_access",
+            "trip_approvals", "leave_approvals", "absences", "hr", "members", "reference",
+            "projects", "project_funding", "survey_analytics",
+            "team_overview", "employees", "notifications", "support",
+        )
+        record_sections = (
+            "tasks", "payment_requests", "project_hub", "grants", "messenger", "feed",
+        )
+        for section in (*sections, *record_sections):
+            params = {"entityId": record} if section in record_sections else {}
+            launched = await web.post(launch + section, params=params, headers=native_headers)
+            assert launched.status_code == 303
+            expected_location = f"/?mobileModule={section}&mobileEmbedded=1"
+            if params:
+                expected_location += f"&mobileEntity={record}"
+            assert launched.headers["location"] == expected_location
+            assert native_token not in launched.headers["location"]
+            assert launched.headers["cache-control"] == "no-store"
+            assert any(
+                "__Host-yuksalish_refresh=" in cookie and "HttpOnly" in cookie
+                for cookie in launched.headers.get_list("set-cookie")
+            )
+            if previous_token:
+                outdated = await web.get("/api/v1/auth/me", headers={
+                    "Authorization": f"Bearer {previous_token}",
+                })
+                assert outdated.status_code == 401
+            restored = await web.post(refresh, headers={
+                **common, "X-CSRF-Token": web.cookies["__Host-yuksalish_csrf"],
+            })
+            assert restored.status_code == 200
+            assert restored.json()["user"]["id"] == login.json()["user"]["id"]
+            previous_token = restored.json()["accessToken"]
+        assert (await native.post("/api/v1/auth/logout", headers=native_headers)).status_code == 204
+        assert (await web.get("/api/v1/auth/me", headers={
+            "Authorization": f"Bearer {previous_token}",
+        })).status_code == 401
+        assert (await web.post(refresh, headers={
+            **common, "X-CSRF-Token": web.cookies["__Host-yuksalish_csrf"],
+        })).status_code == 401
 
 
 @pytest.mark.anyio

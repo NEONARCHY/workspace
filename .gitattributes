@@ -7,9 +7,16 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 *.md text eol=lf
+*.patch text eol=lf
+# This release patch preserves mixed baseline line endings for SHA-256 replay.
+integrations/exat/releases/20261204-sender-organization/source.patch -text
 *.ps1 text eol=crlf
+
+# Retain upstream byte hashes for the vendored security fork on Windows too.
+vendor/picomatch/** text eol=lf
 
 *.png binary
 *.jpg binary
 *.jpeg binary
 *.ico binary
+*.pdf binary

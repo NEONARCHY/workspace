@@ -1,0 +1,165 @@
+/* One owner for every field surface and boundary. Fluent Select normally borders its child
+   while the product sizes its root: move that boundary to the sized shell.
+   Focus changes the real border, never an underline, halo or overlay sprite. */
+html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown) {
+  border-width: 1px;
+  border-style: solid;
+  box-shadow: none;
+}
+html body .app-provider .fui-Select {
+  display: inline-flex;
+  align-items: stretch;
+}
+html body .app-provider :is(.fui-Input__input, .fui-Textarea__textarea, .fui-Select__select, .fui-Combobox__input, .fui-Dropdown__button) {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+html body .app-provider .fui-Select__select {
+  height: auto;
+  min-height: 0;
+  width: 100%;
+  border-radius: inherit;
+}
+html body .app-provider .fui-Select__icon {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+/* Disable only Fluent's decorative field pseudo-elements, not icons, popup
+   pointers, validation messages or the actual keyboard focus indication. */
+html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .fui-Dropdown__button)::before,
+html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .fui-Dropdown__button)::after {
+  display: none;
+}
+@media (forced-colors: none) {
+  :root {
+    --ws-field-surface: #eaf1f4;
+    --ws-field-surface-hover: #e2ebef;
+    --ws-field-surface-disabled: #f0f3f5;
+    --ws-field-focus-border: #53677b;
+  }
+  html[data-color-theme="dark"] {
+    --ws-field-surface: var(--ws-surface-raised, #262730);
+    --ws-field-surface-hover: var(--ws-button-surface, #343742);
+    --ws-field-surface-disabled: var(--ws-theme-surface-soft, #23242c);
+    --ws-field-focus-border: #aeb8c7;
+  }
+  /* Only the sized shell is painted. Embedded editors, search capsules and
+     semantic choices keep the surface supplied by their own container. */
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger):not(:is(
+    [data-satin-excluded], .workspace-priority-select, .workspace-search-field,
+    .section-jump-trigger, .composer-input .fui-Input, .composer .fui-Textarea
+  )) {
+    background-color: var(--ws-field-surface);
+    background-image: none;
+    border-color: transparent;
+  }
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger):not(:is(
+    [data-satin-excluded], .workspace-priority-select, .workspace-search-field,
+    .section-jump-trigger, .composer-input .fui-Input, .composer .fui-Textarea,
+    [disabled], [aria-disabled="true"], :has(:disabled)
+  )):hover {
+    background-color: var(--ws-field-surface-hover);
+  }
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger):not(:is(
+    [data-satin-excluded], .workspace-priority-select, .workspace-search-field,
+    .section-jump-trigger, .composer-input .fui-Input, .composer .fui-Textarea
+  )):is([disabled], [aria-disabled="true"], :has(:disabled)) {
+    background-color: var(--ws-field-surface-disabled);
+  }
+  /* Override neutral button tokens, preserving primary/subtle appearances. */
+  html body .app-provider .fui-Button {
+    --colorNeutralBackground1: var(--ws-button-surface, #e7eef1);
+    --colorNeutralBackground1Hover: var(--ws-button-hover, #dae6eb);
+    --colorNeutralBackground1Pressed: var(--ws-button-pressed, #cfdfe5);
+    --colorNeutralBackground1Selected: var(--ws-selected);
+    --colorNeutralStroke1: transparent;
+    --colorNeutralStroke1Hover: transparent;
+    --colorNeutralStroke1Pressed: transparent;
+    --colorNeutralStroke1Selected: transparent;
+  }
+  html body .app-provider :is(.ws-file-dropzone-action, .ai-referent-upload-action) {
+    border-color: transparent;
+    background: var(--ws-button-surface, #e7eef1);
+    color: var(--ws-text);
+    box-shadow: none;
+  }
+  html body .app-provider :is(.ws-file-dropzone, .ai-referent-upload-zone):hover :is(.ws-file-dropzone-action, .ai-referent-upload-action) {
+    background: var(--ws-button-hover, #dae6eb);
+  }
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger) {
+    outline: none;
+    box-shadow: none;
+    transition-property: border-color, background-color;
+    transition-delay: 0ms;
+  }
+  html[data-workspace-tab-focus] body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger):is(:focus-visible, :has(:focus-visible)):not([disabled]):not([aria-disabled="true"]):not(:has(:disabled)):not([aria-invalid="true"]):not(:has([aria-invalid="true"])) {
+    --ws-satin-border-color: var(--ws-field-focus-border);
+    border-color: var(--ws-field-focus-border);
+    outline: none;
+    box-shadow: none;
+  }
+  html body .app-provider :is(.fui-Input__input, .fui-Textarea__textarea, .fui-Select__select, .fui-Combobox__input, .fui-Dropdown__button):is(:focus, :focus-visible) {
+    outline: none;
+    box-shadow: none;
+  }
+  /* WorkspaceSelect is intentionally borderless, so keyboard focus cannot rely
+     on its zero-width border. Use an inset functional outline without reflow. */
+  html[data-workspace-tab-focus] body .app-provider .workspace-select:is(:focus-visible, :has(:focus-visible)):not([disabled]):not([aria-disabled="true"]):not(:has(:disabled)):not([aria-invalid="true"]):not(:has([aria-invalid="true"])) {
+    outline: 2px solid var(--ws-field-focus-border);
+    outline-offset: -2px;
+  }
+  html body .app-provider :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
+    textarea:not(.fui-Textarea__textarea):not(.assistant-editor), select:not(.fui-Select__select)
+  ) {
+    outline: none;
+    box-shadow: none;
+    transition-property: border-color, background-color;
+    transition-delay: 0ms;
+  }
+  html body .app-provider :is(
+    input:not([type]):not(.fui-Input__input):not(.fui-Combobox__input),
+    input:is([type="text"], [type="email"], [type="password"], [type="number"], [type="search"], [type="tel"], [type="url"], [type="date"], [type="datetime-local"], [type="time"]):not(.fui-Input__input):not(.fui-Combobox__input),
+    textarea:not(.fui-Textarea__textarea), select:not(.fui-Select__select)
+  ):not(:is([data-satin-excluded], .assistant-editor, .ai-gooey-search-input, .workspace-search-field *, .composer *)) {
+    background-color: var(--ws-field-surface);
+    background-image: none;
+    border-color: transparent;
+  }
+  html body .app-provider :is(
+    input:not([type]):not(.fui-Input__input):not(.fui-Combobox__input),
+    input:is([type="text"], [type="email"], [type="password"], [type="number"], [type="search"], [type="tel"], [type="url"], [type="date"], [type="datetime-local"], [type="time"]):not(.fui-Input__input):not(.fui-Combobox__input),
+    textarea:not(.fui-Textarea__textarea), select:not(.fui-Select__select)
+  ):not(:is([data-satin-excluded], .assistant-editor, .ai-gooey-search-input, .workspace-search-field *, .composer *, :disabled)):hover {
+    background-color: var(--ws-field-surface-hover);
+  }
+  html[data-workspace-tab-focus] body .app-provider :is(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not(.fui-Input__input):not(.fui-Combobox__input):not(.ai-gooey-search-input),
+    textarea:not(.fui-Textarea__textarea):not(.assistant-editor), select:not(.fui-Select__select)
+  ):focus-visible:not(:disabled):not([aria-invalid="true"]) {
+    --ws-satin-border-color: var(--ws-field-focus-border);
+    border-color: var(--ws-field-focus-border);
+  }
+  /* An invalid field must not become a neutral focus border. */
+  html:root body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown):is([aria-invalid="true"], :has([aria-invalid="true"])),
+  html:root body .app-provider :is(input:not(.fui-Input__input):not(.fui-Combobox__input), textarea:not(.fui-Textarea__textarea), select:not(.fui-Select__select))[aria-invalid="true"] {
+    border-color: var(--ws-danger, #ab2842);
+  }
+  html body .app-provider .composer-input .fui-Input { border: 0; }
+}
+@media (forced-colors: active) {
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown) {
+    border-color: CanvasText;
+    background: Canvas;
+  }
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown):focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown):is([aria-disabled="true"], :has(:disabled)) { border-color: GrayText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html body .app-provider :is(.fui-Input, .fui-Textarea, .fui-Select, .fui-Combobox, .fui-Dropdown, .ws-date-time-trigger) { transition: none; }
+}

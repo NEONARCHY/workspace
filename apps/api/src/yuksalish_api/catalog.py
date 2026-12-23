@@ -5,10 +5,21 @@ from .schemas import LocalizedLabel, ModuleDescriptor
 
 MODULE_CATALOG = (
     ModuleDescriptor(
+        key="home",
+        label=LocalizedLabel(ru="Главная", uz_cyrl="Бош саҳифа", uz_latn="Bosh sahifa"),
+        route="/home",
+        status="available",
+    ),
+    ModuleDescriptor(
         key="tasks",
         label=LocalizedLabel(ru="Задачи", uz_cyrl="Вазифалар", uz_latn="Vazifalar"),
         route="/tasks",
         status="available",
+    ),
+    ModuleDescriptor(
+        key="grants",
+        label=LocalizedLabel(ru="Гранты", uz_cyrl="Грантлар", uz_latn="Grantlar"),
+        route="/grants", status="available",
     ),
     ModuleDescriptor(
         key="team_overview",
@@ -41,10 +52,26 @@ MODULE_CATALOG = (
         status="available",
     ),
     ModuleDescriptor(
+        key="incoming_letters",
+        label=LocalizedLabel(
+            ru="Входящие письма",
+            uz_cyrl="Кирувчи хатлар",
+            uz_latn="Kiruvchi xatlar",
+        ),
+        route="/incoming-letters",
+        status="available",
+    ),
+    ModuleDescriptor(
         key="ai_hisobot",
         label=LocalizedLabel(ru="AI Hisobot", uz_cyrl="AI Ҳисобот", uz_latn="AI Hisobot"),
         route="/ai-hisobot",
         status="available",
+    ),
+    ModuleDescriptor(
+        key="ai_monthly_reports",
+        label=LocalizedLabel(ru="Ойлик ҳисоботлар", uz_cyrl="Ойлик ҳисоботлар",
+                             uz_latn="Oylik hisobotlar"),
+        route="/monthly-reports", status="available",
     ),
     ModuleDescriptor(
         key="assistant",
@@ -89,6 +116,14 @@ MODULE_CATALOG = (
         status="available",
     ),
     ModuleDescriptor(
+        key="reference",
+        label=LocalizedLabel(
+            ru="Справочник", uz_cyrl="Маълумотнома", uz_latn="Ma’lumotnoma",
+        ),
+        route="/reference",
+        status="available",
+    ),
+    ModuleDescriptor(
         key="project_funding",
         label=LocalizedLabel(
             ru="Проектные заявки",
@@ -101,11 +136,19 @@ MODULE_CATALOG = (
     ModuleDescriptor(
         key="trip_approvals",
         label=LocalizedLabel(
-            ru="Согласование поездок",
-            uz_cyrl="Сафарни келишиш",
-            uz_latn="Safarni kelishish",
+            ru="Поездки",
+            uz_cyrl="Сафарлар",
+            uz_latn="Safarlar",
         ),
         route="/trip-approvals",
+        status="available",
+    ),
+    ModuleDescriptor(
+        key="leave_approvals",
+        label=LocalizedLabel(
+            ru="Отпуска", uz_cyrl="Таътиллар", uz_latn="Taʼtillar",
+        ),
+        route="/leave-approvals",
         status="available",
     ),
     ModuleDescriptor(
@@ -113,6 +156,10 @@ MODULE_CATALOG = (
         label=LocalizedLabel(ru="Мессенджер", uz_cyrl="Мессенжер", uz_latn="Messenjer"),
         route="/messenger",
         status="available",
+    ),
+    ModuleDescriptor(
+        key="mail", label=LocalizedLabel(ru="Почта", uz_cyrl="Почта", uz_latn="Pochta"),
+        route="/mail", status="available",
     ),
     ModuleDescriptor(
         key="calendar",
@@ -161,5 +208,11 @@ MODULE_CATALOG = (
         label=LocalizedLabel(ru="Сотрудники", uz_cyrl="Ходимлар", uz_latn="Xodimlar"),
         route="/employees",
         status="available",
+    ),
+    ModuleDescriptor(
+        key="survey_analytics",
+        label=LocalizedLabel(ru="Аналитика опросов", uz_cyrl="Сўровномалар таҳлили",
+                             uz_latn="So‘rovnomalar tahlili"),
+        route="/survey-analytics", status="available",
     ),
 )

@@ -1,0 +1,13 @@
+/* Neutral selects share the field shell's fill and hover. Their inner trigger
+   stays transparent instead of adding another fill or an animated frame.
+   Priority choices retain their semantic treatment. */
+@media (forced-colors: none) {
+  html:root body .app-provider .workspace-select:not(.workspace-priority-select) > .fui-Dropdown__button {
+    background-color: transparent;
+    background-image: none;
+    transition: none;
+  }
+  html:root body .app-provider .workspace-select:not(.workspace-priority-select)::before {
+    display: none;
+  }
+}

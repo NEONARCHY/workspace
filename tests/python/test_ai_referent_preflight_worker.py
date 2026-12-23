@@ -33,7 +33,9 @@ def test_dispatch_uses_pinned_pdf_and_current_gui_send_setting(
     service = Mock(
         archive_root=str(tmp_path), outgoing_settings={"exat_send": {"allow_real_send": automatic}}
     )
-    service.database.get_outgoing_letter.return_value = {"signed_file_path": str(pdf)}
+    service.database.get_outgoing_letter.return_value = {
+        "signed_file_path": str(pdf), "status": "approved", "destination_route": "webmail",
+    }
     state = modules.state.State(tmp_path / "state.sqlite")
     worker = modules.worker.DeliveryWorker(service, Mock(agent_id="test"), state)
     letter_id = str(uuid4())
@@ -54,7 +56,25 @@ def test_dispatch_uses_pinned_pdf_and_current_gui_send_setting(
     assert prepare.call_count == 1
 
 
-def test_delete_reconciles_missing_mapping_and_refuses_sent_local_letter(
+@pytest.mark.parametrize("status", ["exat_sent", "webmail_sent", "edo_sent"])
+def test_dispatch_never_reopens_an_already_sent_local_letter(
+    modules, tmp_path, monkeypatch, status
+):
+    service = Mock(archive_root=str(tmp_path))
+    service.database.get_outgoing_letter.return_value = {"status": status}
+    state = modules.state.State(tmp_path / "state.sqlite")
+    letter_id = str(uuid4())
+    state.put("letter:" + letter_id, 7)
+    worker = modules.worker.DeliveryWorker(service, Mock(agent_id="test"), state)
+    compose = Mock()
+    monkeypatch.setattr(modules.worker, "prepare_compose", compose)
+    with pytest.raises(modules.worker.DeliveryEvidenceConflict):
+        worker.dispatch({"letterId": letter_id, "signedFile": {"id": str(uuid4())}})
+    compose.assert_not_called()
+    service.confirm_manual_send.assert_not_called()
+
+
+def test_delete_reconciles_missing_mapping_and_removes_historical_letter(
     modules, tmp_path, monkeypatch
 ):
     service = Mock(archive_root=str(tmp_path))
@@ -62,17 +82,19 @@ def test_delete_reconciles_missing_mapping_and_refuses_sent_local_letter(
     worker = modules.worker.DeliveryWorker(service, Mock(agent_id="test"), state)
     job = {"letterId": str(uuid4()), "kind": "delete", "leaseToken": str(uuid4())}
     service.database.list_outgoing_letters.return_value = []
-    with pytest.raises(modules.client.WorkspaceError):
-        worker.finish_local(job)
+    assert worker.finish_local(job)["outcome"] == "deleted"
     row = {
         "id": 4,
         "status": "exat_sent",
         "dry_run_json": '{"workspace_letter_id":"' + job["letterId"] + '"}',
     }
     service.database.list_outgoing_letters.return_value = [row]
-    with pytest.raises(modules.client.WorkspaceError):
-        worker.finish_local(job)
-    service.database.delete_outgoing_letter.assert_not_called()
+    close = Mock()
+    monkeypatch.setattr(modules.worker, "close_prepared", close)
+    assert worker.finish_local(job)["outcome"] == "deleted"
+    service.database.delete_outgoing_letter.assert_called_once_with(4)
+    close.assert_not_called()
+    service.database.delete_outgoing_letter.reset_mock()
     row["status"] = "manual_send_pending"
     monkeypatch.setattr(modules.worker, "close_prepared", Mock())
     assert worker.finish_local(job)["outcome"] == "deleted"

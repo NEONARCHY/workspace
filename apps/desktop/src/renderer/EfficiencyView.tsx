@@ -1,12 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
+import { formatRussianDate } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton, SkeletonBlock, SkeletonTableRows } from "./LoadingSkeleton";
+import { memo, useEffect, useMemo, useState } from "react";
 
 import type { EfficiencyOverview, EmployeeEfficiency } from "@yuksalish/contracts";
-import { Avatar, Button, Input } from "@fluentui/react-components";
+import { Button } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import { Dismiss24Regular, Search20Regular } from "@fluentui/react-icons";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
+import { ProfileAvatar } from "./ProfileAvatar";
+import { EfficiencyDeadlineExplanation } from "./EfficiencyDeadlineExplanation";
 
 interface EfficiencyViewProps {
+  readonly token?: string;
   readonly overview?: EfficiencyOverview;
   readonly loading: boolean;
   readonly error?: string;
@@ -56,17 +63,19 @@ export function ScoreGauge({ employee }: { readonly employee: EmployeeEfficiency
   const filled = circumference * score / 100;
   const hasData = employee.percentage != null;
   return <div className={`eff-score-gauge ${hasData ? "has-data" : "no-data"}`} role="img" aria-label={`Выполнение задач в срок: ${percentageLabel(employee)}; ${employee.onTimeCount} из ${employee.eligibleCount} задач`}>
-    <svg viewBox="0 0 176 176" aria-hidden="true">
-      <defs><filter id="eff-gauge-glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5" result="blur" /><feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter></defs>
-      <circle className="eff-gauge-track" cx="88" cy="88" r="67" />
-      <circle className="eff-gauge-progress" cx="88" cy="88" r="67" strokeDasharray={`${filled} ${circumference - filled}`} />
-      {!hasData ? <circle className="eff-gauge-placeholder" cx="88" cy="88" r="67" strokeDasharray="3 9" /> : null}
-    </svg>
-    <div><strong>{hasData ? percentageLabel(employee) : "—"}</strong><span>{hasData ? `${employee.onTimeCount} из ${employee.eligibleCount} задач в срок` : "Нет данных"}</span></div>
+    <div className="eff-gauge-ring">
+      <svg viewBox="0 0 176 176" aria-hidden="true">
+        <circle className="eff-gauge-track" cx="88" cy="88" r="67" />
+        <circle className="eff-gauge-progress" cx="88" cy="88" r="67" strokeDasharray={`${filled} ${circumference - filled}`} />
+        {!hasData ? <circle className="eff-gauge-placeholder" cx="88" cy="88" r="67" strokeDasharray="3 9" /> : null}
+      </svg>
+      <strong>{hasData ? percentageLabel(employee) : "—"}</strong>
+    </div>
+    <span className="eff-gauge-caption">{hasData ? `${employee.onTimeCount} из ${employee.eligibleCount} задач в срок` : "Нет данных"}</span>
   </div>;
 }
 
-export function HistoryChart({ employee }: { readonly employee: EmployeeEfficiency }) {
+export const HistoryChart = memo(function HistoryChart({ employee }: { readonly employee: EmployeeEfficiency }) {
   const points = employee.history.filter((point) => point.percentage != null);
   if (points.length < 2) return <div className="eff-history-empty">
     <div className="eff-empty-chart" aria-hidden="true"><i /><i /><i /><i /><i /></div>
@@ -86,11 +95,9 @@ export function HistoryChart({ employee }: { readonly employee: EmployeeEfficien
   return <>
     <div className="eff-history-chart" role="img" aria-label={`Динамика выполнения в срок: ${points.map((point) => `${monthLabel(point.period)} — ${point.percentage}%`).join("; ")}`}>
       <svg viewBox="0 0 640 210" aria-hidden="true">
-        <defs><filter id="eff-line-glow" x="-10%" y="-30%" width="120%" height="160%"><feGaussianBlur stdDeviation="4" result="line-blur" /><feMerge><feMergeNode in="line-blur" /><feMergeNode in="SourceGraphic" /></feMerge></filter></defs>
         {[100, 75, 50, 25, 0].map((tick) => { const y = bottom - tick / 100 * (bottom - top); return <g key={tick}><line className="eff-chart-grid" x1={left} x2={right} y1={y} y2={y} /><text className="eff-chart-axis" x="4" y={y + 4}>{tick}%</text></g>; })}
         <path className="eff-chart-line" d={path} />
         {chartPoints.filter((point) => point.percentage != null).map((point) => <g key={point.period}>
-          <circle className="eff-chart-dot-glow" cx={point.x} cy={point.y} r="8" />
           <circle className="eff-chart-dot" cx={point.x} cy={point.y} r="4" />
           <text className="eff-chart-value" x={point.x} y={Math.max(12, point.y - 12)} textAnchor="middle">{point.percentage}%</text>
           <text className="eff-chart-month" x={point.x} y="193" textAnchor="middle">{monthLabel(point.period).split(" ")[0]}</text>
@@ -99,12 +106,12 @@ export function HistoryChart({ employee }: { readonly employee: EmployeeEfficien
     </div>
     <ul className="eff-history-text">{points.map((point) => <li key={point.period}><span>{monthLabel(point.period)}</span><strong>{point.percentage}% · {point.onTimeCount} из {point.eligibleCount}</strong></li>)}</ul>
   </>;
-}
+});
 
-function EmployeeSummary({ employee, title }: { readonly employee: EmployeeEfficiency; readonly title: string }) {
+const EmployeeSummary = memo(function EmployeeSummary({ employee, title, token }: { readonly employee: EmployeeEfficiency; readonly title: string; readonly token?: string }) {
   const metrics = [
     { label: "Выполнено вовремя", value: employee.onTimeCount, tone: "success" as const },
-    { label: "Просрочено", value: employee.overdueCount, tone: "danger" as const },
+    { label: "Просрочки в расчёте", value: employee.overdueCount, note: "учтены за выбранный месяц", tone: "danger" as const },
     { label: "Ожидает проверки", value: employee.awaitingReviewCount, tone: "review" as const },
     { label: "Возвращено на доработку", value: employee.returnedForRevisionCount, note: "отменяет зачёт предыдущей сдачи", tone: "revision" as const },
     { label: "Без срока", value: employee.noDueDateCount, note: "не входит в расчёт", tone: "neutral" as const },
@@ -117,9 +124,9 @@ function EmployeeSummary({ employee, title }: { readonly employee: EmployeeEffic
     <div className="eff-summary-lead">
       <ScoreGauge employee={employee} />
       <div className="eff-summary-copy">
-        <EmployeeProfileLink userId={employee.userId} personName={employee.name} className="eff-person"><Avatar name={employee.name} size={40} /><div><h2>{employee.name}</h2><p>{employee.jobTitle}</p></div></EmployeeProfileLink>
+        <EmployeeProfileLink userId={employee.userId} personName={employee.name} className="eff-person"><ProfileAvatar person={{ id: employee.userId, name: employee.name, avatarVersion: employee.avatarVersion }} token={token} size={40} /><div><h2>{employee.name}</h2><p>{employee.jobTitle}</p></div></EmployeeProfileLink>
         <h3>{employee.percentage == null ? "Пока нет задач, по которым можно рассчитать процент" : "Доля задач, переданных или выполненных в установленный срок"}</h3>
-        <p>{employee.eligibleCount ? `В расчёт вошло: ${countLabel(employee.eligibleCount, ["задача", "задачи", "задач"])}. Вовремя выполнено: ${countLabel(employee.onTimeCount, ["задача", "задачи", "задач"])}.` : "Будущие задачи и задачи без срока не ухудшают результат. Показатель появится, когда наступит срок хотя бы одной учитываемой задачи."}</p>
+        <p>{employee.eligibleCount ? `В расчёт вошло: ${countLabel(employee.eligibleCount, ["задача", "задачи", "задач"])}. Вовремя выполнено: ${countLabel(employee.onTimeCount, ["задача", "задачи", "задач"])}.` : "Будущие задачи и задачи без срока не ухудшают результат. Показатель появится, когда будет учтена своевременная сдача или наступивший срок."}</p>
         {employee.smallSample ? <div className="eff-sample-note">Выборка пока небольшая — интерпретируйте процент осторожно.</div> : null}
         {employee.historyCompleteness === "partial" ? <div className="eff-history-note">История месяца неполная: достоверный учёт начался в течение периода.</div> : null}
         {employee.historyCompleteness === "unavailable" ? <div className="eff-history-note">Для этого периода достоверной истории ещё нет.</div> : null}
@@ -140,9 +147,9 @@ function EmployeeSummary({ employee, title }: { readonly employee: EmployeeEffic
     </section>
     <p className="eff-caution">Показатель отражает только соблюдение сроков зарегистрированных задач и не является общей оценкой сотрудника.</p>
   </article>;
-}
+});
 
-function DataCoverageCard({ overview }: { readonly overview: EfficiencyOverview }) {
+const DataCoverageCard = memo(function DataCoverageCard({ overview }: { readonly overview: EfficiencyOverview }) {
   const withData = overview.employees.filter((employee) => employee.percentage != null).length;
   const partial = overview.employees.filter((employee) => employee.historyCompleteness === "partial").length;
   const coverage = overview.employees.length ? withData / overview.employees.length * 100 : 0;
@@ -152,9 +159,9 @@ function DataCoverageCard({ overview }: { readonly overview: EfficiencyOverview 
     <div className="eff-coverage-scale" aria-label={`Данные доступны для ${withData} из ${overview.employees.length} сотрудников`}><span style={{ width: `${coverage}%` }} /></div>
     <dl><div><dt>С расчётным процентом</dt><dd>{withData}</dd></div><div><dt>Неполная история месяца</dt><dd>{partial}</dd></div><div><dt>Без расчётных данных</dt><dd>{overview.employees.length - withData}</dd></div></dl>
   </aside>;
-}
+});
 
-export function EfficiencyView({ overview, loading, error, onPeriodChange }: EfficiencyViewProps) {
+export function EfficiencyView({ token, overview, loading, error, onPeriodChange }: EfficiencyViewProps) {
   const [query, setQuery] = useState("");
   const [selectedUserId, setSelectedUserId] = useState(overview?.currentUserId ?? "");
   const [helpOpen, setHelpOpen] = useState(false);
@@ -166,14 +173,30 @@ export function EfficiencyView({ overview, loading, error, onPeriodChange }: Eff
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [helpOpen]);
+  const employeeIndex = useMemo(() => overview?.employees.map(employee => ({ employee, text: `${employee.name} ${employee.jobTitle}`.toLocaleLowerCase("ru") })) ?? [], [overview?.employees]);
   const visibleEmployees = useMemo(() => {
     const search = query.trim().toLocaleLowerCase("ru");
-    return overview?.employees.filter((employee) => !search || `${employee.name} ${employee.jobTitle}`.toLocaleLowerCase("ru").includes(search)) ?? [];
-  }, [overview, query]);
+    return employeeIndex.filter(item => !search || item.text.includes(search)).map(item => item.employee);
+  }, [employeeIndex, query]);
   const mine = overview?.employees.find((employee) => employee.userId === overview.currentUserId);
   const selected = overview?.employees.find((employee) => employee.userId === selectedUserId) ?? mine;
 
-  if (loading && overview === undefined) return <div className="eff-loading" aria-live="polite"><span /><strong>Считаем показатель по журналу задач…</strong></div>;
+  if (loading && overview === undefined) return <div className="efficiency-view">
+    <div className="eff-commandbar compact"><SkeletonBlock width="220px" height="56px" /></div>
+    <EfficiencyDeadlineExplanation />
+    <LoadingSkeleton layout="custom" label="Считаем показатель по журналу задач…"><div className="eff-overview-grid">
+      <article className="eff-summary"><div className="eff-summary-heading"><SkeletonBlock width="140px" /><SkeletonBlock width="100px" /></div>
+        <div className="eff-summary-lead"><SkeletonBlock width="176px" height="176px" circle /><div className="eff-summary-copy ws-skeleton-copy"><SkeletonBlock width="75%" height="28px" /><SkeletonBlock width="55%" /><SkeletonBlock width="90%" /><SkeletonBlock width="85%" /></div></div>
+        <section className="eff-composition"><div className="eff-section-heading"><h3>Состав задач за период</h3></div><SkeletonBlock height="20px" /></section>
+        <div className="eff-metrics">{Array.from({ length: 6 }, (_, index) => <div className="eff-metric" key={index}><div><SkeletonBlock width="65%" /><SkeletonBlock width="25px" height="20px" /></div><SkeletonBlock width="70%" height="12px" /><div className="eff-metric-scale"><SkeletonBlock height="100%" /></div></div>)}</div>
+        <SkeletonBlock height="220px" />
+      </article>
+      <div className="eff-context-stack">{Array.from({ length: 2 }, (_, index) => <aside className="eff-method-card ws-skeleton-copy" key={index}><SkeletonBlock width="65%" /><SkeletonBlock width="85%" height="24px" /><SkeletonBlock height="100px" /><SkeletonBlock width="75%" /></aside>)}</div>
+    </div></LoadingSkeleton>
+    <section className="eff-people"><div className="eff-people-heading"><div><h2>Сотрудники</h2><p>Нейтральная сортировка по имени. Это не рейтинг.</p></div><Input disabled aria-label="Поиск сотрудников в эффективности" contentBefore={<Search20Regular />} placeholder="Имя или должность" /></div>
+      <div className="eff-table-scroll"><table className="eff-table"><thead><tr><th>Сотрудник</th><th>Выполнение в срок</th><th>Вовремя / всего</th><th>Просрочки в расчёте</th><th>Ожидает проверки</th><th>Возвраты</th><th>Без срока</th><th>Объём данных</th></tr></thead><SkeletonTableRows columns={8} personColumn={0} /></table></div>
+    </section>
+  </div>;
   if (error && overview === undefined) return <div className="eff-error" role="alert"><strong>Не удалось загрузить эффективность</strong><span>{error}</span><Button onClick={() => void onPeriodChange(monthOptions()[0]!)}>Повторить</Button></div>;
   if (!overview || !mine) return <div className="eff-error"><strong>Данные пока недоступны</strong><span>Сервер не вернул агрегированную сводку.</span></div>;
   const activeEmployee = selected ?? mine;
@@ -184,12 +207,13 @@ export function EfficiencyView({ overview, loading, error, onPeriodChange }: Eff
       <label className="eff-period-control"><span>Период</span><WorkspaceSelect aria-label="Период эффективности" value={overview.period} onChange={(event) => void onPeriodChange(event.target.value)}>{monthOptions().map((period) => <option key={period} value={period}>{monthLabel(period)}</option>)}</WorkspaceSelect></label>
       <Button className="eff-help-button" appearance="secondary" aria-haspopup="dialog" aria-expanded={helpOpen} onClick={() => setHelpOpen(true)}>?</Button>
     </div>
-    {error ? <div className="eff-inline-error" role="status">Показаны последние загруженные данные. {error}</div> : null}
+    {error ? <WorkspaceNotice tone="warning" className="eff-inline-error" role="status">Показаны последние загруженные данные. {error}</WorkspaceNotice> : null}
+    <EfficiencyDeadlineExplanation />
     <div className="eff-overview-grid">
-      <EmployeeSummary employee={activeEmployee} title={activeTitle} />
+      <EmployeeSummary employee={activeEmployee} title={activeTitle} token={token} />
       <div className="eff-context-stack">
         {activeEmployee.userId !== mine.userId ? <Button className="eff-back-to-mine" appearance="secondary" onClick={() => setSelectedUserId(mine.userId)}>Вернуться к моей сводке</Button> : null}
-        <aside className="eff-method-card"><span className="eff-kicker">Методика {overview.methodologyVersion}</span><h2>Один показатель — один понятный смысл</h2><p>Все учитываемые задачи имеют одинаковый вес. Возвраты, комментарии и субъективные оценки не меняют процент.</p><dl><div><dt>Начало достоверного учёта</dt><dd>{new Date(overview.trackingStartedAt).toLocaleDateString("ru-RU")}</dd></div><div><dt>Часовой пояс</dt><dd>{overview.timezone}</dd></div><div><dt>Формула</dt><dd>Вовремя ÷ учтено</dd></div></dl><Button appearance="subtle" onClick={() => setHelpOpen(true)}>Открыть правила расчёта</Button></aside>
+        <aside className="eff-method-card"><span className="eff-kicker">Методика {overview.methodologyVersion}</span><h2>Выполнение задач в срок</h2><p>Все учитываемые задачи имеют одинаковый вес. Возврат на доработку отменяет зачёт до повторной сдачи. Комментарии и субъективные оценки не влияют на процент.</p><dl><div><dt>Начало достоверного учёта</dt><dd>{formatRussianDate(new Date(overview.trackingStartedAt))}</dd></div><div><dt>Часовой пояс</dt><dd>{overview.timezone}</dd></div><div><dt>Формула</dt><dd>Вовремя ÷ учтено</dd></div></dl><Button appearance="subtle" onClick={() => setHelpOpen(true)}>Открыть правила расчёта</Button></aside>
         <DataCoverageCard overview={overview} />
       </div>
     </div>
@@ -197,7 +221,8 @@ export function EfficiencyView({ overview, loading, error, onPeriodChange }: Eff
     <section className="eff-people" aria-label="Эффективность сотрудников">
       <div className="eff-people-heading"><div><h2>Сотрудники</h2><p>Нейтральная сортировка по имени. Это не рейтинг.</p></div><Input aria-label="Поиск сотрудников в эффективности" contentBefore={<Search20Regular />} placeholder="Имя или должность" value={query} onChange={(_, data) => setQuery(data.value)} /></div>
       <div className="eff-table-scroll" tabIndex={0} aria-label="Таблица прокручивается горизонтально">
-        <table className="eff-table"><thead><tr><th>Сотрудник</th><th>Выполнение в срок</th><th>Вовремя / всего</th><th>Просрочено</th><th>Ожидает проверки</th><th>Возвраты</th><th>Без срока</th><th>Объём данных</th></tr></thead><tbody>{visibleEmployees.map((employee) => <tr key={employee.userId} className={activeEmployee.userId === employee.userId ? "selected" : ""} tabIndex={0} aria-label={`Открыть сводку: ${employee.name}`} onClick={() => setSelectedUserId(employee.userId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedUserId(employee.userId); } }}><td><EmployeeProfileLink userId={employee.userId} personName={employee.name} className="eff-table-person"><Avatar name={employee.name} size={32} /><span><strong>{employee.name}</strong><small>{employee.jobTitle}</small></span></EmployeeProfileLink></td><td><div className="eff-table-score"><strong>{percentageLabel(employee)}</strong>{employee.percentage != null ? <span aria-hidden="true"><i style={{ width: `${employee.percentage}%` }} /></span> : null}{employee.smallSample ? <small>мало данных</small> : null}</div></td><td>{employee.onTimeCount} / {employee.eligibleCount}</td><td>{employee.overdueCount}</td><td>{employee.awaitingReviewCount}</td><td>{employee.returnedForRevisionCount}</td><td>{employee.noDueDateCount}</td><td>{employee.sampleSize} задач</td></tr>)}</tbody></table>
+        <table className="eff-table"><thead><tr><th>Сотрудник</th><th>Выполнение в срок</th><th>Вовремя / всего</th><th>Просрочки в расчёте</th><th>Ожидает проверки</th><th>Возвраты</th><th>Без срока</th><th>Объём данных</th></tr></thead>
+          <tbody>{visibleEmployees.map((employee) => <tr key={employee.userId} className={activeEmployee.userId === employee.userId ? "selected" : ""} tabIndex={0} aria-label={`Открыть сводку: ${employee.name}`} onClick={() => setSelectedUserId(employee.userId)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedUserId(employee.userId); } }}><td><EmployeeProfileLink userId={employee.userId} personName={employee.name} className="eff-table-person"><ProfileAvatar person={{ id: employee.userId, name: employee.name, avatarVersion: employee.avatarVersion }} token={token} size={32} /><span><strong>{employee.name}</strong><small>{employee.jobTitle}</small></span></EmployeeProfileLink></td><td><div className="eff-table-score"><strong>{percentageLabel(employee)}</strong>{employee.percentage != null ? <span aria-hidden="true"><i style={{ width: `${employee.percentage}%` }} /></span> : null}{employee.smallSample ? <small>мало данных</small> : null}</div></td><td>{employee.onTimeCount} / {employee.eligibleCount}</td><td>{employee.overdueCount}</td><td>{employee.awaitingReviewCount}</td><td>{employee.returnedForRevisionCount}</td><td>{employee.noDueDateCount}</td><td>{employee.sampleSize} задач</td></tr>)}</tbody></table>
       </div>
       {!visibleEmployees.length ? <div className="eff-table-empty">По вашему запросу сотрудники не найдены.</div> : null}
     </section>
@@ -213,7 +238,7 @@ export function EfficiencyView({ overview, loading, error, onPeriodChange }: Eff
           <section><h3>Что происходит при смене исполнителя</h3><p>Система учитывает, кто отвечал за задачу в соответствующий момент времени.</p><p>Просрочка предыдущего исполнителя не должна автоматически переходить на нового сотрудника только потому, что задача была позже переназначена.</p></section>
           <section><h3>Что означает «Возвращено на доработку»</h3><p>Мотивированный возврат с причиной отменяет зачёт предыдущей сдачи у исполнителя и соисполнителей. После повторной своевременной сдачи зачёт появится снова; если срок уже пропущен, задача учитывается как просроченная.</p><p>Возвраты также показываются отдельным числом. Обычный комментарий или изменение статуса сами по себе не отменяют зачёт.</p></section>
           <section><h3>Какие задачи могут не учитываться</h3><p>Задача может быть исключена из расчёта, например, если:</p><ul><li>она отменена;</li><li>работа зависит от внешних обстоятельств;</li><li>требования существенно изменились;</li><li>задача оказалась дубликатом;</li><li>есть другая подтверждённая причина.</li></ul><p>Причина исключения должна быть зафиксирована в системе.</p></section>
-          <section><h3>Почему старые данные могут быть неполными</h3><p>Система начинает надёжно учитывать историю задач только с момента внедрения механизма эффективности.</p><p>Мы не пытаемся угадывать прошлые даты завершения, переносы сроков или смены исполнителей по старым данным.</p><p>Поэтому для некоторых прошлых периодов может быть указано, что история неполная или данных недостаточно.</p><p className="eff-tracking-date">Начало достоверного учёта в системе: <strong>{new Date(overview.trackingStartedAt).toLocaleDateString("ru-RU")}</strong>.</p></section>
+          <section><h3>Почему старые данные могут быть неполными</h3><p>Система начинает надёжно учитывать историю задач только с момента внедрения механизма эффективности.</p><p>Мы не пытаемся угадывать прошлые даты завершения, переносы сроков или смены исполнителей по старым данным.</p><p>Поэтому для некоторых прошлых периодов может быть указано, что история неполная или данных недостаточно.</p><p className="eff-tracking-date">Начало достоверного учёта в системе: <strong>{formatRussianDate(new Date(overview.trackingStartedAt))}</strong>.</p></section>
           <section><h3>Как улучшить результат</h3><p>В первую очередь помогают:</p><ul><li>реалистичные сроки;</li><li>своевременная передача готового результата;</li><li>раннее сообщение о препятствиях;</li><li>согласование переноса срока до его наступления;</li><li>фиксация внешних зависимостей;</li><li>понятный ожидаемый результат задачи.</li></ul></section>
           <section><h3>Чего лучше избегать</h3><p>Не стоит:</p><ul><li>оставлять задачи без понятного результата;</li><li>переносить сроки задним числом;</li><li>закрывать незавершённую работу только ради показателя;</li><li>отправлять на проверку неготовый результат;</li><li>искусственно дробить одну работу на множество мелких задач ради количества.</li></ul></section>
           <section className="eff-important"><h3>Важно</h3><p>Этот показатель отражает только <strong>соблюдение сроков зарегистрированных задач</strong>.</p><p>Он не является полной оценкой вашей работы, профессионализма, качества результатов или ценности для команды.</p><p>Сам по себе показатель не должен автоматически использоваться для штрафов, изменения зарплаты, увольнения, ограничения доступа или публичного присвоения сотруднику оценки вроде «хороший» или «плохой».</p></section>

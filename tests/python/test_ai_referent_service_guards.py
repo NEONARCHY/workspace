@@ -1,5 +1,6 @@
 """Deterministic service guard tests complement real PostgreSQL/HTTP integration."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -52,7 +53,7 @@ def actor(role="employee"):
 @pytest.mark.parametrize(
     ("status", "review_actions"),
     [
-        ("pending_review", {"approve", "return_for_revision"}),
+        ("pending_review", {"approve", "return_for_revision", "reject"}),
         ("approved", {"queue_delivery"}),
         ("failed", {"retry_delivery", "return_for_revision"}),
         ("awaiting_final_send", {"release_delivery", "return_for_revision"}),
@@ -79,7 +80,15 @@ def test_administrator_cannot_take_another_reviewers_actions(
     assigned_actions, _ = letters._available_actions(
         row, administrator, may_approve=True, may_operate=True, attachment_count=1
     )
-    assert review_actions.issubset(assigned_actions)
+    if status == "awaiting_final_send":
+        assert review_actions.isdisjoint(assigned_actions)
+        row["created_by_user_id"] = administrator.id
+        sender_actions, _ = letters._available_actions(
+            row, administrator, may_approve=False, attachment_count=1
+        )
+        assert review_actions.issubset(sender_actions)
+    else:
+        assert review_actions.issubset(assigned_actions)
 
 
 @pytest.mark.parametrize("role", ["admin", "superadmin"])
@@ -242,14 +251,16 @@ def test_sent_letter_visibility_is_owner_or_leadership(role):
         "sending", "awaiting_final_send", "failed", "cancelled", "signed",
     ],
 )
-def test_administrator_cannot_view_other_letters_before_operator_stage(role, status):
+@pytest.mark.parametrize("client_kind", ["desktop", "web", "telegram"])
+def test_administrator_has_full_read_access_in_both_clients(role, status, client_kind):
     administrator = actor(role)
+    administrator = replace(administrator, client_kind=client_kind)
     row = {
         "status": status,
         "created_by_user_id": uuid4(),
         "reviewer_user_id": uuid4(),
     }
-    assert not letters._may_view(row, administrator, may_operate=True)
+    assert letters._may_view(row, administrator, may_operate=True)
 
 
 @pytest.mark.parametrize(
@@ -286,8 +297,8 @@ async def test_sent_letter_direct_open_denied_to_other_employee(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_administrator_cannot_open_other_pending_letter(monkeypatch):
-    administrator = actor("admin")
+async def test_telegram_administrator_can_open_other_pending_letter(monkeypatch):
+    administrator = replace(actor("admin"), client_kind="telegram")
     row = {
         "status": "pending_review",
         "created_by_user_id": uuid4(),
@@ -300,14 +311,14 @@ async def test_administrator_cannot_open_other_pending_letter(monkeypatch):
         "module_permissions_for_user",
         AsyncMock(return_value={"ai_referent": {"admin": True}}),
     )
-    with pytest.raises(letters.AIReferentServiceError) as error:
-        await letters.load_letter(Mock(), administrator, uuid4())
-    assert error.value.status_code == 404
+    response = Mock()
+    monkeypatch.setattr(letters, "_response", AsyncMock(return_value=response))
+    assert await letters.load_letter(Mock(), administrator, uuid4()) is response
 
 
 @pytest.mark.anyio
-async def test_administrator_letter_list_is_limited_to_operator_stage_and_history(monkeypatch):
-    administrator = actor("admin")
+async def test_telegram_administrator_list_includes_all_stages(monkeypatch):
+    administrator = replace(actor("admin"), client_kind="telegram")
     connection = SimpleNamespace(execute=AsyncMock(side_effect=[mapped([]), mapped([])]))
     monkeypatch.setattr(letters, "ensure_module_action", AsyncMock())
     monkeypatch.setattr(
@@ -316,16 +327,7 @@ async def test_administrator_letter_list_is_limited_to_operator_stage_and_histor
         AsyncMock(return_value={"ai_referent": {"admin": True, "approve": True}}),
     )
     await letters.load_letters(connection, administrator)
-    where = str(
-        connection.execute.call_args_list[1].args[0].whereclause.compile(
-            compile_kwargs={"literal_binds": True}
-        )
-    )
-    assert "referent_review_pending" in where
-    assert "operator_revision" in where
-    assert "delivery_unknown" in where
-    assert "created_by_user_id" in where
-    assert "reviewer_user_id" in where
+    assert connection.execute.call_args_list[1].args[0].whereclause is None
 
 
 @pytest.mark.anyio
@@ -333,7 +335,7 @@ async def test_administrator_letter_list_is_limited_to_operator_stage_and_histor
 async def test_progress_list_exposes_only_status_and_identity_to_operator(
     monkeypatch, is_operator
 ):
-    user = actor("admin" if is_operator else "employee")
+    user = actor("employee")
     record = {
         "id": uuid4(),
         "status": "pending_review",
@@ -369,9 +371,9 @@ async def test_progress_list_exposes_only_status_and_identity_to_operator(
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("status,allowed", [("pending_review", False),
+@pytest.mark.parametrize("status,allowed", [("pending_review", True),
                                              ("referent_review_pending", True)])
-async def test_old_administrator_notification_does_not_expose_letter_cycle(
+async def test_workspace_administrator_can_open_letter_from_notification(
     monkeypatch, status, allowed
 ):
     administrator = actor("admin")
@@ -676,6 +678,7 @@ async def test_reviewer_validation_uses_account_and_module_permission(monkeypatc
         ("submit", "draft", "pending_review"),
         ("approve", "pending_review", "queued"),
         ("return_for_revision", "pending_review", "needs_revision"),
+        ("reject", "pending_review", "rejected"),
         ("queue_delivery", "approved", "queued"),
         ("retry_delivery", "failed", "queued"),
         ("cancel", "pending_review", "cancelled"),
@@ -757,6 +760,7 @@ async def test_letter_actions_keep_revision_audit_and_delivery_idempotency(
         ("submit", "draft"),
         ("approve", "pending_review"),
         ("return_for_revision", "pending_review"),
+        ("reject", "pending_review"),
         ("queue_delivery", "approved"),
         ("retry_delivery", "failed"),
         ("release_delivery", "awaiting_final_send"),
@@ -826,8 +830,8 @@ async def test_administrator_can_upload_only_at_operator_replacement_stage(
 
 
 @pytest.mark.anyio
-async def test_administrator_cannot_delete_another_letter(monkeypatch):
-    administrator = actor("admin")
+async def test_employee_cannot_delete_another_letter(monkeypatch):
+    administrator = actor("employee")
     letter_id = uuid4()
     query_result = Mock()
     query_result.mappings.return_value.first.return_value = {
@@ -998,9 +1002,10 @@ async def test_sign_only_result_requires_complete_page_set_and_finishes_signed(m
     command_rows = SimpleNamespace(mappings=lambda: SimpleNamespace(one_or_none=lambda: job))
     filenames = [f"signed/{job_id}/{page:03d}.pdf" for page in (1, 2)]
     file_rows = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: filenames))
-    connection = SimpleNamespace(execute=AsyncMock(side_effect=[
-        Mock(), command_rows, file_rows, Mock(), Mock(),
-    ]))
+    connection = SimpleNamespace(
+        scalar=AsyncMock(return_value=None),
+        execute=AsyncMock(side_effect=[Mock(), command_rows, file_rows, Mock(), Mock()]),
+    )
     monkeypatch.setattr(agent, "_letter_row", AsyncMock(return_value=row))
     monkeypatch.setattr(agent, "_event", AsyncMock())
     monkeypatch.setattr(agent, "notify_letter", AsyncMock())

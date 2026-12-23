@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { formatRussianDateTime } from "./date-time-format";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import type {
   NotificationKind,
@@ -8,9 +10,14 @@ import type {
   WorkspaceNotification,
 } from "@yuksalish/contracts";
 import { workspacePlatform } from "./platform-adapter";
+import { defaultNotificationVolume, workspaceSounds } from "./workspace-sounds";
+import "./notification-sound-settings.css";
 import { SlidingSegmented } from "./SlidingSegmented";
-import { useContextMotion } from "./useContextMotion";
-import { Button, Input, Switch } from "@fluentui/react-components";
+import { ProgressiveNotificationList } from "./ProgressiveNotificationList";
+import { SwipeRow } from "./SwipeRow";
+import { UndoActionsToast, useUndoActions } from "./UndoActions";
+import { Button, Switch } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import {
   AlertOn24Regular,
   Airplane24Regular,
@@ -23,6 +30,7 @@ import {
   Search24Regular,
   TaskListSquareLtr24Regular,
   Video24Regular,
+  News24Regular,
 } from "@fluentui/react-icons";
 
 type NotificationFilter = "attention" | "unread" | "all";
@@ -35,6 +43,7 @@ interface NotificationCenterProps {
   readonly onOpen: (notification: WorkspaceNotification) => void | Promise<void>;
   readonly onMarkRead: (notification: WorkspaceNotification) => void | Promise<void>;
   readonly onMarkAllRead: () => void | Promise<void>;
+  readonly onDelete?: (notification: WorkspaceNotification) => Promise<void>;
   readonly onUpdatePreferences: (
     preferences: NotificationPreferences,
   ) => void | Promise<void>;
@@ -53,10 +62,13 @@ const kindLabels: Record<NotificationKind, string> = {
   zoom: "Zoom-конференции",
   hisobot: "AI Hisobot",
   support: "Поддержка",
+  leadership_suggestion: "Предложения руководству",
   birthday: "Дни рождения",
+  feed: "Лента",
 };
 
 function NotificationIcon({ kind }: { readonly kind: NotificationKind }) {
+  if (kind === "feed") return <News24Regular />;
   if (kind === "message") return <Chat24Regular />;
   if (kind === "task") return <TaskListSquareLtr24Regular />;
   if (kind === "approval") return <ApprovalsApp24Regular />;
@@ -65,17 +77,20 @@ function NotificationIcon({ kind }: { readonly kind: NotificationKind }) {
   if (kind === "zoom") return <Video24Regular />;
   if (kind === "hisobot") return <TaskListSquareLtr24Regular />;
   if (kind === "support") return <ChatHelp24Regular />;
+  if (kind === "leadership_suggestion") return <Chat24Regular />;
   if (kind === "birthday") return <CalendarLtr24Regular />;
   return <CalendarLtr24Regular />;
 }
 
+const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "short" });
 function timeLabel(value: string): string {
   const date = new Date(value);
   const today = new Date();
   if (date.toDateString() === today.toDateString()) {
-    return date.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+    return timeFormat.format(date);
   }
-  return date.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" });
+  return dateFormat.format(date);
 }
 
 export function NotificationCenter({
@@ -85,16 +100,23 @@ export function NotificationCenter({
   onOpen,
   onMarkRead,
   onMarkAllRead,
+  onDelete,
   onUpdatePreferences,
   onTestSystemNotification,
   absenceRequests = [],
   onAbsenceAction,
 }: NotificationCenterProps) {
-  const [filter, setFilter] = useState<NotificationFilter>(focusNotification ? "all" : "attention");
+  const undo = useUndoActions();
+  const pending = undo.pending;
+  const available = useMemo(() => notifications.filter(item => !pending.some(action => action.scope === "notification" && action.id === item.id)), [notifications, pending]);
+  const [filter, setFilter] = useState<NotificationFilter>(focusNotification ? "all" : "unread");
   const [kindFilter, setKindFilter] = useState<NotificationKindFilter>("all");
   const [query, setQuery] = useState("");
-  const streamMotion = useContextMotion(`${filter}:${kindFilter}`);
   const [savingPreferences, setSavingPreferences] = useState(false);
+  const [volumeDraft, setVolumeDraft] = useState<{ base: number; value: number }>();
+  const savedVolume = preferences.soundVolume ?? defaultNotificationVolume;
+  const volume = volumeDraft?.base === savedVolume ? volumeDraft.value : savedVolume;
+  const [soundStatus, setSoundStatus] = useState<{ message: string; error: boolean }>();
   const [testingNotification, setTestingNotification] = useState(false);
   const [testStatus, setTestStatus] = useState<{ readonly message: string; readonly error: boolean }>();
   const [contextId, setContextId] = useState<string | undefined>(focusNotification?.id);
@@ -105,15 +127,15 @@ export function NotificationCenter({
     contextRef.current?.scrollIntoView?.({ block: "nearest" });
     contextRef.current?.focus({ preventScroll: true });
   }, [contextId]);
-  const context = notifications.find(item => item.id === contextId);
-  const unreadCount = notifications.filter((item) => !item.readAt).length;
-  const attentionCount = notifications.filter(
+  const context = available.find(item => item.id === contextId);
+  const unreadCount = available.filter((item) => !item.readAt).length;
+  const attentionCount = available.filter(
     (item) => item.requiresAction && !item.resolvedAt,
   ).length;
 
   const visible = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("ru-RU");
-    return notifications.filter((item) => {
+    return available.filter((item) => {
       if (filter === "attention" && (!item.requiresAction || item.resolvedAt)) return false;
       if (filter === "unread" && item.readAt) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
@@ -121,31 +143,33 @@ export function NotificationCenter({
         || item.title.toLocaleLowerCase("ru-RU").includes(normalized)
         || item.body.toLocaleLowerCase("ru-RU").includes(normalized);
     });
-  }, [filter, kindFilter, notifications, query]);
+  }, [filter, kindFilter, available, query]);
   const availableKinds = useMemo(
-    () => [...new Set(notifications.map((item) => item.kind))],
-    [notifications],
+    () => [...new Set(available.map((item) => item.kind))],
+    [available],
   );
-  const readCount = notifications.length - unreadCount;
+  const readCount = available.length - unreadCount;
   // Reading and completing a working action are independent. Never round an
   // outstanding unread item up to 100%, even in a large loaded history.
-  const readPercent = notifications.length === 0 ? 0 : unreadCount === 0 ? 100
-    : Math.min(99, Math.round(readCount / notifications.length * 100));
+  const readPercent = available.length === 0 ? 0 : unreadCount === 0 ? 100
+    : Math.min(99, Math.round(readCount / available.length * 100));
 
   const updatePreference = async (
-    key: keyof NotificationPreferences,
+    key: Exclude<keyof NotificationPreferences, "soundVolume">,
     checked: boolean,
   ) => {
     setSavingPreferences(true);
     try {
       await onUpdatePreferences({ ...preferences, [key]: checked });
+    } catch (failure) {
+      setSoundStatus({ message: failure instanceof Error ? failure.message : "Не удалось сохранить настройки", error: true });
     } finally {
       setSavingPreferences(false);
     }
   };
 
   const preferenceRows: readonly [
-    keyof NotificationPreferences,
+    Exclude<keyof NotificationPreferences, "soundVolume" | "soundEnabled">,
     string,
     string,
   ][] = [
@@ -157,6 +181,7 @@ export function NotificationCenter({
         : "Показывать обычные события поверх окон; AI Hisobot остаётся обязательным",
     ],
     ["messagesEnabled", "Сообщения", "Новые сообщения в доступных чатах"],
+    ["feedEnabled", "Лента", "Объявления сотрудников; отключение не удаляет прежние уведомления"],
     ["tasksEnabled", "Задачи", "Назначения, возвраты и сроки"],
     ["approvalsEnabled", "Заявки", "Этапы, где требуется ваше решение"],
     ["tripsEnabled", "Командировки", "Согласование и возврат на доработку"],
@@ -167,14 +192,34 @@ export function NotificationCenter({
   ];
 
   return (
-    <section className="workspace-view notifications-view" aria-label="Центр уведомлений">
-      <header className="notification-header">
+    <section className="workspace-view workspace-queue notifications-view" aria-label="Центр уведомлений">
+      <WorkspaceSectionHeader motif="notifications" className="notification-header">
         <div>
           <span className="notification-kicker">Центр внимания</span>
           <h1>Требует моего внимания</h1>
           <p>Одна спокойная очередь для решений, сроков и важных обновлений.</p>
         </div>
-        <div className="notification-head-actions">
+      </WorkspaceSectionHeader>
+
+      <div className="notification-metrics" aria-label="Сводка уведомлений">
+        <button className={filter === "unread" ? "active" : ""} aria-pressed={filter === "unread"} type="button" onClick={() => setFilter("unread")}>
+          <strong>{unreadCount}</strong><span><b>Новые уведомления</b><small>Ещё не просмотрены</small></span>
+        </button>
+        <button className={filter === "attention" ? "active" : ""} aria-pressed={filter === "attention"} type="button" onClick={() => setFilter("attention")}>
+          <strong>{attentionCount}</strong><span><b>Нужно решить</b><small>Рабочие действия</small></span>
+        </button>
+        <button className={filter === "all" ? "active" : ""} aria-pressed={filter === "all"} type="button" onClick={() => setFilter("all")}>
+          <strong>{available.length}</strong><span><b>Вся история</b><small>Доступные события</small></span>
+        </button>
+        <div className="notification-progress-card" role="group" aria-label="Прочтение уведомлений">
+          <span><b>Прочитано уведомлений</b><small>{available.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${available.length} просмотрены`}</small></span>
+          <strong>{available.length === 0 ? "—" : `${readPercent}%`}</strong>
+          <i role="progressbar" aria-label="Доля прочитанных уведомлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={readPercent} aria-valuetext={available.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${available.length} прочитаны`}><span style={{ width: `${readPercent}%` }} /></i>
+        </div>
+      </div>
+
+        <div className="notification-head-actions workspace-queue-toolbar" data-satin-excluded="true">
+          <Button appearance="subtle" disabled={unreadCount === 0} icon={<CheckmarkCircle24Regular />} onClick={() => void onMarkAllRead()}>Прочитать все</Button>
           <Input
             aria-label="Поиск уведомлений"
             contentBefore={<Search24Regular />}
@@ -182,48 +227,7 @@ export function NotificationCenter({
             value={query}
             onChange={(_, data) => setQuery(data.value)}
           />
-          <Button
-            appearance="subtle"
-            disabled={unreadCount === 0}
-            icon={<CheckmarkCircle24Regular />}
-            onClick={() => void onMarkAllRead()}
-          >
-            Прочитать все
-          </Button>
         </div>
-      </header>
-
-      <div className="notification-metrics" aria-label="Сводка уведомлений">
-        <button
-          className={filter === "attention" ? "active" : ""}
-          type="button"
-          onClick={() => setFilter("attention")}
-        >
-          <strong>{attentionCount}</strong>
-          <span><b>Нужно решить</b><small>Рабочие действия</small></span>
-        </button>
-        <button
-          className={filter === "unread" ? "active" : ""}
-          type="button"
-          onClick={() => setFilter("unread")}
-        >
-          <strong>{unreadCount}</strong>
-          <span><b>Новые уведомления</b><small>Ещё не просмотрены</small></span>
-        </button>
-        <button
-          className={filter === "all" ? "active" : ""}
-          type="button"
-          onClick={() => setFilter("all")}
-        >
-          <strong>{notifications.length}</strong>
-          <span><b>Вся история</b><small>Доступные события</small></span>
-        </button>
-        <div className="notification-progress-card" role="group" aria-label="Прочтение уведомлений">
-          <span><b>Прочитано уведомлений</b><small>{notifications.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${notifications.length} просмотрены`}</small></span>
-          <strong>{notifications.length === 0 ? "—" : `${readPercent}%`}</strong>
-          <i role="progressbar" aria-label="Доля прочитанных уведомлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={readPercent} aria-valuetext={notifications.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${notifications.length} прочитаны`}><span style={{ width: `${readPercent}%` }} /></i>
-        </div>
-      </div>
 
       <div className="notification-layout">
         <div className="notification-stream-shell">
@@ -242,18 +246,21 @@ export function NotificationCenter({
               ))}
             </SlidingSegmented>
           </div>
-          <div className="notification-stream" aria-live="polite" ref={streamMotion}>
           {visible.length === 0 ? (
-            <div className="notification-empty">
+            <div className="notification-stream" aria-live="polite"><div className="notification-empty">
               <CheckmarkCircle24Regular />
               <strong>{filter === "attention" ? "Сейчас ничего не требует решения" : "Уведомлений нет"}</strong>
               <span>Новые события появятся здесь автоматически.</span>
-            </div>
-          ) : visible.map((notification) => (
+            </div></div>
+          ) : <ProgressiveNotificationList key={JSON.stringify([filter, kindFilter, query])} items={visible}>
+          {notification => (
+            <SwipeRow key={notification.id} className="notification-swipe" label={`Удалить: ${notification.title}`} disabled={!onDelete}
+              onAction={() => { if (onDelete) undo.enqueue({ id: notification.id, scope: "notification", label: "Уведомление удалено", commit: () => onDelete(notification) }); }}>
             <article
               className={`notification-row priority-${notification.priority} ${notification.readAt ? "read" : "unread"}`}
               key={notification.id}
             >
+              <span className="list-row-hover-wash" aria-hidden="true" />
               <span className={`notification-kind kind-${notification.kind}`}>
                 <NotificationIcon kind={notification.kind} />
               </span>
@@ -294,14 +301,15 @@ export function NotificationCenter({
                 ) : null}
               </div>
             </article>
-          ))}
-          </div>
+            </SwipeRow>
+          )}
+          </ProgressiveNotificationList>}
         </div>
 
         <aside className="notification-settings" aria-label="Настройки уведомлений">
           {context ? <section ref={contextRef} tabIndex={-1} className="notification-context" key={context.id} aria-label="Контекст уведомления">
             <div><span>{kindLabels[context.kind]}</span><button type="button" aria-label="Закрыть контекст уведомления" onClick={() => { setContextId(undefined); contextTrigger.current?.focus(); }}>×</button></div>
-            <h2>{context.title}</h2><p>{context.body}</p><small>{new Date(context.occurredAt).toLocaleString("ru-RU")}</small>
+            <h2>{context.title}</h2><p>{context.body}</p><small>{formatRussianDateTime(new Date(context.occurredAt))}</small>
             <Button appearance="primary" onClick={() => void onOpen(context)}>Открыть в разделе</Button>
           </section> : null}
           <div className="notification-settings-title">
@@ -314,14 +322,43 @@ export function NotificationCenter({
                 <span><strong>{label}</strong><small>{description}</small></span>
                 <Switch
                   aria-label={label}
-                  checked={preferences[key]}
-                  disabled={savingPreferences || (key !== "desktopEnabled" && !preferences.desktopEnabled)}
+                  checked={preferences[key] !== false}
+                  disabled={savingPreferences}
                   onChange={(_, data) => void updatePreference(key, data.checked)}
                 />
               </label>
             ))}
           </div>
+          <section className="notification-sound-settings" aria-label="Настройки звука">
+            <div className="notification-sound-heading">
+              <span><strong>Звуки уведомлений</strong><small>{preferences.soundEnabled === false ? "Выключены" : "Новые события сопровождаются звуком"}</small></span>
+              <Switch aria-label="Звуки уведомлений" checked={preferences.soundEnabled !== false} disabled={savingPreferences}
+              onChange={(_, data) => void updatePreference("soundEnabled", data.checked)} />
+            </div>
+            <label className="notification-volume">
+              <span className="notification-volume-heading"><span>Громкость</span><span className="notification-volume-value" aria-hidden="true">{volume}%</span></span>
+              <input type="range" aria-label="Громкость уведомлений" aria-valuetext={`${volume}%`} min={0} max={100} step={5}
+                disabled={savingPreferences} style={{ "--notification-volume": `${volume}%` } as CSSProperties}
+                value={volume} onChange={event => { setVolumeDraft({ base: savedVolume, value: Number(event.target.value) }); setSoundStatus(undefined); }} />
+              <span className="notification-volume-scale" aria-hidden="true"><span>Без звука</span><span>Максимум</span></span>
+            </label>
+            <div className="notification-sound-actions"><Button size="small" appearance="primary" aria-label="Сохранить громкость" disabled={savingPreferences || volume === savedVolume} onClick={() => {
+              setSavingPreferences(true); setSoundStatus(undefined);
+            void Promise.resolve().then(() => onUpdatePreferences({ ...preferences, soundVolume: volume })).then(() => {
+                setSoundStatus({ message: "Громкость сохранена", error: false });
+              }).catch((failure: unknown) => setSoundStatus({ message: failure instanceof Error ? failure.message : "Не удалось сохранить громкость", error: true }))
+                .finally(() => setSavingPreferences(false));
+            }}>{savingPreferences ? "Сохраняем…" : "Сохранить"}</Button><Button size="small" aria-label="Прослушать звук" onClick={() => {
+              void workspaceSounds.preview(volume).then(() => setSoundStatus({ message: "Звук воспроизведён", error: false }))
+                .catch((failure: unknown) => setSoundStatus({ message: failure instanceof Error ? failure.message : "Не удалось воспроизвести звук", error: true }));
+            }}>Прослушать</Button></div>
+            <div className="notification-sound-feedback" aria-live="polite">
+              {soundStatus ? <p role={soundStatus.error ? "alert" : "status"}>{soundStatus.message}</p> : <small>Изменения применятся после сохранения</small>}
+            </div>
+          </section>
           {onTestSystemNotification ? <div className="notification-test">
+            <strong>Проверка доставки</strong>
+            <small>Убедитесь, что системный баннер появляется</small>
             <Button size="small" disabled={testingNotification} onClick={() => {
               setTestingNotification(true);
               setTestStatus(undefined);
@@ -333,11 +370,14 @@ export function NotificationCenter({
             }}>{testingNotification ? "Проверяем…" : "Проверить уведомление"}</Button>
             {testStatus ? <p role={testStatus.error ? "alert" : "status"}>{testStatus.message}</p> : null}
           </div> : null}
-          <p className="notification-settings-note">
-            Внутренний список сохраняется всегда. Системные уведомления приходят, пока сайт открыт; для веб-версии нужны HTTPS и разрешение браузера.
-          </p>
+          <details className="notification-settings-help">
+            <summary>Как работают уведомления</summary>
+            <p>Отключение звука не удаляет события. Отключение канала ленты останавливает новые уведомления о публикациях.</p>
+            <p>Системные уведомления приходят, пока сайт открыт; нужны HTTPS и разрешение браузера. После входа показывается только последнее событие, а вся история остаётся в этом разделе.</p>
+          </details>
         </aside>
       </div>
+      {!undo.isShared ? <UndoActionsToast manager={undo} /> : null}
     </section>
   );
 }

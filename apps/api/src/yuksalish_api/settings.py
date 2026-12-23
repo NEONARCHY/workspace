@@ -1,6 +1,8 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, SecretStr
@@ -19,6 +21,18 @@ class Settings(BaseSettings):
 
     environment: Literal["development", "test", "staging", "production"] = "development"
     deployment_id: UUID | None = None
+    # Existing office installations remain standalone unless explicitly provisioned.
+    saas_enabled: bool = False
+    saas_tenant_id: UUID | None = None
+    saas_policy_path: Path | None = None
+    saas_trusted_public_keys: dict[str, str] = Field(default_factory=dict)
+    owner_console_origin: str = ""
+    owner_console_user_ids: frozenset[UUID] = Field(default_factory=frozenset)
+    chairman_task_proposer_ids: list[UUID] = Field(default_factory=list)
+    chairman_memo_requester_ids: list[UUID] = Field(default_factory=list)
+    telegram_notifications_mode: Literal["off", "preview", "live"] = "off"
+    telegram_notifications_bridge_token: SecretStr = SecretStr("")
+    telegram_notifications_workspace_url: str = ""
     api_prefix: str = "/api/v1"
     api_host: str = "127.0.0.1"
     api_port: int = 8000
@@ -44,11 +58,28 @@ class Settings(BaseSettings):
     members_cache_seconds: int = 300
     ai_referent_agent_token: SecretStr = SecretStr("")
     ai_referent_offline_authority_enabled: bool = False
+    ai_referent_mailing_enabled: bool = True
     gemini_api_key: SecretStr = SecretStr("")
+    hr_identity_ocr_executable: Path = Path("/usr/bin/tesseract")
+    office_preview_socket: str = ""
     hisobot_bridge_token: SecretStr = SecretStr("")
+    edo_api_url: str = ""
+    edo_service_credential: SecretStr = SecretStr("")
+    edo_assertion_key_base64: SecretStr = SecretStr("")
+    edo_workspace_id: str = "yuksalish-workspace"
+    edo_legacy_timezone: str = ""
+    edo_ca_bundle: Path | None = None
+    edo_employee_sync_enabled: bool = False
+    edo_directory_credential: SecretStr = SecretStr("")
+    edo_directory_assertion_key_base64: SecretStr = SecretStr("")
     ai_referent_journal_max_bytes: int = 25 * 1024 * 1024
     ai_referent_packet_max_bytes: int = 200 * 1024 * 1024
     zoom_account_id: str = ""
+    gmail_client_id: str = ""
+    gmail_client_secret: SecretStr = SecretStr("")
+    gmail_redirect_uri: str = ""
+    gmail_encryption_key: SecretStr = SecretStr("")
+    gmail_sending_enabled: bool = False
     zoom_client_id: str = ""
     zoom_client_secret: SecretStr = SecretStr("")
     zoom_host_user_id: str = ""
@@ -67,6 +98,27 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"]
     )
+
+    @property
+    def internal_owner_console_url(self) -> str | None:
+        if self.saas_enabled or len(self.owner_console_user_ids) != 2:
+            return None
+        origin = self.owner_console_origin.removesuffix("/")
+        try:
+            hostname = urlsplit(origin).hostname
+        except ValueError:
+            return None
+        if (
+            not hostname
+            or origin != f"https://{hostname}"
+            or any(
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
+                for part in hostname.split(".")
+            )
+            or origin in {url.removesuffix("/") for url in self.cors_origins}
+        ):
+            return None
+        return origin
 
     @property
     def zoom_configured(self) -> bool:

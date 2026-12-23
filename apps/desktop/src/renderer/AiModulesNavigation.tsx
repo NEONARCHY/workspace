@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight20Regular, Sparkle24Regular } from "@fluentui/react-icons";
+import { Apps24Regular, ChevronRight20Regular } from "@fluentui/react-icons";
 import type { NavigationKey } from "@yuksalish/contracts";
 import { moveBefore } from "./personal-organization";
+import { defaultSidebarTheme, type SidebarTheme } from "./sidebar-theme";
 
 export interface AiModuleNavigationItem {
   readonly key: NavigationKey;
@@ -42,15 +43,16 @@ export function moveAiNavigationGroup(order: readonly NavigationKey[], source: s
   });
 }
 
-export function AiModulesNavigation({ modules, activeKey, inOverflow = false, inline = false, open: controlledOpen, onOpenChange, onSelect, onCloseOverflow }: {
+export function AiModulesNavigation({ modules, activeKey, inOverflow = false, inline = false, sidebarTheme = defaultSidebarTheme, open: controlledOpen, onOpenChange, onSelect }: {
   readonly modules: readonly AiModuleNavigationItem[];
   readonly activeKey: NavigationKey;
   readonly inOverflow?: boolean;
   readonly inline?: boolean;
+  readonly sidebarTheme?: SidebarTheme;
   readonly open?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly onSelect: (key: NavigationKey) => void;
-  readonly onCloseOverflow: () => void;
+  readonly onCloseOverflow?: () => void;
 }) {
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -70,6 +72,13 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      const target = event.target instanceof Element ? event.target : document.activeElement;
+      // A foreground menu/dialog owns Escape, even when this sidebar group is open.
+      if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .fui-PopoverSurface')
+        && !panelRef.current?.contains(target)) return;
+      if (!triggerRef.current?.contains(target) && !panelRef.current?.contains(target)
+        && [...document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .fui-PopoverSurface')]
+          .some(surface => !surface.contains(panelRef.current) && !panelRef.current?.contains(surface) && surface.getClientRects().length > 0)) return;
       event.stopPropagation();
       setOpen(false);
       triggerRef.current?.focus();
@@ -100,23 +109,23 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
   const links = <nav className="rail-ai-links" aria-label="Выбор ИИ-модуля">
     {modules.map((item) => <button className={`rail-ai-link${activeKey === item.key ? " active" : ""}`}
       type="button" key={item.key} aria-current={activeKey === item.key ? "page" : undefined}
-      onClick={() => { setOpen(false); onCloseOverflow(); onSelect(item.key); }}>
+      onClick={() => onSelect(item.key)}>
       <span className="rail-ai-link-icon" aria-hidden="true">{item.icon}</span>
       <span>{item.label}</span>
     </button>)}
   </nav>;
 
   return <>
-    <button ref={triggerRef} className={`rail-action rail-ai-trigger${active ? " active" : ""}`} type="button"
-      aria-label="ИИ-модули" title="ИИ-модули" aria-expanded={open} aria-haspopup={inlinePanel ? undefined : "dialog"}
+    <button ref={triggerRef} className={`rail-action rail-ai-trigger${active ? " has-active-module" : ""}`} type="button"
+      aria-label="ИИ-модули" title={inlinePanel ? undefined : "ИИ-модули"} aria-expanded={open} aria-haspopup={inlinePanel ? undefined : "dialog"}
       aria-controls={inlinePanel || open ? "rail-ai-modules" : undefined} onClick={toggle}>
-      <span className="rail-icon"><Sparkle24Regular /></span>
+      <span className="rail-icon"><Apps24Regular /></span>
       <span className="rail-label">ИИ-модули</span>
       <ChevronRight20Regular className="rail-ai-chevron" aria-hidden="true" />
     </button>
     {inlinePanel ? <div id="rail-ai-modules" className={`rail-ai-disclosure${open ? " is-open" : ""}`}
       aria-hidden={!open} inert={!open} ref={panelRef}><div className="rail-ai-inline">{links}</div></div> : null}
-    {open && !inlinePanel ? createPortal(<div id="rail-ai-modules" className="rail-ai-popover" role="dialog" aria-label="ИИ-модули"
+    {open && !inlinePanel ? createPortal(<div id="rail-ai-modules" className="rail-ai-popover sidebar-palette" data-sidebar-theme={sidebarTheme} role="dialog" aria-label="ИИ-модули"
       ref={panelRef} style={position} onPointerDown={(event) => event.stopPropagation()}>{links}</div>, document.body) : null}
   </>;
 }

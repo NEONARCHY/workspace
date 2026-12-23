@@ -12,7 +12,7 @@ from uuid import UUID
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import SecretStr
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .access_control import ensure_request_module_access
@@ -22,6 +22,17 @@ from .tables import auth_sessions, update_policy, users
 from .web_security import require_csrf, require_web_origin
 
 bearer = HTTPBearer(auto_error=False)
+parent_auth_session = auth_sessions.alias("parent_auth_session")
+
+
+def session_parent_is_active(now: datetime) -> ColumnElement[bool]:
+    return auth_sessions.c.parent_session_id.is_(None) | select(parent_auth_session.c.id).where(
+        parent_auth_session.c.id == auth_sessions.c.parent_session_id,
+        parent_auth_session.c.user_id == auth_sessions.c.user_id,
+        parent_auth_session.c.client_kind == "desktop",
+        parent_auth_session.c.revoked_at.is_(None),
+        parent_auth_session.c.expires_at > now,
+    ).exists()
 
 
 @dataclass(frozen=True)
@@ -43,6 +54,8 @@ class AuthenticatedUser:
     session_id: UUID | None = None
     client_kind: str = "desktop"
     csrf_token_hash: str | None = None
+    account_role: str | None = None
+    admin_mode_enabled: bool | None = None
 
 
 class InvalidTokenError(ValueError):
@@ -133,6 +146,7 @@ async def load_authenticated_user(
     session_id: UUID | None = None,
     client_kind: str = "desktop",
     csrf_token_hash: str | None = None,
+    admin_mode_enabled: bool = True,
 ) -> AuthenticatedUser | None:
     statement = select(
         users.c.id,
@@ -146,17 +160,20 @@ async def load_authenticated_user(
     row = (await connection.execute(statement)).mappings().first()
     if row is None:
         return None
+    administrative = row["role"] in {"admin", "superadmin"}
     return AuthenticatedUser(
         id=row["id"],
         username=row["username"],
         full_name=row["full_name"],
         position_id=row["position_id"],
         job_title=row["job_title"],
-        role=row["role"],
+        role="employee" if administrative and not admin_mode_enabled else row["role"],
         department_id=row["department_id"],
         session_id=session_id,
         client_kind=client_kind,
         csrf_token_hash=csrf_token_hash,
+        account_role=row["role"],
+        admin_mode_enabled=admin_mode_enabled if administrative else None,
     )
 
 
@@ -168,6 +185,7 @@ async def authenticate_access_token(
     claims = read_access_token(token, settings.auth_signing_key)
     client_kind = "desktop"
     csrf_token_hash: str | None = None
+    admin_mode_enabled = True
     if claims.session_id is None:
         if settings.environment not in {"development", "test"}:
             raise InvalidTokenError("Server session required")
@@ -179,11 +197,16 @@ async def authenticate_access_token(
                     auth_sessions.c.id,
                     auth_sessions.c.client_kind,
                     auth_sessions.c.csrf_token_hash,
+                    auth_sessions.c.admin_mode_enabled,
+                    select(parent_auth_session.c.admin_mode_enabled).where(
+                        parent_auth_session.c.id == auth_sessions.c.parent_session_id,
+                    ).scalar_subquery().label("parent_admin_mode_enabled"),
                 ).where(
                     auth_sessions.c.id == claims.session_id,
                     auth_sessions.c.user_id == claims.user_id,
                     auth_sessions.c.revoked_at.is_(None),
                     auth_sessions.c.expires_at > now,
+                    session_parent_is_active(now),
                 )
             )
         ).mappings().first()
@@ -191,12 +214,17 @@ async def authenticate_access_token(
             raise InvalidTokenError("Session is no longer active")
         client_kind = session_record["client_kind"]
         csrf_token_hash = session_record["csrf_token_hash"]
+        admin_mode_enabled = (
+            session_record["admin_mode_enabled"]
+            and session_record["parent_admin_mode_enabled"] is not False
+        )
     user = await load_authenticated_user(
         connection,
         claims.user_id,
         session_id=claims.session_id,
         client_kind=client_kind,
         csrf_token_hash=csrf_token_hash,
+        admin_mode_enabled=admin_mode_enabled,
     )
     if user is None:
         raise InvalidTokenError("User is not active")
@@ -246,7 +274,8 @@ async def require_user(
                     status_code=426,
                     detail=f"Требуется обновить приложение до версии {minimum}",
                 )
-        await ensure_request_module_access(connection, user, request.url.path, request.method)
+        module_path = request.url.path.removeprefix(request.app.state.settings.api_prefix)
+        await ensure_request_module_access(connection, user, module_path, request.method)
         return user
     except InvalidTokenError as error:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error

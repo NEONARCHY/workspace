@@ -1,0 +1,44 @@
+.message-context-menu .message-read-receipts-trigger {
+  margin-block-start: 4px;
+  background: var(--ws-muted-surface);
+}
+.message-read-receipts-avatars {
+  display: inline-flex;
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+}
+.message-read-receipts-avatars > span { position: relative; }
+.message-read-receipts-avatars > span + span { margin-inline-start: -6px; }
+.fui-PopoverSurface.message-read-receipts-popover {
+  width: min(276px, calc(100vw - 24px));
+  padding: 8px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ws-theme-surface, var(--ws-surface));
+  color: var(--ws-text);
+  box-shadow: var(--ws-shadow-float);
+}
+.message-read-receipts-list {
+  display: grid;
+  gap: 4px;
+  max-height: min(350px, 52dvh);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.message-read-receipts-list > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+}
+.message-read-receipts-person { display: grid; gap: 2px; min-width: 0; font-size: 13px; }
+.message-read-receipts-person strong { overflow-wrap: anywhere; }
+.message-read-receipts-person time, .message-read-receipts-note {
+  margin: 0;
+  color: var(--ws-muted);
+  font-size: 12px;
+}
+.message-read-receipts-note { padding: 7px; }

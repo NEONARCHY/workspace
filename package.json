@@ -5,16 +5,24 @@
   "description": "Yuksalish corporate workspace monorepo",
   "packageManager": "pnpm@10.33.0",
   "engines": {
-    "node": ">=20.20.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "build": "pnpm -r --if-present build",
     "dev:desktop": "pnpm --filter @yuksalish/desktop dev",
+    "dev:local": "node scripts/dev/local-workspace.mjs start --detach",
+    "dev:local:stop": "node scripts/dev/local-workspace.mjs stop",
+    "dev:local:status": "node scripts/dev/local-workspace.mjs status",
+    "test:local-dev": "node --test scripts/dev/local-config.test.mjs",
+    "check:local-dev": "node scripts/dev/smoke-local.mjs",
     "build:web": "pnpm --filter @yuksalish/desktop build:web",
     "lint": "pnpm -r --if-present lint",
     "test": "pnpm -r --if-present test",
+    "test:app": "pnpm --filter @yuksalish/desktop exec vitest run src/renderer/App. --maxWorkers=1",
     "typecheck": "pnpm -r --if-present typecheck",
     "check:release-notes": "node scripts/validate-release-notes.mjs",
+    "check:pr-overlaps": "node scripts/check-pr-overlaps.mjs --local",
+    "test:workflow": "node --test scripts/ci/changed-areas.test.mjs scripts/ci/required-check.test.mjs scripts/ci/update-test-timings.test.mjs scripts/lib/release-note-order.test.mjs scripts/lib/pr-overlap.test.mjs",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "devDependencies": {
@@ -23,6 +31,7 @@
     "eslint": "10.9.1",
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "17.12.0",
+    "playwright-core": "1.65.1",
     "typescript": "6.0.3",
     "typescript-eslint": "8.69.0"
   }

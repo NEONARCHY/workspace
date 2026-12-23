@@ -23,5 +23,7 @@ tmp
 *.log
 *.pdf
 *.docx
+!apps/api/src/yuksalish_api/hr_assets/monthly-report-template.docx
+!apps/api/src/yuksalish_api/hr_assets/annual-report-2026-template.docx
 *.exe
 *.zip

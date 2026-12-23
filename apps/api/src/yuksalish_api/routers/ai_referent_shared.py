@@ -1,20 +1,26 @@
 # ruff: noqa: RUF001
 """Narrow agent API with Russian errors; Telegram is never a general Workspace session."""
 
+import asyncio
 import hashlib
 from collections.abc import Callable, Coroutine
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
+from pathlib import PurePath
 from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import NAMESPACE_URL, UUID, uuid5
 from zipfile import BadZipFile, ZipFile
 
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import ParseError
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from pydantic import Field
 from sqlalchemy import String, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ..access_control import ensure_module_action
@@ -39,6 +45,8 @@ from ..ai_referent_files_service import (
     require_packet_access,
     store_packet_file,
 )
+from ..ai_referent_incoming_access import require_full_incoming_access
+from ..ai_referent_mailing import is_recipient_command
 from ..ai_referent_offline_blobs import stage_offline_blob
 from ..ai_referent_offline_numbers import reserve_offline_numbers
 from ..ai_referent_offline_replay import replay_offline_operation
@@ -102,7 +110,11 @@ from ..ai_referent_shared_service import (
 )
 from ..auth import AuthenticatedUser, require_user
 from ..database import get_connection
+from ..errors import WorkspaceRepositoryError
+from ..file_preview import OfficePreview, preview_office
 from ..object_storage import ObjectStorageError
+from ..office_pdf_preview import render_word_pdf
+from ..project_import_documents import MAX_FILE_BYTES
 from ..tables import (
     ai_referent_archive,
     ai_referent_configuration,
@@ -125,6 +137,7 @@ from ..tables import (
 from ..tables import (
     ai_referent_document_checks as checks,
 )
+from ..telegram_notification_service import notice_url
 from ..workspace_schemas import ApiModel, AttachmentResponse
 from .ai_referent import _storage, require_agent_token
 from .workspace import put_attachment
@@ -273,6 +286,7 @@ async def put_agent_comment_audio(
     expected_revision: Annotated[int, Query(alias="expectedRevision", ge=1)],
     duration_ms: Annotated[int, Query(alias="durationMs", ge=1, le=300000)],
 ) -> AIReferentCommentAudio:
+    await _require_single_telegram_letter(connection, letter_id)
     return await upload_comment_audio(
         letter_id, request, connection, actor, expected_revision, duration_ms
     )
@@ -620,7 +634,7 @@ async def get_agent_letters(
 ) -> AIReferentRegistryResponse:
     return await load_letters(
         connection, actor, offset=offset, limit=limit,
-        active_only=active_only, history_only=sent_only,
+        active_only=active_only, history_only=sent_only, include_mailings=False,
     )
 
 
@@ -641,10 +655,18 @@ async def get_agent_letter_progress(
     return await load_letter_progress(connection, actor, letter_id)
 
 
+async def _require_single_telegram_letter(connection: AsyncConnection, letter_id: UUID) -> None:
+    if await connection.scalar(select(ai_referent_letters.c.is_mailing).where(
+        ai_referent_letters.c.id == letter_id,
+    )):
+        raise HTTPException(403, "Откройте рассылку в Workspace.")
+
+
 @router.get("/agent/letters/{letter_id}", response_model=AIReferentLetterResponse)
 async def get_agent_letter(
     letter_id: UUID, connection: Connection, actor: Actor
 ) -> AIReferentLetterResponse:
+    await _require_single_telegram_letter(connection, letter_id)
     return await load_letter(connection, actor, letter_id)
 
 
@@ -655,7 +677,7 @@ async def get_agent_letter(
 async def create_agent_letter(
     payload: CreateAIReferentLetterRequest, request: Request, connection: Connection, actor: Actor
 ) -> AIReferentLetterResponse:
-    result = await create_letter(connection, actor, payload)
+    result = await create_letter(connection, actor, payload, workspace=False)
     if result.source == "workspace":
         await connection.execute(
             update(ai_referent_letters)
@@ -680,7 +702,7 @@ async def patch_agent_letter(
     connection: Connection,
     actor: Actor,
 ) -> AIReferentLetterResponse:
-    result = await update_letter(connection, actor, letter_id, payload)
+    result = await update_letter(connection, actor, letter_id, payload, workspace=False)
     await request.app.state.event_bus.publish(
         {"type": "ai_referent.updated", "entityId": result.id}
     )
@@ -698,7 +720,7 @@ async def agent_letter_action(
     connection: Connection,
     actor: Actor,
 ) -> AIReferentLetterResponse:
-    result = await act_on_letter(connection, actor, letter_id, payload)
+    result = await act_on_letter(connection, actor, letter_id, payload, workspace=False)
     await request.app.state.event_bus.publish(
         {"type": "ai_referent.updated", "entityId": result.id}
     )
@@ -718,6 +740,7 @@ async def agent_attachment(
     role: Literal["primary", "additional"] = "primary",
     expected_revision: Annotated[int | None, Query(alias="expectedRevision", ge=1)] = None,
 ) -> AttachmentResponse:
+    await _require_single_telegram_letter(connection, letter_id)
     # Exact-content retry does not create a second attachment. Stream bounds and
     # owner/permission checks are shared with the regular upload endpoint.
     return await put_attachment(
@@ -749,6 +772,8 @@ async def agent_packet(
 ) -> dict[str, object]:
     if kind == "archive":
         raise HTTPException(403, "Архив доступен только в Workspace.")
+    if kind == "outgoing":
+        await _require_single_telegram_letter(connection, owner_id)
     return await get_packet(kind, owner_id, connection, actor)
 
 
@@ -769,6 +794,28 @@ async def download_packet(
     )
 
 
+async def _read_packet_file(
+    kind: Kind,
+    owner_id: UUID,
+    file_id: UUID,
+    request: Request,
+    connection: Connection,
+    user: User,
+    source: Literal["packet", "attachment"],
+    max_bytes: int | None = None,
+) -> tuple[RowMapping, bytes]:
+    await require_packet_access(connection, user, kind, owner_id)
+    row = await file_metadata(connection, kind, owner_id, file_id, source)
+    if max_bytes is not None and row["byte_size"] > max_bytes:
+        raise HTTPException(413, "Документ больше 25 МБ. Скачайте оригинал.")
+    content = await _storage(request).get(row["storage_key"])
+    if max_bytes is not None and len(content) > max_bytes:
+        raise HTTPException(413, "Документ больше 25 МБ. Скачайте оригинал.")
+    if hashlib.sha256(content).hexdigest() != row["sha256"]:
+        raise HTTPException(503, "Контрольная сумма файла не совпала.")
+    return row, content
+
+
 @router.get("/packets/{kind}/{owner_id}/files/{file_id}")
 async def download_packet_file(
     kind: Kind,
@@ -779,11 +826,9 @@ async def download_packet_file(
     user: User,
     source: Literal["packet", "attachment"] = "packet",
 ) -> Response:
-    await require_packet_access(connection, user, kind, owner_id)
-    row = await file_metadata(connection, kind, owner_id, file_id, source)
-    content = await _storage(request).get(row["storage_key"])
-    if hashlib.sha256(content).hexdigest() != row["sha256"]:
-        raise HTTPException(503, "Контрольная сумма файла не совпала.")
+    row, content = await _read_packet_file(
+        kind, owner_id, file_id, request, connection, user, source
+    )
     name = row.get("file_name") or row.get("relative_path")
     return Response(
         content,
@@ -791,6 +836,7 @@ async def download_packet_file(
         headers={
             "Content-Disposition": "attachment; filename*=UTF-8''"
             + quote(str(name).split("/")[-1]),
+            "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -808,7 +854,40 @@ async def agent_download_file(
 ) -> Response:
     if kind == "archive":
         raise HTTPException(403, "Архив доступен только в Workspace.")
+    if kind == "outgoing":
+        await _require_single_telegram_letter(connection, owner_id)
     return await download_packet_file(kind, owner_id, file_id, request, connection, actor, source)
+
+
+@router.get("/packets/{kind}/{owner_id}/files/{file_id}/preview", response_model=OfficePreview)
+async def preview_packet_file(
+    kind: Kind,
+    owner_id: UUID,
+    file_id: UUID,
+    request: Request,
+    connection: Connection,
+    user: User,
+    source: Literal["packet", "attachment"] = "packet",
+    sheet: Annotated[int, Query(ge=0, le=1000)] = 0,
+    offset: Annotated[int, Query(ge=0, le=150000)] = 0,
+) -> OfficePreview | Response:
+    # Reuse the download authorization, publication and integrity checks. In
+    # particular, packet IDs are not general Workspace attachment IDs.
+    row, content = await _read_packet_file(
+        kind, owner_id, file_id, request, connection, user, source, MAX_FILE_BYTES
+    )
+    name = str(row.get("file_name") or row.get("relative_path"))
+    try:
+        if PurePath(name).suffix.lower() in {".doc", ".docx"}:
+            return await render_word_pdf(request.app.state.settings, name, content)
+        result = await asyncio.to_thread(preview_office, name, content, sheet, offset)
+    except (ValueError, BadZipFile, ParseError, DefusedXmlException, KeyError) as error:
+        raise HTTPException(422, "Документ недоступен для просмотра. Скачайте оригинал.") from error
+    return Response(
+        result.model_dump_json(by_alias=True),
+        media_type="application/json",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 @router.put(
@@ -836,6 +915,8 @@ async def upload_packet_file(
         job_owner = job["letter_id"] if job else None
         if job_owner != owner_id:
             raise HTTPException(403, "Файл не относится к заданию.")
+        if job is not None and is_recipient_command(job):
+            raise HTTPException(403, "Утверждённый пакет рассылки уже зафиксирован.")
         if job is not None and job["kind"] == "sign_only":
             prefix = f"signed/{job_id}/"
             suffix = name[len(prefix):] if name.startswith(prefix) else ""
@@ -872,10 +953,20 @@ async def upload_packet_file(
     dependencies=[Depends(require_agent_token), Depends(require_workspace_write)],
 )
 async def post_claim(
+    request: Request,
     connection: Connection,
     agent_id: Annotated[str, Query(alias="agentId", pattern=r"^[A-Za-z0-9_.-]{1,128}$")],
+    mailing_version: Annotated[int, Query(alias="mailingVersion", ge=0)] = 0,
+    grouped_mailing_version: Annotated[int, Query(alias="groupedMailingVersion", ge=0)] = 0,
 ) -> dict[str, object]:
-    return {"job": await claim_job(connection, agent_id)}
+    mailing_supported = (
+        mailing_version == 1 and request.app.state.settings.ai_referent_mailing_enabled
+    )
+    return {"job": await claim_job(
+        connection, agent_id,
+        mailing_supported=mailing_supported,
+        grouped_mailing_supported=mailing_supported and grouped_mailing_version == 1,
+    )}
 
 
 @router.post(
@@ -1117,8 +1208,19 @@ async def job_file(
     "/agent/notifications/claim",
     dependencies=[Depends(require_agent_token), Depends(require_workspace_write)],
 )
-async def notification_claim(connection: Connection) -> dict[str, object]:
-    return {"notifications": await claim_notifications(connection)}
+async def notification_claim(
+    request: Request,
+    connection: Connection,
+    mailing_version: Annotated[int, Query(alias="mailingVersion", ge=0)] = 0,
+) -> dict[str, object]:
+    notifications = await claim_notifications(connection, mailing_supported=mailing_version == 1)
+    for item in notifications:
+        notice_id = item.pop("workspaceNoticeId", None)
+        if isinstance(notice_id, UUID):
+            # An installation without a public HTTPS origin can still notify.
+            with suppress(WorkspaceRepositoryError):
+                item["workspaceUrl"] = notice_url(request.app.state.settings, notice_id)
+    return {"notifications": notifications}
 
 
 @router.post(
@@ -1154,7 +1256,7 @@ async def get_archive(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     query: Annotated[str, Query(max_length=200)] = "",
 ) -> dict[str, object]:
-    await ensure_module_action(connection, user, "ai_referent", "view")
+    await require_full_incoming_access(connection, user)
     statement = select(ai_referent_archive)
     if query.strip():
         statement = statement.where(
@@ -1248,7 +1350,7 @@ async def incoming_lookup(
 
 @router.get("/journals")
 async def journals(connection: Connection, user: User) -> dict[str, object]:
-    await ensure_module_action(connection, user, "ai_referent", "view")
+    await require_full_incoming_access(connection, user)
     rows = (
         (
             await connection.execute(

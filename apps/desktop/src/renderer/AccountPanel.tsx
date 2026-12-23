@@ -1,5 +1,7 @@
+import { formatRussianDateTime } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { SlidingSegmented } from "./SlidingSegmented";
 
 import type {
   DirectoryEmployee,
@@ -16,12 +18,14 @@ import { Button, Checkbox, Field, Input } from "@fluentui/react-components";
 import {
   ArrowSync24Regular,
   Camera24Regular,
+  Color24Regular,
   Desktop24Regular,
   Dismiss24Regular,
   Key24Regular,
   LocalLanguage24Regular,
   PersonAdd24Regular,
   PersonKey24Regular,
+  PlugConnected24Regular,
   ShieldLock24Regular,
   Speaker224Regular,
 } from "@fluentui/react-icons";
@@ -30,11 +34,17 @@ import { AudioDeviceSettings } from "./AudioDeviceSettings";
 import { DesktopUpdateSettings } from "./DesktopUpdateSettings";
 import { WorkspaceSelect as Select } from "./WorkspaceSelect";
 import { BirthdayDayPicker, birthdayMonthLength, birthdayMonthName } from "./BirthdayDayPicker";
-import { ProfileAvatar } from "./ProfileAvatar";
+import { notifyProfileAvatarChanged, ProfileAvatar } from "./ProfileAvatar";
+import { employeeDisplayName } from "./employee-display-name";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { useContextMotion } from "./useContextMotion";
+import { SidebarAppearanceSettings } from "./SidebarAppearanceSettings";
+import { ColorThemeSettings } from "./ColorThemeSettings";
+import { OrganizationBrandingSettings } from "./OrganizationBrandingSettings";
+import { ClaudeConnectionGuide } from "./ClaudeConnectionGuide";
+import { isSaasBuild } from "./workspace-runtime";
 
 import {
   changeOwnPassword,
@@ -63,7 +73,7 @@ interface AccountPanelProps {
   readonly onLocaleChange?: (locale: InterfaceLocale) => Promise<void>;
 }
 
-type AccountSectionKey = "profile" | "audio" | "security" | "sessions" | "invite" | "managed-password" | "recovery" | "updates";
+type AccountSectionKey = "profile" | "appearance" | "audio" | "security" | "sessions" | "claude" | "invite" | "managed-password" | "recovery" | "updates";
 
 interface AccountNavigationItem {
   readonly key: AccountSectionKey;
@@ -73,6 +83,7 @@ interface AccountNavigationItem {
 }
 
 export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, initialSection, locale = "ru", onLocaleChange }: AccountPanelProps) {
+  const showClaudeGuide = !isSaasBuild();
   const panelRef = useRef<HTMLElement>(null);
   useModalFocus(panelRef, true, onClose);
   const inviteRef = useRef<HTMLElement>(null);
@@ -111,6 +122,9 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
   const [birthdayDay, setBirthdayDay] = useState("");
   const [birthdayBusy, setBirthdayBusy] = useState(false);
   const [activeSection, setActiveSection] = useState<AccountSectionKey>(initialSection === "invite" ? "invite" : "profile");
+  const [visitedSections, setVisitedSections] = useState<ReadonlySet<AccountSectionKey>>(() => new Set([initialSection === "invite" ? "invite" : "profile"]));
+  const directoryLoadedFor = useRef<string | undefined>(undefined);
+  const needsDirectory = ["admin", "superadmin"].includes(user.role) && ["invite", "managed-password", "recovery"].includes(activeSection);
   const contentRef = useContextMotion(activeSection);
   const [securityLoading, setSecurityLoading] = useState(true);
   const [securityError, setSecurityError] = useState("");
@@ -118,6 +132,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
   const [sessionToRevoke, setSessionToRevoke] = useState<SessionSummary>();
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const jumpToSection = (sectionKey: AccountSectionKey) => {
+    setVisitedSections(current => current.has(sectionKey) ? current : new Set([...current, sectionKey]));
     setActiveSection(sectionKey);
   };
   useEffect(() => {
@@ -148,8 +163,15 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
         if (active) setSecurityError(error instanceof Error ? error.message : "Не удалось загрузить защиту и устройства.");
       })
       .finally(() => { if (active) setSecurityLoading(false); });
+    return () => { active = false; };
+  }, [token]);
+
+  useEffect(() => {
+    if (!needsDirectory || directoryLoadedFor.current === token) return;
+    let active = true;
     void loadDirectory(token).then((directory) => {
         if (!active) return;
+        directoryLoadedFor.current = token;
         setPositions(directory.positions.filter((position) => position.isActive));
         setEmployees(directory.employees);
         setDepartments(directory.departments);
@@ -162,7 +184,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
     return () => {
       active = false;
     };
-  }, [token]);
+  }, [token, needsDirectory]);
 
   useEffect(() => {
     if (initialSection === "invite") return;
@@ -310,9 +332,11 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
 
   const navigationItems: readonly AccountNavigationItem[] = [
     { key: "profile", label: "Личные данные", icon: <LocalLanguage24Regular /> },
+    { key: "appearance", label: "Оформление", icon: <Color24Regular /> },
     { key: "audio", label: "Звук", icon: <Speaker224Regular /> },
     { key: "security", label: "Защита и пароль", icon: <ShieldLock24Regular /> },
     { key: "sessions", label: "Устройства", icon: <Desktop24Regular /> },
+    ...(showClaudeGuide ? [{ key: "claude" as const, label: "Подключение Claude", icon: <PlugConnected24Regular /> }] : []),
     ...(["admin", "superadmin"].includes(user.role) ? [
       { key: "invite" as const, label: "Приглашения", icon: <PersonAdd24Regular />, admin: true },
       { key: "managed-password" as const, label: "Пароли сотрудников", icon: <PersonKey24Regular />, admin: true },
@@ -364,6 +388,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
                   if (!file) return;
                   setAvatarBusy(true);
                   void uploadProfileAvatar(token, file).then((result) => {
+                    notifyProfileAvatarChanged(user.id, result.avatarVersion);
                     onAvatarChanged?.(result.avatarVersion);
                     setFeedback("Аватар обновлён и сохранён на сервере.");
                   }).catch((error: unknown) => setFeedback(error instanceof Error ? error.message : "Не удалось загрузить аватар"))
@@ -374,7 +399,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
 
         <div className={`account-settings-layout${initialSection === "invite" ? " is-invite" : ""}`}>
         {initialSection !== "invite" && <>
-          <SlidingSegmented as="nav" className="account-section-nav navigation-sliding" activeSelector=':scope > div > button[aria-pressed="true"]' aria-label="Разделы настроек">
+          <nav className="account-section-nav" aria-label="Разделы настроек">
             <span className="account-nav-group">Ваш аккаунт</span>
             {navigationItems.map((item, index) => <div key={item.key}>
               {item.admin && !navigationItems[index - 1]?.admin && <span className="account-nav-group">Администрирование</span>}
@@ -386,7 +411,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
               aria-controls={`account-page-${item.key}`}
               onClick={() => jumpToSection(item.key)}
             ><span aria-hidden="true">{item.icon}</span>{item.label}</button></div>)}
-          </SlidingSegmented>
+          </nav>
           <div className="account-compact-navigation">
             <Field label="Раздел настроек"><Select value={activeSection} onChange={event => jumpToSection(event.target.value as AccountSectionKey)}>
               {navigationItems.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
@@ -448,8 +473,18 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
         </section>
         </div>
 
-        <div id="account-page-audio" className="account-settings-page" hidden={activeSection !== "audio"}><AudioDeviceSettings /></div>
-        {["admin", "superadmin"].includes(user.role) && <div id="account-page-updates" className="account-settings-page" hidden={activeSection !== "updates"}><DesktopUpdateSettings token={token} canPublish={user.role === "superadmin"} /></div>}
+        <div id="account-page-appearance" className="account-settings-page" hidden={activeSection !== "appearance"}>
+          <div className="account-page-heading"><Color24Regular /><div><h3>Оформление</h3><p>Тема пространства и цвет меню под ваш вкус.</p></div></div>
+          {visitedSections.has("appearance") && <><ColorThemeSettings userId={user.id} />
+          <SidebarAppearanceSettings userId={user.id} />
+          <OrganizationBrandingSettings token={token} isAdmin={["admin", "superadmin"].includes(user.role)} /></>}
+        </div>
+        <div id="account-page-audio" className="account-settings-page" hidden={activeSection !== "audio"}>{visitedSections.has("audio") && <AudioDeviceSettings />}</div>
+        {showClaudeGuide && <div id="account-page-claude" className="account-settings-page" hidden={activeSection !== "claude"}>
+          <div className="account-page-heading"><PlugConnected24Regular /><div><h3>Подключение Claude</h3><p>Задачи, встречи и сводки Workspace в вашем Claude.</p></div></div>
+          {visitedSections.has("claude") && <ClaudeConnectionGuide />}
+        </div>}
+        {["admin", "superadmin"].includes(user.role) && <div id="account-page-updates" className="account-settings-page" hidden={activeSection !== "updates"}>{visitedSections.has("updates") && <DesktopUpdateSettings token={token} canPublish={user.role === "superadmin"} />}</div>}
 
         <div id="account-page-security" className="account-settings-page" hidden={activeSection !== "security"}>
         <section className="account-section" data-account-section="password">
@@ -501,7 +536,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
             </div>
           ) : null}
         </section>
-        {securityError && <div className="account-retry" role="alert"><p>{securityError}</p><Button disabled={securityLoading} onClick={() => void refreshSecurity()}>Повторить загрузку</Button></div>}
+        {securityError && <WorkspaceNotice tone="error" className="account-retry" role="alert" actions={<><Button disabled={securityLoading} onClick={() => void refreshSecurity()}>Повторить загрузку</Button></>}><p>{securityError}</p></WorkspaceNotice>}
         </div>
 
         <div id="account-page-sessions" className="account-settings-page" hidden={activeSection !== "sessions"}>
@@ -517,7 +552,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
               <div key={session.id}>
                 <span>
                   <strong>{session.deviceLabel}</strong>
-                  <small>{session.current ? "Текущее устройство" : new Date(session.lastSeenAt).toLocaleString("ru-RU")}</small>
+                  <small>{session.current ? "Текущее устройство" : formatRussianDateTime(new Date(session.lastSeenAt))}</small>
                 </span>
                 <Button size="small" disabled={operationBusy || securityLoading || !!securityError} onClick={() => setSessionToRevoke(session)}>
                   {session.current ? "Выйти" : "Завершить"}
@@ -525,9 +560,9 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
               </div>
             ))}
           </div>
-          {securityLoading && <p role="status">Загружаем активные устройства…</p>}
+          {securityLoading && !sessions.length && <LoadingSkeleton layout="rows" rows={3} label="Загружаем активные устройства…" />}
           {!securityLoading && !securityError && sessions.length === 0 && <p className="account-empty-state">Нет доступных сведений об активных устройствах.</p>}
-          {securityError && <div className="account-retry" role="alert"><p>{securityError}</p><Button disabled={securityLoading} onClick={() => void refreshSecurity()}>Повторить загрузку</Button></div>}
+          {securityError && <WorkspaceNotice tone="error" className="account-retry" role="alert" actions={<><Button disabled={securityLoading} onClick={() => void refreshSecurity()}>Повторить загрузку</Button></>}><p>{securityError}</p></WorkspaceNotice>}
           {sessionToRevoke && <div className="account-session-confirm" role="group" aria-label="Подтверждение завершения сеанса">
             <strong>{sessionToRevoke.current ? "Выйти на этом устройстве?" : `Завершить сеанс «${sessionToRevoke.deviceLabel}»?`}</strong>
             <p>{sessionToRevoke.current ? "Вы вернётесь на экран входа." : "На выбранном устройстве потребуется войти снова. Остальные сеансы останутся открытыми."}</p>
@@ -605,7 +640,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
                   <Select value={managedUserId} disabled={passwordBusy} onChange={(event) => setManagedUserId(event.target.value)}>
                     <option value="">Выберите сотрудника</option>
                     {manageableEmployees.map((employee) => (
-                      <option key={employee.id} value={employee.id}>{employee.name} (@{employee.username})</option>
+                      <option key={employee.id} value={employee.id}>{employeeDisplayName(employee.name)} (@{employee.username})</option>
                     ))}
                   </Select>
                 </Field>
@@ -661,7 +696,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
 
         </div>
         </div>
-        {feedback ? <div className="account-settings-feedback" role="status"><p>{feedback}</p><Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Скрыть сообщение" onClick={() => setFeedback("")} /></div> : null}
+        {feedback ? <WorkspaceNotice tone="info" className="account-settings-feedback" role="status" actions={<><Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Скрыть сообщение" onClick={() => setFeedback("")} /></>}><p>{feedback}</p></WorkspaceNotice> : null}
       </aside>
     </div>
   );

@@ -19,6 +19,42 @@ const change = (name: string, value: string) => fireEvent.change(screen.getByLab
 const open = () => fireEvent.click(screen.getByRole("button", { name: "Новый проект" }));
 afterEach(cleanup);
 describe("Project composer", () => {
+  it("batches all project stages and the list while searching the full collection", () => {
+    const projects = Array.from({ length: 100 }, (_, index) => ({ ...project, id: `batch-${index}`, code: `B-${index}`, title: `Проект очереди ${index}` }));
+    setup(undefined, projects);
+    const lane = document.querySelector<HTMLElement>(".project-stage-approval")!;
+    expect(lane.querySelectorAll(".project-card")).toHaveLength(15);
+    expect(lane.querySelector("header")).toHaveTextContent("100");
+    fireEvent.click(within(lane).getByRole("button", { name: "Показать ещё 15" }));
+    expect(lane.querySelectorAll(".project-card")).toHaveLength(30);
+    change("Поиск проектов", "B-99");
+    expect(document.querySelectorAll(".project-card")).toHaveLength(1);
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".project-card .spatial-card-open")!);
+    expect(document.querySelector(".project-detail h2")).toHaveTextContent(projects[99]!.title);
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть карточку проекта" }));
+    change("Поиск проектов", "");
+    expect(lane.querySelectorAll(".project-card")).toHaveLength(15);
+    fireEvent.click(screen.getByRole("button", { name: "Список" }));
+    const list = screen.getByLabelText("Проекты в виде списка");
+    expect(list.querySelectorAll(".process-record-row")).toHaveLength(15);
+    fireEvent.click(within(list).getByRole("button", { name: "Показать ещё 15" }));
+    expect(list.querySelectorAll(".process-record-row")).toHaveLength(30);
+    fireEvent.click(screen.getByRole("button", { name: "Канбан" }));
+    expect(document.querySelectorAll(".project-card")).toHaveLength(15);
+  });
+  it("shows a linked completed project in the board scope", () => {
+    const completed = { ...project, id: "completed-link", title: "Завершённый проект", status: "completed" as const, stage: "success" as const };
+    render(<FluentProvider theme={workspaceTheme}><ProjectsView projects={[project, completed]} people={people} currentUser={people[0]!}
+      focusProjectId={completed.id} onCreate={vi.fn()} onUpdate={vi.fn()} onMove={vi.fn()} /></FluentProvider>);
+    expect(document.querySelector('.workspace-queue-filters button[aria-pressed="true"]')).toHaveTextContent("Все");
+    expect(document.querySelectorAll(".project-card")).toHaveLength(2);
+    expect(document.querySelector(".project-detail h2")).toHaveTextContent(completed.title);
+  });
+  it("does not open another project when a linked project is unavailable", () => {
+    render(<FluentProvider theme={workspaceTheme}><ProjectsView projects={[project]} people={people} currentUser={people[0]!}
+      focusProjectId="unavailable" onCreate={vi.fn()} onUpdate={vi.fn()} onMove={vi.fn()} /></FluentProvider>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   it("filters the board without changing projects and exposes exact overview counts", () => {
     const completed = { ...project, id: "done-project", code: "DONE", title: "Завершённый проект", status: "completed" as const, stage: "success" as const, canMove: false };
     setup(undefined, [project, completed]);

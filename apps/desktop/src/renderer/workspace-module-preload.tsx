@@ -1,4 +1,5 @@
 import { lazy } from "react";
+export { PersonalHomeView } from "./PersonalHomeView";
 import type { NavigationKey } from "@yuksalish/contracts";
 import { isProfilePreloadSession, loadPreparedProfile, loadPreparedProfileEfficiency } from "./profile-preload";
 
@@ -9,11 +10,16 @@ const tasks = () => import("./TasksView");
 const team = () => import("./TeamDashboardView");
 const approvals = () => import("./ApprovalsView");
 const referent = () => import("./AIReferentView");
+const incomingLetters = () => import("./IncomingLettersView");
 const hisobot = () => import("./AIHisobotView");
+const surveys = () => import("./SurveyAnalyticsView");
 const telegram = () => import("./TelegramAccessView");
 const feed = () => import("./FeedView");
 const projects = () => import("./ProjectsView");
 const projectHub = () => import("./ProjectHubView");
+const reference = () => import("./ReferenceView");
+const grants = () => import("./GrantsView");
+const mail = () => import("./MailView");
 const trips = () => import("./TripApprovalsView");
 const calendar = () => import("./CalendarView");
 const zoom = () => import("./ZoomView");
@@ -29,11 +35,16 @@ export const TasksView = lazy(() => tasks().then((module) => ({ default: module.
 export const TeamDashboardView = lazy(() => team().then((module) => ({ default: module.TeamDashboardView })));
 export const ApprovalsView = lazy(() => approvals().then((module) => ({ default: module.ApprovalsView })));
 export const AIReferentView = lazy(() => referent().then((module) => ({ default: module.AIReferentView })));
+export const IncomingLettersView = lazy(() => incomingLetters().then((module) => ({ default: module.IncomingLettersView })));
 export const AIHisobotView = lazy(() => hisobot().then((module) => ({ default: module.AIHisobotView })));
+export const SurveyAnalyticsView = lazy(() => surveys().then((module) => ({ default: module.SurveyAnalyticsView })));
 export const TelegramAccessView = lazy(() => telegram().then((module) => ({ default: module.TelegramAccessView })));
 export const FeedView = lazy(() => feed().then((module) => ({ default: module.FeedView })));
 export const ProjectsView = lazy(() => projects().then((module) => ({ default: module.ProjectsView })));
 export const ProjectHubView = lazy(() => projectHub().then((module) => ({ default: module.ProjectHubView })));
+export const ReferenceView = lazy(() => reference().then((module) => ({ default: module.ReferenceView })));
+export const GrantsView = lazy(() => grants().then((module) => ({ default: module.GrantsView })));
+export const MailView = lazy(() => mail().then((module) => ({ default: module.MailView })));
 export const TripApprovalsView = lazy(() => trips().then((module) => ({ default: module.TripApprovalsView })));
 export const CalendarView = lazy(() => calendar().then((module) => ({ default: module.CalendarView })));
 export const ZoomView = lazy(() => zoom().then((module) => ({ default: module.ZoomView })));
@@ -47,11 +58,13 @@ export const SupportDialog = lazy(() => support().then((module) => ({ default: m
 
 const sectionLoaders: readonly [NavigationKey, () => Promise<unknown>][] = [
   ["tasks", tasks], ["team_overview", team], ["payment_requests", approvals],
-  ["ai_referent", referent], ["ai_hisobot", hisobot], ["telegram_access", telegram],
+  ["grants", grants],
+  ["mail", mail],
+  ["ai_referent", referent], ["incoming_letters", incomingLetters], ["ai_hisobot", hisobot], ["telegram_access", telegram],
   ["feed", feed], ["projects", projects], ["project_hub", projectHub],
   ["project_funding", projectHub], ["trip_approvals", trips], ["calendar", calendar],
   ["zoom_meetings", zoom], ["absences", absences], ["members", members],
-  ["hr", hr], ["employees", employees],
+  ["hr", hr], ["employees", employees], ["survey_analytics", surveys], ["reference", reference],
 ];
 
 export async function prepareEmployeeProfile(token: string, userId: string): Promise<() => void> {

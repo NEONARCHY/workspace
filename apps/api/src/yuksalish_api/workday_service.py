@@ -12,7 +12,17 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .auth import AuthenticatedUser
-from .tables import absence_requests, audit_events, users, workday_schedules, workday_sessions
+from .position_policy import is_calendar_chairman
+from .tables import (
+    absence_requests,
+    audit_events,
+    leave_requests,
+    trip_request_employees,
+    trip_requests,
+    users,
+    workday_schedules,
+    workday_sessions,
+)
 from .workday_schemas import (
     WorkdayMeResponse,
     WorkdayScheduleResponse,
@@ -124,6 +134,33 @@ async def _today_data(
     )
 
 
+async def _team_leave_and_trip(
+    connection: AsyncConnection, user_ids: list[UUID], now: datetime
+) -> dict[UUID, str]:
+    if not user_ids:
+        return {}
+    leave_rows = (await connection.execute(select(leave_requests.c.requester_user_id).where(
+        leave_requests.c.requester_user_id.in_(user_ids),
+        leave_requests.c.status == "approved",
+        leave_requests.c.starts_on <= local_day(now),
+        leave_requests.c.ends_on >= local_day(now),
+    ))).all()
+    by_user = {row[0]: "vacation" for row in leave_rows}
+    trip_rows = (await connection.execute(select(trip_request_employees.c.user_id).select_from(
+        trip_request_employees.join(
+            trip_requests, trip_requests.c.id == trip_request_employees.c.request_id,
+        )
+    ).where(
+        trip_request_employees.c.user_id.in_(user_ids),
+        trip_requests.c.status == "approved",
+        trip_requests.c.deleted_at.is_(None),
+        trip_requests.c.start_date <= local_day(now),
+        trip_requests.c.end_date >= local_day(now),
+    ))).all()
+    by_user.update({row[0]: "trip" for row in trip_rows})
+    return by_user
+
+
 async def load_me(
     connection: AsyncConnection, current_user: AuthenticatedUser, *, now: datetime | None = None
 ) -> WorkdayMeResponse:
@@ -140,11 +177,28 @@ async def load_me(
     )
 
 
+async def working_user_ids(
+    connection: AsyncConnection, visible_user_ids: list[UUID]
+) -> list[UUID]:
+    """Public avatar signal only; no session history or personal schedules."""
+    if not visible_user_ids:
+        return []
+    return list((await connection.execute(
+        select(workday_sessions.c.user_id).join(
+            users, users.c.id == workday_sessions.c.user_id
+        ).where(
+            workday_sessions.c.user_id.in_(visible_user_ids),
+            workday_sessions.c.ended_at.is_(None),
+            users.c.status == "active",
+        ).distinct().order_by(workday_sessions.c.user_id)
+    )).scalars().all())
+
+
 async def start_workday(
     connection: AsyncConnection, current_user: AuthenticatedUser, *, now: datetime | None = None
 ) -> WorkdayMeResponse:
     checked_at = now or datetime.now(UTC)
-    await close_overdue_sessions(connection, now=checked_at)
+    await close_overdue_sessions(connection, now=checked_at, user_id=current_user.id)
     # Serialise repeated clicks and two active sessions from different desktop clients.
     await connection.execute(
         select(users.c.id).where(users.c.id == current_user.id).with_for_update()
@@ -186,7 +240,7 @@ async def finish_workday(
     connection: AsyncConnection, current_user: AuthenticatedUser, *, now: datetime | None = None
 ) -> WorkdayMeResponse:
     checked_at = now or datetime.now(UTC)
-    await close_overdue_sessions(connection, now=checked_at)
+    await close_overdue_sessions(connection, now=checked_at, user_id=current_user.id)
     row = (
         (await connection.execute(select(workday_sessions).where(
             workday_sessions.c.user_id == current_user.id,
@@ -207,15 +261,17 @@ async def finish_workday(
 
 
 async def close_overdue_sessions(
-    connection: AsyncConnection, *, now: datetime | None = None
+    connection: AsyncConnection, *, now: datetime | None = None, user_id: UUID | None = None
 ) -> int:
+    """Personal actions clean one employee; the scheduler keeps organization-wide cleanup."""
     checked_at = now or datetime.now(UTC)
-    rows = (
-        (await connection.execute(select(workday_sessions).where(
-            workday_sessions.c.ended_at.is_(None),
-            workday_sessions.c.work_date < local_day(checked_at),
-        ).with_for_update(skip_locked=True))).mappings().all()
+    statement = select(workday_sessions).where(
+        workday_sessions.c.ended_at.is_(None),
+        workday_sessions.c.work_date < local_day(checked_at),
     )
+    if user_id is not None:
+        statement = statement.where(workday_sessions.c.user_id == user_id)
+    rows = (await connection.execute(statement.with_for_update(skip_locked=True))).mappings().all()
     count = 0
     for row in rows:
         if checked_at < automatic_close_due(row["work_date"]):
@@ -244,20 +300,24 @@ async def load_team(
     if current_user.role not in {"manager", "admin", "superadmin"}:
         raise WorkdayError(403, "Обзор присутствия доступен только руководителю")
     checked_at = now or datetime.now(UTC)
-    statement = select(users.c.id, users.c.full_name, users.c.job_title,
+    statement = select(users.c.id, users.c.full_name, users.c.job_title, users.c.avatar_updated_at,
         users.c.direct_manager_user_id).where(users.c.status == "active")
-    if current_user.role == "manager":
+    if current_user.role == "manager" and not is_calendar_chairman(current_user.job_title):
         statement = statement.where(
             (users.c.direct_manager_user_id == current_user.id) | (users.c.id == current_user.id)
         )
     rows = (await connection.execute(statement.order_by(users.c.full_name))).mappings().all()
     user_ids = [row["id"] for row in rows]
     schedules, sessions, absences = await _today_data(connection, user_ids, checked_at)
+    absences.update(await _team_leave_and_trip(connection, user_ids, checked_at))
     members = [
         WorkdayTeamMemberResponse(
             user_id=row["id"],
             name=row["full_name"],
             job_title=row["job_title"],
+            avatar_version=(
+                row["avatar_updated_at"].isoformat() if row.get("avatar_updated_at") else None
+            ),
             status=_status(
                 local_day(checked_at), _session(sessions.get(row["id"])), absences.get(row["id"])
             ),

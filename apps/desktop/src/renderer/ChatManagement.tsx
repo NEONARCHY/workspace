@@ -1,3 +1,4 @@
+import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useState } from "react";
 import type {
   ChatMember,
@@ -16,10 +17,10 @@ import {
   DialogSurface,
   DialogTitle,
   Field,
-  Input,
   Switch,
   Textarea,
 } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import { Dismiss24Regular, PeopleTeam24Regular, Sparkle24Regular } from "@fluentui/react-icons";
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import { WorkspaceSelect as Select } from "./WorkspaceSelect";
@@ -42,6 +43,7 @@ export interface ChatActions {
   readonly remove: (id: string, userId: string) => Promise<void>;
   readonly transfer: (id: string, userId: string) => Promise<ChatSummary>;
   readonly delete: (id: string) => Promise<void>;
+  readonly dismiss?: (id: string) => Promise<void>;
 }
 
 const permissionLabels: Record<keyof ChatPermissions, string> = {
@@ -50,7 +52,7 @@ const permissionLabels: Record<keyof ChatPermissions, string> = {
   inviteMembers: "Добавлять сотрудников",
   manageMembers: "Исключать участников",
   editInfo: "Менять название и описание",
-  manageMessages: "Закреплять сообщения",
+  manageMessages: "Удалять чужие сообщения",
 };
 const adminPermissions: ChatPermissions = {
   sendMessages: true,
@@ -178,7 +180,7 @@ function MemberEditor({
       </Field>
       <p className="muted">
         Права действуют только в этой группе. Назначать роли и передавать
-        владение может только владелец.
+        владение может только владелец. Закреплять сообщения могут все участники группы.
       </p>
       {(Object.keys(permissionLabels) as (keyof ChatPermissions)[]).map(
         (key) => (
@@ -305,9 +307,9 @@ export function ChatManagement({
           </DialogTitle>
           <DialogContent className="chat-settings-content">
             {error && (
-              <p role="alert" className="inline-error">
+              <WorkspaceNotice tone="error" role="alert" className="inline-error">
                 {error}
-              </p>
+              </WorkspaceNotice>
             )}
             {!chat && (
               <div className="chat-create-intro">

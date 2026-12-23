@@ -1,3 +1,4 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import type {
@@ -7,15 +8,17 @@ import type {
   WorkspaceDepartment,
   WorkspaceTask,
   WorkspaceTaskCreateInput,
+  TaskProjectOption,
+  TaskProposalWrite,
+  TaskPlan,
 } from "@yuksalish/contracts";
 import {
-  Avatar,
   Button,
   Checkbox,
   DialogSurface,
-  Input,
   Textarea,
 } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import {
   Add20Regular,
   Calendar20Regular,
@@ -25,16 +28,21 @@ import {
   Search20Regular,
 } from "@fluentui/react-icons";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
+import { TaskPersonAvatar } from "./TaskPersonAvatar";
 import { SlidingSegmented } from "./SlidingSegmented";
 
 import { RecordComposer, RecordSection, RecordSummary } from "./RecordComposer";
 import { PersonPicker } from "./PersonPicker";
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import { WorkspaceSelect } from "./WorkspaceSelect";
+import { TaskPriorityIcon, taskPriorityLabels } from "./TaskPriority";
 import { workspacePlatform } from "./platform-adapter";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
 import { DepartmentIcon } from "./DepartmentIcon";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
+import { assistantLines, assistantResolvedIds } from "./assistant-form-handoff";
+import { TaskPlanPicker } from "./TaskPlanPicker";
+import { loadTaskProposalContext } from "./workspace-api";
 
 type DraftParticipant = NonNullable<WorkspaceTaskCreateInput["participants"]>[number];
 type DraftDependency = NonNullable<WorkspaceTaskCreateInput["dependencies"]>[number];
@@ -42,27 +50,31 @@ type DraftDependency = NonNullable<WorkspaceTaskCreateInput["dependencies"]>[num
 interface TaskComposerProps {
   readonly open: boolean;
   readonly people: readonly WorkspacePerson[];
+  readonly token?: string;
   readonly departments?: readonly WorkspaceDepartment[];
   readonly tasks: readonly WorkspaceTask[];
+  readonly projectOptions?: readonly TaskProjectOption[];
+  readonly projectsLoading?: boolean;
+  readonly projectsError?: string;
+  readonly onRetryProjects?: () => void;
+  readonly plans?: readonly TaskPlan[];
+  readonly plansLoading?: boolean;
+  readonly plansError?: string;
+  readonly onRetryPlans?: () => void;
   readonly currentUserId: string;
   readonly initialTitle?: string;
   readonly initialDescription?: string;
   readonly initialAssigneeName?: string;
   readonly initialDueAt?: string;
+  readonly assistantFields?: Readonly<Record<string, string>>;
   readonly sourceLabel?: string;
   readonly calendarEventId?: string;
   readonly onClose: () => void;
+  readonly onPropose?: (payload: TaskProposalWrite) => Promise<void>;
   readonly onSubmit: (
     payload: WorkspaceTaskCreateInput,
   ) => WorkspaceTask | undefined | Promise<WorkspaceTask | undefined>;
 }
-
-const priorityLabels: Readonly<Record<WorkspaceTask["priority"], string>> = {
-  low: "Низкий",
-  normal: "Обычный",
-  high: "Высокий",
-  urgent: "Срочный",
-};
 
 const cycleLabels: Readonly<Record<TaskCycleInput["scheduleKind"], string>> = {
   daily: "Каждые несколько дней",
@@ -75,29 +87,67 @@ function dateTimeLabel(value: string): string {
   if (!value) return "Без срока";
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? date.toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })
+    ? formatRussianDateTime(date, { dateStyle: "medium", timeStyle: "short" })
     : "Проверьте дату";
 }
 
 export function TaskComposer({
   open,
   people,
+  token,
   departments = [],
   tasks,
+  projectOptions = [],
+  projectsLoading = false,
+  projectsError = "",
+  onRetryProjects,
+  plans,
+  plansLoading,
+  plansError,
+  onRetryPlans,
   currentUserId,
   initialTitle = "",
   initialDescription = "",
   initialAssigneeName,
   initialDueAt = "",
+  assistantFields = {},
   sourceLabel,
   calendarEventId,
   onClose,
   onSubmit,
+  onPropose,
 }: TaskComposerProps) {
+  const [authorId, setAuthorId] = useState(currentUserId);
+  const canPropose = Boolean(onPropose);
+  const proposalRequestId = useRef(crypto.randomUUID());
+  const needsConsent = canPropose && authorId !== currentUserId;
+  const [proposalContext, setProposalContext] = useState<{
+    token: string; chairmanAuthorId?: string | null; error?: boolean;
+  }>();
+  const [contextRevision, setContextRevision] = useState(0);
+  const activeProposalContext = proposalContext?.token === token ? proposalContext : undefined;
+  const chairmanAuthorId = activeProposalContext?.chairmanAuthorId;
+  const assigneeLocked = needsConsent && authorId !== chairmanAuthorId;
+  const proposalContextLoading = Boolean(token && canPropose && !activeProposalContext);
+  useEffect(() => {
+    if (!open || !canPropose || !token) return;
+    const request = new AbortController();
+    void loadTaskProposalContext(token, request.signal).then(({ chairmanAuthorId }) => {
+      if (!request.signal.aborted) setProposalContext({ token, chairmanAuthorId });
+    }).catch(() => {
+      if (!request.signal.aborted) setProposalContext({ token, error: true });
+    });
+    return () => request.abort();
+  }, [open, canPropose, token, contextRevision]);
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
-  const [project, setProject] = useState("");
+  const [projectId, setProjectId] = useState(assistantFields.projectId ?? "");
+  const [planIds, setPlanIds] = useState<readonly string[]>([]);
+  const [suggestedProject, setSuggestedProject] = useState(assistantFields.project ?? "");
+  const [projectTouched, setProjectTouched] = useState(false);
   const [assigneeId, setAssigneeId] = useState(() => {
+    if (assistantFields.assigneeId && people.some((person) => person.id === assistantFields.assigneeId
+      && (!person.status || person.status === "active"))) return assistantFields.assigneeId;
     if (!initialAssigneeName?.trim()) return currentUserId;
     const tokens = initialAssigneeName.toLocaleLowerCase("ru-RU").split(/[^\p{L}]+/u)
       .filter((word) => word && !["ака", "опа", "aka"].includes(word));
@@ -109,16 +159,23 @@ export function TaskComposer({
     // Never silently assign a request for an unknown/ambiguous colleague to the current user.
     return matches.length === 1 ? matches[0]!.id : "";
   });
-  const [priority, setPriority] = useState<WorkspaceTask["priority"]>("normal");
+  const [priority, setPriority] = useState<WorkspaceTask["priority"]>(() =>
+    ["low", "normal", "high", "urgent"].includes(assistantFields.priority ?? "")
+      ? assistantFields.priority as WorkspaceTask["priority"] : "normal");
   const [dueAt, setDueAt] = useState(initialDueAt);
-  const [participants, setParticipants] = useState<readonly DraftParticipant[]>([]);
+  const [participants, setParticipants] = useState<readonly DraftParticipant[]>(() => {
+    const co = assistantResolvedIds(assistantFields.coAssigneeIds, people).filter((id) => id !== assigneeId);
+    const observers = assistantResolvedIds(assistantFields.observerIds, people).filter((id) => id !== assigneeId && !co.includes(id));
+    return [...co.map((userId): DraftParticipant => ({ userId, role: "co_assignee" })),
+      ...observers.map((userId): DraftParticipant => ({ userId, role: "observer" }))];
+  });
   const [participantId, setParticipantId] = useState("");
   const [participantRole, setParticipantRole] = useState<TaskParticipantRole>("co_assignee");
   const [departmentId, setDepartmentId] = useState("");
   const [teamMode, setTeamMode] = useState<"people" | "departments">("people");
   const [teamScope, setTeamScope] = useState<EmployeeScope>("central");
   const [teamSearch, setTeamSearch] = useState("");
-  const [checklist, setChecklist] = useState<readonly string[]>([]);
+  const [checklist, setChecklist] = useState<readonly string[]>(assistantLines(assistantFields.checklist));
   const [checklistTitle, setChecklistTitle] = useState("");
   const [dependencies, setDependencies] = useState<readonly DraftDependency[]>([]);
   const [dependencyId, setDependencyId] = useState("");
@@ -133,7 +190,7 @@ export function TaskComposer({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const draftKey = `task:${currentUserId}`;
-  const persistDraft = !initialTitle && !initialDescription && !sourceLabel;
+  const persistDraft = !initialTitle && !initialDescription && !sourceLabel && !Object.keys(assistantFields).length;
   const draftReady = useRef(false);
   const draftEdited = useRef(false);
 
@@ -147,8 +204,12 @@ export function TaskComposer({
         const value = JSON.parse(saved) as Record<string, unknown>;
         if (typeof value.title === "string") setTitle(value.title);
         if (typeof value.description === "string") setDescription(value.description);
-        if (typeof value.project === "string") setProject(value.project);
+        if (typeof value.projectId === "string") setProjectId(value.projectId);
+        if (Array.isArray(value.planIds)) setPlanIds(value.planIds.filter((id): id is string => typeof id === "string"));
+        if (typeof value.project === "string") setSuggestedProject(value.project);
+        if (typeof value.projectTouched === "boolean") setProjectTouched(value.projectTouched);
         if (typeof value.assigneeId === "string") setAssigneeId(value.assigneeId);
+        if (canPropose && typeof value.authorId === "string") setAuthorId(value.authorId);
         if (["low", "normal", "high", "urgent"].includes(String(value.priority))) setPriority(value.priority as WorkspaceTask["priority"]);
         if (typeof value.dueAt === "string") setDueAt(value.dueAt);
         if (Array.isArray(value.participants)) setParticipants(value.participants as DraftParticipant[]);
@@ -165,12 +226,13 @@ export function TaskComposer({
       } catch { /* A damaged local draft must not block task creation. */ }
     }).catch(() => undefined).finally(() => { draftReady.current = true; });
     return () => { active = false; };
-  }, [draftKey, persistDraft]);
+  }, [draftKey, persistDraft, canPropose]);
 
   useEffect(() => {
     if (!persistDraft || !draftReady.current || !draftEdited.current) return;
     const snapshot = JSON.stringify({
-      title, description, project, assigneeId, priority, dueAt, participants,
+      title, description, projectId, planIds, project: suggestedProject, projectTouched,
+      assigneeId, authorId, priority, dueAt, participants,
       checklist, dependencies, repeatEnabled, cycleKind, cycleInterval,
       cycleNextRun, cycleCalendarRule, cycleWeekdays, cycleMonthDays,
     });
@@ -183,7 +245,8 @@ export function TaskComposer({
       window.clearTimeout(timer);
       window.removeEventListener("yuksalish:prepare-web-update", save);
     };
-  }, [draftKey, persistDraft, title, description, project, assigneeId, priority, dueAt, participants,
+  }, [draftKey, persistDraft, title, description, projectId, planIds, suggestedProject, projectTouched,
+    assigneeId, authorId, priority, dueAt, participants,
     checklist, dependencies, repeatEnabled, cycleKind, cycleInterval, cycleNextRun,
     cycleCalendarRule, cycleWeekdays, cycleMonthDays]);
 
@@ -195,11 +258,19 @@ export function TaskComposer({
     () => new Map(tasks.map((task) => [task.id, task])),
     [tasks],
   );
-  const assignee = peopleById.get(assigneeId);
+  const effectiveAssigneeId = assigneeLocked ? currentUserId : assigneeId;
+  const assignee = peopleById.get(effectiveAssigneeId);
+  const suggestedMatches = suggestedProject && !projectTouched && !projectId
+    ? projectOptions.filter((option) => [option.title, option.code].some((value) =>
+      value.toLocaleLowerCase("ru") === suggestedProject.trim().toLocaleLowerCase("ru")))
+    : [];
+  const selectedProject = projectOptions.find((option) => option.id === projectId)
+    ?? (suggestedMatches.length === 1 ? suggestedMatches[0] : undefined);
+  const visibleProjectId = projectId || selectedProject?.id || "";
   const activePeople = people.filter((person) => !person.status || person.status === "active");
   const availableParticipants = activePeople.filter(
     (person) =>
-      person.id !== assigneeId
+      person.id !== effectiveAssigneeId
       && !participants.some((participant) => participant.userId === person.id),
   );
   const teamQuery = teamSearch.trim().toLocaleLowerCase("ru");
@@ -218,7 +289,7 @@ export function TaskComposer({
   );
 
   const addParticipant = () => {
-    if (!participantId || participantId === assigneeId) return;
+    if (!participantId || participantId === effectiveAssigneeId) return;
     setParticipants((current) => [
       ...current.filter((participant) => participant.userId !== participantId),
       { userId: participantId, role: participantRole },
@@ -227,13 +298,14 @@ export function TaskComposer({
   };
 
   const addDepartment = (asResponsible = false) => {
+    if (asResponsible && assigneeLocked) return;
     const department = departments.find((item) => item.id === departmentId);
     if (!department) return;
     const activeIds = (department.memberIds ?? []).filter((id) => activePeople.some((person) => person.id === id));
     if (!activeIds.length) { setError("В этом отделе пока нет активных сотрудников."); return; }
     const coordinatorId = asResponsible
       ? (department.leadUserId && activeIds.includes(department.leadUserId) ? department.leadUserId : activeIds[0]!)
-      : assigneeId;
+      : effectiveAssigneeId;
     if (asResponsible) setAssigneeId(coordinatorId);
     setParticipants((current) => {
       const next = new Map(current.map((item) => [item.userId, item]));
@@ -286,11 +358,12 @@ export function TaskComposer({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (busy || (needsConsent && proposalContextLoading)) return;
     if (!title.trim()) {
       setError("Укажите название задачи.");
       return;
     }
-    if (!assigneeId) {
+    if (!effectiveAssigneeId) {
       setError("Выберите ответственного сотрудника.");
       return;
     }
@@ -338,24 +411,39 @@ export function TaskComposer({
     setBusy(true);
     setError("");
     try {
-      const created = await onSubmit({
+      if (projectId && !selectedProject) {
+        setError("Выбранный проект больше недоступен. Обновите список или выберите «Без проекта».");
+        return;
+      }
+      const payload: WorkspaceTaskCreateInput = {
         title: title.trim(),
         description: description.trim(),
-        project: project.trim() || "Без проекта",
-        assigneeId,
+        project: selectedProject?.title ?? "Без проекта",
+        projectId: selectedProject?.id ?? null,
+        ...(planIds.length ? { planIds } : {}),
+        assigneeId: effectiveAssigneeId,
         calendarEventId,
         priority,
         dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
-        participants,
+        participants: participants.filter((item) => item.userId !== effectiveAssigneeId),
         checklist: checklist.map((item) => ({ title: item })),
         dependencies,
         cycle: buildCycle(),
-      });
+      };
+      if (needsConsent && onPropose) {
+        await onPropose({ requestId: proposalRequestId.current, authorUserId: authorId, task: payload });
+        if (persistDraft) void workspacePlatform.clearDraft(draftKey).catch(() => undefined);
+        onClose();
+        return;
+      }
+      const created = await onSubmit(payload);
       if (created === undefined) {
         setError("Не удалось добавить задачу. Проверьте подключение и повторите.");
       } else if (persistDraft) {
         void workspacePlatform.clearDraft(draftKey).catch(() => undefined);
       }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Не удалось добавить задачу. Проверьте подключение и повторите.");
     } finally {
       setBusy(false);
     }
@@ -377,29 +465,32 @@ export function TaskComposer({
             eyebrow="Задачи / Создание"
             busy={busy}
             error={error}
-            submitLabel="Добавить задачу"
-            submitDisabled={!title.trim() || !assigneeId}
-            hint="Задача и все её правила сохранятся одним действием."
+            submitLabel={needsConsent ? "Отправить на подтверждение" : "Добавить задачу"}
+            submitDisabled={!title.trim() || !effectiveAssigneeId || (needsConsent && proposalContextLoading)}
+            hint={needsConsent ? "Задача появится только после личного подтверждения выбранным постановщиком." : "Задача и все её правила сохранятся одним действием."}
             onClose={onClose}
             aside={(
               <>
                 <RecordSummary title="Предварительный просмотр">
                   <div className="task-composer-preview">
                     <span className={`task-priority priority-${priority}`}>
-                      {priorityLabels[priority]} приоритет
+                      <TaskPriorityIcon priority={priority} />
+                      {taskPriorityLabels[priority]} приоритет
                     </span>
                     <strong>{title.trim() || "Название новой задачи"}</strong>
                     <p>{description.trim() || "Добавьте ожидаемый результат и важные детали."}</p>
                     <dl className="record-summary-facts">
+                      {onPropose ? <div><dt>Постановщик</dt><dd>{peopleById.get(authorId)?.name ?? "Выберите сотрудника"}</dd></div> : null}
                       <div><dt>Ответственный</dt><dd>{assignee ? <EmployeeProfileLink userId={assignee.id} personName={assignee.name}>{assignee.name}</EmployeeProfileLink> : "Не выбран"}</dd></div>
-                      <div><dt>Проект</dt><dd>{project.trim() || "Без проекта"}</dd></div>
-                      <div><dt>Срок</dt><dd>{dateTimeLabel(dueAt)}</dd></div>
+                      <div><dt>Проект</dt><dd>{selectedProject?.title ?? "Без проекта"}</dd></div>
+                      <div><dt>Планы</dt><dd>{planIds.length ? `Выбрано: ${planIds.length}` : "Без плана"}</dd></div>
+                      <div className="record-summary-deadline"><dt>Срок</dt><dd>{dateTimeLabel(dueAt)}</dd></div>
                     </dl>
                   </div>
                 </RecordSummary>
                 <RecordSummary title="Что произойдёт">
                   <ul className="task-composer-rule-summary">
-                    <li><People20Regular aria-hidden="true" /><span>Участники получат доступ к карточке и её чату.</span></li>
+                    <li><People20Regular aria-hidden="true" /><span>{needsConsent ? "Сначала постановщик получит заявку. Задача, чат и доступ участников появятся только после одобрения." : "Участники получат доступ к карточке и её чату."}</span></li>
                     <li><CheckmarkCircle20Regular aria-hidden="true" /><span>Готовый результат отправится постановщику на проверку.</span></li>
                     <li><Calendar20Regular aria-hidden="true" /><span>{repeatEnabled ? `Новая задача будет появляться: ${cycleLabels[cycleKind].toLocaleLowerCase("ru")}.` : "Задача создастся без автоматического повторения."}</span></li>
                   </ul>
@@ -432,23 +523,52 @@ export function TaskComposer({
                   />
                 </label>
                 <label>
-                  <span>Проект</span>
-                  <Input
+                  <span>Проект · необязательно</span>
+                  <WorkspaceSelect
                     aria-label="Проект новой задачи"
-                    maxLength={96}
-                    placeholder="Без проекта"
-                    value={project}
-                    onChange={(_, data) => setProject(data.value)}
-                  />
+                    value={visibleProjectId}
+                    disabled={projectsLoading}
+                    onChange={(event) => { setProjectTouched(true); setProjectId(event.target.value); }}
+                  ><option value="">{projectsLoading ? "Загрузка проектов…" : "Без проекта"}</option>
+                    {projectId && !selectedProject ? <option value={projectId}>Ранее выбранный проект · недоступен</option> : null}
+                    {projectOptions.map((option) => <option key={option.id} value={option.id}>{option.code} · {option.title}</option>)}
+                  </WorkspaceSelect>
+                  {suggestedProject && !selectedProject && !projectsLoading && !projectsError
+                    ? <small>Проект «{suggestedProject}» не найден в доступных. Выберите его вручную или оставьте задачу без проекта.</small> : null}
+                  {projectsError ? <small role="alert">{projectsError} {onRetryProjects ? <Button type="button" appearance="subtle" onClick={onRetryProjects}>Повторить</Button> : null}</small> : null}
                 </label>
+                <TaskPlanPicker token={token} plans={plans} loading={plansLoading} error={plansError} onRetry={onRetryPlans}
+                  value={planIds} disabled={busy} onChange={ids => { draftEdited.current = true; setPlanIds(ids); }} />
+                {onPropose ? <label>
+                  <span>Постановщик</span>
+                  <PersonPicker label="Постановщик новой задачи" people={activePeople}
+                    departments={departments} disabled={busy} value={authorId}
+                    onChange={(next) => {
+                      setAuthorId(next || currentUserId);
+                      if (next && next !== currentUserId && next !== chairmanAuthorId) {
+                        setAssigneeId(currentUserId);
+                        setParticipants((current) => current.filter((item) => item.userId !== currentUserId));
+                      }
+                    }} />
+                  <small>{assigneeLocked ? "Вы — исполнитель. Выбранный сотрудник должен лично одобрить заявку."
+                    : needsConsent ? "Выберите ответственного. Задача появится после одобрения председателем."
+                      : "Если выбрать другого человека, ему придёт заявка на подтверждение."}</small>
+                  {needsConsent && activeProposalContext?.error ? <small role="status">
+                    Не удалось проверить право на выбор ответственного.
+                    <Button type="button" appearance="subtle" onClick={() => {
+                      setProposalContext(undefined);
+                      setContextRevision(current => current + 1);
+                    }}>Повторить</Button>
+                  </small> : null}
+                </label> : null}
                 <label>
                   <span>Ответственный <b aria-hidden="true">*</b></span>
                   <PersonPicker
                     label="Ответственный новой задачи"
                     people={activePeople}
                     departments={departments}
-                    disabled={busy}
-                    value={assigneeId}
+                    disabled={busy || assigneeLocked}
+                    value={effectiveAssigneeId}
                     onChange={(next) => {
                       setAssigneeId(next);
                       setParticipants((current) => current.filter((item) => item.userId !== next));
@@ -471,7 +591,7 @@ export function TaskComposer({
                     value={priority}
                     onChange={(event) => setPriority(event.target.value as WorkspaceTask["priority"])}
                   >
-                    {Object.entries(priorityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {Object.entries(taskPriorityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                   </WorkspaceSelect>
                 </label>
               </div>
@@ -480,7 +600,7 @@ export function TaskComposer({
             <RecordSection collapsible summary={participants.length ? `Дополнительно: ${participants.length}` : "Добавить соисполнителей и наблюдателей"} title="Команда" description="Добавьте людей или целый отдел к задаче.">
               <div className="task-team-builder">
                 <div className="task-team-lead">
-                  <Avatar name={assignee?.name ?? "Ответственный"} size={36} color="colorful" aria-hidden="true" />
+                  <TaskPersonAvatar person={assignee} token={token} size={36} fallbackName="Ответственный" />
                   <div><span className="task-team-lead-label">Ответственный за задачу</span><strong>{assignee?.name ?? "Не выбран"}</strong></div>
                   <p>Остальных можно добавить по одному или целым отделом.</p>
                 </div>
@@ -499,7 +619,7 @@ export function TaskComposer({
                   {teamMode === "people" ? <>
                     <div className="task-team-options" role="group" aria-label="Доступные сотрудники">
                       {filteredTeamPeople.length ? filteredTeamPeople.map((person) => <button type="button" key={person.id} className="task-team-option" aria-pressed={participantId === person.id} onClick={() => setParticipantId(person.id)}>
-                        <Avatar name={person.name} size={32} color="colorful" aria-hidden="true" />
+                        <TaskPersonAvatar person={person} token={token} size={32} />
                         <span className="task-team-option-copy"><strong>{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></span>
                         <span className="task-team-option-state" aria-hidden="true">{participantId === person.id ? "Выбран" : "Выбрать"}</span>
                       </button>) : <p className="task-team-no-results">{teamQuery ? "По вашему запросу никого не нашли." : "В этом списке нет доступных сотрудников."}</p>}
@@ -527,9 +647,9 @@ export function TaskComposer({
                       </WorkspaceSelect></label>
                       <div className="task-team-department-buttons">
                         <Button type="button" disabled={!departmentId} onClick={() => addDepartment(false)}>Добавить участников</Button>
-                        <Button type="button" appearance="primary" disabled={!departmentId} onClick={() => addDepartment(true)}>Назначить отдел ответственным</Button>
+                        <Button type="button" appearance="primary" disabled={!departmentId || assigneeLocked} onClick={() => addDepartment(true)}>Назначить отдел ответственным</Button>
                       </div>
-                      <small>Главное лицо отдела станет ответственным; если оно не назначено — первый активный сотрудник. Остальные будут соисполнителями.</small>
+                      <small>{assigneeLocked ? "В заявке ответственным остаётесь вы. Сотрудников отдела можно добавить соисполнителями или наблюдателями." : "Главное лицо отдела станет ответственным; если оно не назначено — первый активный сотрудник. Остальные будут соисполнителями."}</small>
                     </div>
                   </>}
                 </div>
@@ -538,7 +658,7 @@ export function TaskComposer({
                 {participants.map((participant) => {
                   const person = peopleById.get(participant.userId);
                   return <div className="task-composer-person-chip" key={participant.userId}>
-                    <EmployeeProfileLink userId={person?.id} personName={person?.name ?? "Сотрудник"}><Avatar name={person?.name ?? "Сотрудник"} size={28} /><span className="task-composer-person-info"><strong>{person?.name ?? "Сотрудник"}</strong><small>{participant.role === "co_assignee" ? "Соисполнитель" : "Наблюдатель"}</small></span></EmployeeProfileLink>
+                    <EmployeeProfileLink userId={person?.id} personName={person?.name ?? "Сотрудник"}><TaskPersonAvatar person={person} token={token} size={28} /><span className="task-composer-person-info"><strong>{person?.name ?? "Сотрудник"}</strong><small>{participant.role === "co_assignee" ? "Соисполнитель" : "Наблюдатель"}</small></span></EmployeeProfileLink>
                     <button type="button" aria-label={`Убрать участника ${person?.name ?? ""}`} onClick={() => setParticipants((current) => current.filter((item) => item.userId !== participant.userId))}><Delete20Regular /></button>
                   </div>;
                 })}

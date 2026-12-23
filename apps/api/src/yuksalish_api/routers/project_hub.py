@@ -3,13 +3,23 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from yuksalish_api.access_control import ensure_module_action
+from yuksalish_api.access_control import ensure_module_action, module_permissions_for_user
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.project_budget_schemas import (
+    BudgetArticleWrite,
+    ProjectBudgetPlanWrite,
+    ProjectBudgetResponse,
+)
+from yuksalish_api.project_budget_service import add_article, load_budget, update_budget_plan
+from yuksalish_api.project_hub_paging import load_project_page
+from yuksalish_api.project_hub_paging_schemas import ProjectHubPageQuery, ProjectHubPageResponse
 from yuksalish_api.project_hub_schemas import (
+    BudgetArticleResponse,
+    PaymentProjectTargets,
     ProjectFundingAction,
     ProjectFundingResponse,
     ProjectFundingWrite,
@@ -29,6 +39,7 @@ from yuksalish_api.project_hub_service import (
     decide_funding_request,
     load_funding_requests,
     load_hub,
+    load_payment_project_targets,
     load_request_targets,
     publish_event,
     save_item,
@@ -39,6 +50,7 @@ from yuksalish_api.project_hub_service import (
 )
 from yuksalish_api.repository import WorkspaceRepositoryError
 from yuksalish_api.routers.messenger import changed
+from yuksalish_api.saas_policy import tenant_can_write
 
 router = APIRouter(prefix="/project-hub", tags=["project-hub"])
 User = Annotated[AuthenticatedUser, Depends(require_user)]
@@ -49,10 +61,74 @@ def _error(error: WorkspaceRepositoryError) -> HTTPException:
     return HTTPException(error.status_code, error.detail)
 
 
+@router.get("/page", response_model=ProjectHubPageResponse)
+async def get_page(
+    query: Annotated[ProjectHubPageQuery, Query()],
+    user: User, connection: Connection, request: Request,
+) -> ProjectHubPageResponse:
+    await ensure_module_action(connection, user, "project_hub", "view")
+    try:
+        page = await load_project_page(connection, user, query)
+        permissions = (await module_permissions_for_user(connection, user))["project_hub"]
+        page.can_write = tenant_can_write(request.app.state.settings, "project_hub")
+        page.can_create = permissions["create"] and page.can_write
+        page.can_admin = permissions["admin"] and page.can_write
+        for project in page.projects:
+            project.can_edit = project.can_edit and permissions["edit"] and page.can_write
+        page.can_import_documents = not bool(
+            getattr(request.app.state.settings, "saas_enabled", False),
+        )
+        return page
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.get("/projects/{project_id}/budget", response_model=ProjectBudgetResponse)
+async def get_budget(project_id: UUID, user: User, connection: Connection) -> ProjectBudgetResponse:
+    try:
+        return await load_budget(connection, user, project_id)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.patch("/projects/{project_id}/budget", response_model=ProjectBudgetResponse)
+async def patch_budget(
+    project_id: UUID, payload: ProjectBudgetPlanWrite, user: User, connection: Connection,
+) -> ProjectBudgetResponse:
+    try:
+        return await update_budget_plan(connection, user, project_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.post("/projects/{project_id}/budget/articles", response_model=BudgetArticleResponse,
+             status_code=201)
+async def post_article(
+    project_id: UUID, payload: BudgetArticleWrite, user: User, connection: Connection,
+) -> BudgetArticleResponse:
+    try:
+        return await add_article(connection, user, project_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
 @router.get("", response_model=ProjectHubOverview)
 async def get_hub(user: User, connection: Connection) -> ProjectHubOverview:
     await ensure_module_action(connection, user, "project_hub", "view")
     return await load_hub(connection, user)
+
+
+@router.get("/payment-targets", response_model=PaymentProjectTargets)
+async def get_payment_targets(user: User, connection: Connection) -> PaymentProjectTargets:
+    await ensure_module_action(connection, user, "payment_requests", "create")
+    return await load_payment_project_targets(connection, user)
+
+
+@router.get("/calendar-targets", response_model=PaymentProjectTargets)
+async def get_calendar_targets(user: User, connection: Connection) -> PaymentProjectTargets:
+    await ensure_module_action(connection, user, "calendar", "view")
+    await ensure_module_action(connection, user, "project_hub", "view")
+    return await load_payment_project_targets(connection, user, include_completed=False)
 
 
 @router.get("/requests", response_model=list[ProjectFundingResponse])

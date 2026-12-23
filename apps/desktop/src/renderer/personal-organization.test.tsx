@@ -12,15 +12,32 @@ afterEach(cleanup);
 const labels = Object.fromEntries(navigationKeys.map((key) => [key, key])) as Record<NavigationKey, string>;
 
 describe("Personal organization", () => {
+  it("reuses message search data while typing and excludes deleted text", () => {
+    let reads = 0;
+    const message = { ...initialMessages[0]!, get body() { reads++; return "Готовые материалы программы"; } };
+    const removed = { ...initialMessages[0]!, id: "removed", body: "Скрытая тема", deletedAt: "2026-11-26T07:00:00Z" };
+    render(<FluentProvider theme={webLightTheme}><OrganizedChatList chats={initialChats} messages={[message, removed]}
+      preferences={defaultPersonalPreferences} onSelect={vi.fn()} /></FluentProvider>);
+    const initialReads = reads, input = screen.getByRole("textbox", { name: "Поиск чатов и сообщений" });
+    for (const value of ["Го", "Готовые", "Готовые материалы"]) fireEvent.change(input, { target: { value } });
+    expect(reads).toBe(initialReads);
+    expect(screen.queryByText("Чаты не найдены")).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: "Скрытая тема" } }); expect(screen.getByText("Чаты не найдены")).toBeInTheDocument();
+  });
   it("moves identities in both directions without losing hidden or future sections", () => {
+    const oldOrder = ["home", "tasks", "trip_approvals", "messenger"] as NavigationKey[];
+    expect(normalizeNavigation(oldOrder).slice(0, 6)).toEqual([
+      "home", "tasks", "grants", "trip_approvals", "leave_approvals", "messenger",
+    ]);
+    expect(normalizeNavigation(oldOrder).indexOf("mail")).toBe(normalizeNavigation(oldOrder).indexOf("messenger") + 1);
     expect(moveBefore(["a", "b", "c"], "a", "c")).toEqual(["b", "c", "a"]);
     expect(moveBefore(["a", "b", "c"], "c", "a")).toEqual(["c", "a", "b"]);
     expect(moveBefore(["a", "b"], "foreign", "a")).toEqual(["a", "b"]);
     expect(moveBefore(["a", "b"], "a", "a")).toEqual(["a", "b"]);
-    expect(normalizeNavigation(["calendar", "calendar"])).toEqual(["calendar", ...navigationKeys.filter((key) => key !== "calendar")]);
+    expect(normalizeNavigation(["calendar", "calendar"])).toEqual(["home", "calendar", ...navigationKeys.filter((key) => key !== "calendar" && key !== "home")]);
     expect(normalizeNavigation(["tasks", "projects", "settings"])).toEqual([
-      "tasks", "projects", "project_hub", "project_funding", "settings",
-      ...navigationKeys.filter((key) => !["tasks", "projects", "project_hub", "project_funding", "settings"].includes(key)),
+      "home", "tasks", "grants", "projects", "project_hub", "project_funding", "settings",
+      ...navigationKeys.filter((key) => !["home", "tasks", "grants", "projects", "project_hub", "project_funding", "settings"].includes(key)),
     ]);
   });
   it("does not let an older bootstrap overwrite a just-saved preference response", () => {
@@ -41,7 +58,7 @@ describe("Personal organization", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith(navigationKeys, 4));
     await waitFor(() => expect(close).toHaveBeenCalled());
     fireEvent.click(screen.getByRole("button", { name: "По умолчанию" }));
-    expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("data-navigation-key", "tasks");
+    expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("data-navigation-key", "home");
     fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
     expect(close).toHaveBeenCalledTimes(2);
   });
@@ -52,7 +69,7 @@ describe("Personal organization", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Конфликт версий");
     expect(close).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("data-navigation-key", "tasks");
+    expect(screen.getAllByRole("listitem")[0]).toHaveAttribute("data-navigation-key", "home");
   });
   it("hides legacy project and payment entries without deleting their saved positions", async () => {
     const save = vi.fn().mockResolvedValue(undefined);

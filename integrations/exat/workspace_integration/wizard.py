@@ -149,8 +149,8 @@ class LetterWizard:
                 "робот сам проставит исходящий номер при подготовке PDF."
                 if letter["workflowKind"] == "delivery"
                 else (
-                    "Пришлите DOCX: каждая страница — отдельное письмо. "
-                    "Вернём отдельные подписанные PDF."
+                    "Пришлите DOCX для подписи. Многостраничный документ вернётся целым PDF; "
+                    "отдельные одностраничные письма — отдельными PDF."
                 )
             )
             if any(item.get("documentRole") == "primary" for item in letter["attachments"]):
@@ -274,7 +274,12 @@ class LetterWizard:
         rows.append([opt("Назад", "go", back)])
         self.save(actor, context)
         self.bot.system(
-            actor, "wizard", text, rows, letter_id=letter["id"], revision=letter["revision"],
+            actor,
+            "wizard",
+            text,
+            rows,
+            letter_id=letter["id"],
+            revision=letter["revision"],
             edit_existing=step == "checking",
         )
 

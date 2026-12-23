@@ -1,12 +1,16 @@
 import type { ModuleCatalogResponse, ModuleDescriptor } from "@yuksalish/contracts";
 
 export const fallbackModules: readonly ModuleDescriptor[] = [
+  { key: "ai_monthly_reports", label: { ru: "Ойлик ҳисоботлар", uz_cyrl: "Ойлик ҳисоботлар", uz_latn: "Oylik hisobotlar" }, route: "/monthly-reports", status: "available" },
+  { key: "home", label: { ru: "Главная", uz_cyrl: "Бош саҳифа", uz_latn: "Bosh sahifa" }, route: "/home", status: "available" },
   {
     key: "tasks",
     label: { ru: "Задачи", uz_cyrl: "Вазифалар", uz_latn: "Vazifalar" },
     route: "/tasks",
     status: "available",
   },
+  { key: "grants", label: { ru: "Гранты", uz_cyrl: "Грантлар", uz_latn: "Grantlar" }, route: "/grants", status: "available" },
+  { key: "mail", label: { ru: "Почта", uz_cyrl: "Почта", uz_latn: "Pochta" }, route: "/mail", status: "available" },
   {
     key: "team_overview",
     label: { ru: "Обзор команды", uz_cyrl: "Жамоа шарҳи", uz_latn: "Jamoa sharhi" },
@@ -23,6 +27,12 @@ export const fallbackModules: readonly ModuleDescriptor[] = [
     key: "ai_referent",
     label: { ru: "AI Referent", uz_cyrl: "AI Referent", uz_latn: "AI Referent" },
     route: "/ai-referent",
+    status: "available",
+  },
+  {
+    key: "incoming_letters",
+    label: { ru: "Входящие письма", uz_cyrl: "Кирувчи хатлар", uz_latn: "Kiruvchi xatlar" },
+    route: "/incoming-letters",
     status: "available",
   },
   {
@@ -62,6 +72,12 @@ export const fallbackModules: readonly ModuleDescriptor[] = [
     status: "available",
   },
   {
+    key: "reference",
+    label: { ru: "Справочник", uz_cyrl: "Маълумотнома", uz_latn: "Ma’lumotnoma" },
+    route: "/reference",
+    status: "available",
+  },
+  {
     key: "project_funding",
     label: { ru: "Проектные заявки", uz_cyrl: "Лойиҳа аризалари", uz_latn: "Loyiha arizalari" },
     route: "/project-funding",
@@ -69,8 +85,14 @@ export const fallbackModules: readonly ModuleDescriptor[] = [
   },
   {
     key: "trip_approvals",
-    label: { ru: "Согласование поездок", uz_cyrl: "Сафарни келишиш", uz_latn: "Safarni kelishish" },
+    label: { ru: "Поездки", uz_cyrl: "Сафарлар", uz_latn: "Safarlar" },
     route: "/trip-approvals",
+    status: "available",
+  },
+  {
+    key: "leave_approvals",
+    label: { ru: "Отпуска", uz_cyrl: "Таътиллар", uz_latn: "Taʼtillar" },
+    route: "/leave-approvals",
     status: "available",
   },
   {
@@ -115,6 +137,7 @@ export const fallbackModules: readonly ModuleDescriptor[] = [
     route: "/employees",
     status: "available",
   },
+  { key: "survey_analytics", label: { ru: "Аналитика опросов", uz_cyrl: "Сўровномалар таҳлили", uz_latn: "So‘rovnomalar tahlili" }, route: "/survey-analytics", status: "available" },
 ];
 
 export async function loadModuleCatalog(

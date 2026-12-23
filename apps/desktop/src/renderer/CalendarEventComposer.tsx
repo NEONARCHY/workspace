@@ -1,12 +1,18 @@
+import { formatRussianDateTime } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useState, type FormEvent } from "react";
 
 import type {
   CalendarEventInput,
+  PaymentProjectTargets,
   WorkspaceDepartment,
   WorkspacePerson,
   WorkspaceTask,
 } from "@yuksalish/contracts";
-import { Avatar, Button, Checkbox, DialogSurface, Input, Textarea } from "@fluentui/react-components";
+import { Button, Checkbox, DialogSurface, Textarea } from "@fluentui/react-components";
+import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
+import { Input } from "./WorkspaceInput";
 import { Add20Regular } from "@fluentui/react-icons";
 
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
@@ -17,6 +23,9 @@ import { WorkspaceSelect as Select } from "./WorkspaceSelect";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
+import { CalendarProjectLinkFields } from "./CalendarProjectLinkFields";
+import { CalendarAudienceActions } from "./CalendarAudienceActions";
+import { CalendarAppearance } from "./CalendarAppearance";
 
 export interface PreparedEventTask {
   readonly key: number;
@@ -38,11 +47,20 @@ interface CalendarEventComposerProps {
   readonly departments?: readonly WorkspaceDepartment[];
   readonly currentUserId: string;
   readonly busyAttendeeIds: ReadonlySet<string>;
+  readonly chairmanIds?: ReadonlySet<string>;
+  readonly onUnavailableChairman?: (person: WorkspacePerson) => void;
   readonly minimumStart: string;
   readonly tasks: readonly PreparedEventTask[];
   readonly payment?: PreparedEventPayment;
+  readonly projectTargets: PaymentProjectTargets;
+  readonly canLinkProjects: boolean;
+  readonly projectTargetsLoading: boolean;
+  readonly projectTargetsError: string;
+  readonly onRetryProjectTargets: () => void;
   readonly canCreateTask: boolean;
   readonly canCreatePayment: boolean;
+  readonly canInviteCalendarAudience?: boolean;
+  readonly onSelectAudience?: (scope: NonNullable<CalendarEventInput["audienceScope"]>) => void;
   readonly busy: boolean;
   readonly error: string;
   readonly onDraftChange: (next: CalendarEventInput) => void;
@@ -64,7 +82,7 @@ const priorityLabels: Readonly<Record<WorkspaceTask["priority"], string>> = {
 function dateTimeLabel(value: string): string {
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? date.toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })
+    ? formatRussianDateTime(date, { dateStyle: "medium", timeStyle: "short" })
     : "Укажите дату и время";
 }
 
@@ -74,11 +92,20 @@ export function CalendarEventComposer({
   departments,
   currentUserId,
   busyAttendeeIds,
+  chairmanIds,
+  onUnavailableChairman,
   minimumStart,
   tasks,
   payment,
+  projectTargets,
+  canLinkProjects,
+  projectTargetsLoading,
+  projectTargetsError,
+  onRetryProjectTargets,
   canCreateTask,
   canCreatePayment,
+  canInviteCalendarAudience = false,
+  onSelectAudience,
   busy,
   error,
   onDraftChange,
@@ -124,8 +151,8 @@ export function CalendarEventComposer({
                     <strong>{draft.title.trim() || "Название мероприятия"}</strong>
                     <p>{draft.description.trim() || "Добавьте описание, место и участников."}</p>
                     <dl className="record-summary-facts">
-                      <div><dt>Начало</dt><dd>{dateTimeLabel(draft.startsAt)}</dd></div>
-                      <div><dt>Окончание</dt><dd>{dateTimeLabel(draft.endsAt)}</dd></div>
+                      <div className="calendar-preview-date"><dt>Начало</dt><dd>{dateTimeLabel(draft.startsAt)}</dd></div>
+                      <div className="calendar-preview-date"><dt>Окончание</dt><dd>{dateTimeLabel(draft.endsAt)}</dd></div>
                       <div><dt>Место</dt><dd>{draft.location.trim() || "Не указано"}</dd></div>
                       <div><dt>Участники</dt><dd>{draft.attendeeIds.length}</dd></div>
                     </dl>
@@ -183,7 +210,20 @@ export function CalendarEventComposer({
               </div>
             </RecordSection>
 
+            <RecordSection title="Оформление" description="Цвет и иконка помогают найти событие в расписании.">
+              <CalendarAppearance draft={draft} disabled={busy} onChange={onDraftChange} />
+            </RecordSection>
+
+            {canLinkProjects ? <RecordSection title="Связь с проектом"
+              description="При необходимости укажите проект, направление и работу. Это не создаёт новую проектную задачу.">
+              {projectTargetsLoading ? <LoadingSkeleton layout="form" rows={1} label="Загружаем проекты…" /> : null}
+              {projectTargetsError ? <WorkspaceNotice tone="error" role="alert" actions={<><Button type="button" onClick={onRetryProjectTargets}>Повторить</Button></>}>{projectTargetsError} </WorkspaceNotice> : null}
+              <CalendarProjectLinkFields value={draft} targets={projectTargets} onChange={onDraftChange} />
+            </RecordSection> : null}
+
             <RecordSection title="Участники" description="Занятого в это время коллегу пригласить нельзя.">
+              {canInviteCalendarAudience && onSelectAudience ? <CalendarAudienceActions scope={draft.audienceScope}
+                count={draft.attendeeIds.length} busy={busy} hasDepartments={Boolean(departments)} onSelect={onSelectAudience} /> : null}
               {departments ? <EmployeeScopeSwitch value={attendeeScope} onChange={setAttendeeScope} label="Группа участников мероприятия" /> : null}
               <Input aria-label="Поиск участника" placeholder="Найти коллегу" value={attendeeQuery} onChange={(_event, data) => setAttendeeQuery(data.value)} />
               <div className="calendar-composer-attendees">
@@ -194,13 +234,17 @@ export function CalendarEventComposer({
                       <span>{person.name}{person.id === currentUserId ? " · организатор" : busyAttendeeIds.has(person.id) ? " · занят" : ""}</span>
                     </EmployeeProfileLink></span>}
                     checked={draft.attendeeIds.includes(person.id)}
-                    disabled={person.id === currentUserId || (busyAttendeeIds.has(person.id) && !draft.attendeeIds.includes(person.id))}
-                    onChange={(_event, data) => onDraftChange({
+                    disabled={busy || person.id === currentUserId || (busyAttendeeIds.has(person.id) && !chairmanIds?.has(person.id) && !draft.attendeeIds.includes(person.id))}
+                    onChange={(_event, data) => {
+                      if (data.checked && busyAttendeeIds.has(person.id) && chairmanIds?.has(person.id)) { onUnavailableChairman?.(person); return; }
+                      onDraftChange({
                       ...draft,
+                      audienceScope: undefined,
                       attendeeIds: data.checked
                         ? [...draft.attendeeIds, person.id]
                         : draft.attendeeIds.filter((id) => id !== person.id),
-                    })}
+                      });
+                    }}
                   />
                 ))}
                 {!visiblePeople.length ? <p>Сотрудники не найдены.</p> : null}

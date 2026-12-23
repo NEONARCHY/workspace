@@ -1,9 +1,18 @@
+import { DecisionStatus } from "./TeamDecisionFrame";
+import { formatRussianDateTime } from "./date-time-format";
+import { TaskPersonAvatar as PersonAvatar } from "./TaskPersonAvatar";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useModalFocus } from "./useModalFocus";
 import { RecordComposer, RecordSummary } from "./RecordComposer";
 import { SpatialBoard, SpatialCard, SpatialLane } from "./SpatialBoard";
-import { useMiddleMousePan } from "./useMiddleMousePan";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
+import { useHorizontalBoardScroll } from "./useHorizontalBoardScroll";
+import { useFrameNodeChanges } from "./useFrameNodeChanges";
 import { WorkspaceSelect } from "./WorkspaceSelect";
+import { PaymentCalendarEventPicker } from "./PaymentCalendarEventPicker";
 import { WorkflowStageColorPicker } from "./WorkflowStageColorPicker";
 import { nextAvailableStageColor, workflowStageColor } from "./workflow-stage-colors";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
@@ -11,13 +20,19 @@ import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
 import { PersonPicker } from "./PersonPicker";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { SlidingSegmented } from "./SlidingSegmented";
+import { WindowedArchiveList } from "./WindowedArchiveList";
+import { useApprovalArchiveCounts } from "./useApprovalArchiveCounts";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
 
 import type {
+  ApprovalArchiveCounts,
   ApprovalNodeData,
   ApprovalNodeKind,
   ApprovalRequestSummary,
+  CalendarEvent,
+  PaymentArchiveYears,
   PaymentRequestDetails,
+  PaymentProjectTargets,
   WorkflowDefinition,
   WorkspaceAttachment,
   WorkspaceDepartment,
@@ -25,13 +40,12 @@ import type {
   WorkflowPosition,
 } from "@yuksalish/contracts";
 import {
-  Avatar,
   Badge,
   Button,
-  Input,
   Textarea,
   Tooltip,
 } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import {
   Add24Regular,
   ArrowDownload24Regular,
@@ -72,7 +86,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { AttachmentPanel, PendingFilePicker } from "./AttachmentPanel";
-import type { PaymentRequestInput } from "./workspace-api";
+import { loadPaymentArchive, loadPaymentArchiveYears, loadPaymentRequestDetail, loadPaymentProjectTargets, type PaymentRequestInput } from "./workspace-api";
 import {
   approvalCardStatusPresentation,
   approvalColumnTotals,
@@ -84,13 +98,17 @@ import {
 import { AnimatedAmount } from "./AnimatedAmount";
 import { AnimatedInteger } from "./AnimatedInteger";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
+import { workspacePlatform } from "./platform-adapter";
 
 type ApprovalNode = Node<ApprovalNodeData>;
 type ApprovalMode = "requests" | "designer";
-type ApprovalBoardFilter = "all" | "actionable" | "revision" | "finished";
+type ApprovalBoardFilter = "all" | "actionable" | "running" | "revision" | "overdue" | "finished";
 export function ApprovalMoveHint({ text }: { text: string }) {
   return <span className="approval-move-hint" aria-live="polite" aria-atomic="true">{text}</span>;
 }
+const isTerminalApproval = (request: ApprovalRequestSummary) => ["approved", "rejected", "cancelled"].includes(request.status);
+type ArchiveMode = "completed" | "cancelled" | "finished";
+const paymentArchiveYearFormat = new Intl.DateTimeFormat("en", { timeZone: "Asia/Tashkent", year: "numeric" });
 type ApprovalDetailTab = "overview" | "route" | "files" | "activity";
 interface ApprovalEdgeData extends Record<string, unknown> {
   readonly outcome: string;
@@ -108,14 +126,22 @@ interface WorkflowSnapshot {
 const workflowHistoryLimit = 100;
 
 interface ApprovalsViewProps {
+  readonly dialogOnly?: boolean;
+  readonly onDialogClose?: () => void;
   readonly focusRequestId?: string;
+  readonly token: string;
+  readonly createContext?: { readonly projectId: string; readonly workstreamId: string };
+  readonly onCreateContextConsumed?: () => void;
   readonly canManage: boolean;
+  readonly isSuperadmin: boolean;
   readonly canCreateRequest: boolean;
   readonly currentUserId: string;
   readonly people: readonly WorkspacePerson[];
   readonly departments?: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly archiveCounts?: ApprovalArchiveCounts | null;
+  readonly calendarEvents: readonly CalendarEvent[];
   readonly attachments: readonly WorkspaceAttachment[];
   readonly workflow?: WorkflowDefinition;
   readonly onSaveWorkflow: (workflow: WorkflowDefinition) => void | Promise<void>;
@@ -148,7 +174,8 @@ interface ApprovalsViewProps {
     files: readonly File[],
     documentRole?: "general" | "primary" | "additional",
   ) => void | Promise<void>;
-  readonly onDownloadAttachment: (attachment: WorkspaceAttachment) => void | Promise<void>;
+  readonly onDownloadAttachment: (attachment: WorkspaceAttachment, relatedAttachments?: readonly WorkspaceAttachment[]) => void | Promise<void>;
+  readonly onDeleteAttachment?: (attachment: WorkspaceAttachment) => Promise<void>;
 }
 
 const initialNodes: ApprovalNode[] = [
@@ -274,9 +301,15 @@ function WorkflowObjectNode({ data, selected }: NodeProps<ApprovalNode>) {
 const workflowNodeTypes: NodeTypes = { approvalObject: WorkflowObjectNode };
 
 interface PaymentFormState {
+  readonly currency: string;
+  readonly budgetArticleId: string;
   readonly transferType: NonNullable<PaymentRequestDetails["transferType"]> | "";
   readonly projectName: string;
   readonly projectCode: string;
+  readonly projectId: string;
+  readonly workstreamId: string;
+  readonly projectItemId: string;
+  readonly calendarEventId: string;
   readonly sourceAccount: string;
   readonly destinationAccount: string;
   readonly requestPriority: "normal" | "urgent";
@@ -291,11 +324,23 @@ interface PaymentFormState {
   readonly responsibleUserId: string;
 }
 
-function emptyPaymentForm(currentUserId: string): PaymentFormState {
+function isSubsidyProjectSelection(projectId: string, targets: PaymentProjectTargets): boolean {
+  return !!projectId && targets.projects.some((project) =>
+    project.id === projectId && project.paymentApproverUserIds == null
+    && project.title.trim().toLocaleLowerCase("ru-RU") === "субсидия");
+}
+
+export function emptyPaymentForm(currentUserId: string): PaymentFormState {
   return {
+    currency: "UZS",
+    budgetArticleId: "",
     transferType: "",
     projectName: "",
     projectCode: "",
+    projectId: "",
+    workstreamId: "",
+    projectItemId: "",
+    calendarEventId: "",
     sourceAccount: "",
     destinationAccount: "",
     requestPriority: "normal",
@@ -311,14 +356,53 @@ function emptyPaymentForm(currentUserId: string): PaymentFormState {
   };
 }
 
+interface PaymentDraft {
+  readonly title: string;
+  readonly amount: string;
+  readonly purpose: string;
+  readonly details: PaymentFormState;
+}
+
+function readPaymentDraft(raw: string, userId: string): PaymentDraft | undefined {
+  try {
+    const value = JSON.parse(raw) as Partial<PaymentDraft> | null;
+    if (typeof value?.title !== "string" || typeof value.amount !== "string"
+      || typeof value.purpose !== "string" || !value.details) return undefined;
+    const details = value.details;
+    // Read only known fields and check their types before passing them to form controls.
+    const defaults = emptyPaymentForm(userId);
+    const fields = Object.entries(defaults).map(([key, fallback]) => {
+      const field = details[key as keyof PaymentFormState];
+      return [key, typeof field === "string" ? field : fallback];
+    });
+    return {
+      title: value.title, amount: value.amount, purpose: value.purpose,
+      details: {
+        ...Object.fromEntries(fields) as PaymentFormState,
+        requestPriority: details.requestPriority === "urgent" ? "urgent" : "normal",
+        employeeIds: Array.isArray(details.employeeIds)
+          ? details.employeeIds.filter((id) => typeof id === "string") : [],
+      },
+    };
+  } catch { return undefined; }
+}
+
 function formFromDetails(
   details: PaymentRequestDetails,
   responsibleUserId: string,
+  calendarEventId?: string | null,
+  currency = "UZS",
 ): PaymentFormState {
   return {
+    currency,
+    budgetArticleId: details.budgetArticleId ?? "",
     transferType: details.transferType ?? "",
     projectName: details.projectName,
     projectCode: details.projectCode,
+    projectId: details.projectId ?? "",
+    workstreamId: details.workstreamId ?? "",
+    projectItemId: details.projectItemId ?? "",
+    calendarEventId: details.calendarEventId ?? calendarEventId ?? "",
     sourceAccount: details.sourceAccount,
     destinationAccount: details.destinationAccount,
     requestPriority: details.requestPriority,
@@ -343,11 +427,16 @@ function requestPayload(
   return {
     title,
     amount,
-    currency: "UZS",
+    currency: form.currency,
+    budgetArticleId: form.budgetArticleId || null,
     purpose,
     transferType: form.transferType || null,
     projectName: form.projectName,
     projectCode: form.projectCode,
+    projectId: form.projectId || null,
+    workstreamId: form.workstreamId || null,
+    projectItemId: form.projectItemId || null,
+    calendarEventId: form.calendarEventId || null,
     sourceAccount: form.sourceAccount,
     destinationAccount: form.destinationAccount,
     requestPriority: form.requestPriority,
@@ -668,7 +757,13 @@ function approvalAdvancePlan(
     && !activeStage.canAct
   ) return undefined;
   const action = request.status === "needs_revision" ? "resubmit" : "approve";
-  const targetKeys = resolveVisibleTargets(workflow, request, activeStage.key, action);
+  if (activeStage.key === "deputy_chair" && request.paymentApprovalRoute
+    && (request.paymentApprovalStep ?? 0) + 1 < request.paymentApprovalRoute.length) return undefined;
+  const targets = resolveVisibleTargets(workflow, request, activeStage.key, action);
+  const waitingJoins = new Set(workflow.edges.filter((edge) => edge.outcome === "approve"
+    && edge.source !== "deputy_chair" && targets.includes(edge.source)).map((edge) => edge.target));
+  const targetKeys = targets.flatMap((key) => key === "deputy_chair" && request.paymentApprovalRoute?.length === 0
+    ? resolveVisibleTargets(workflow, request, key, "approve").filter((target) => !waitingJoins.has(target)) : [key]);
   return targetKeys.length === 0 ? undefined : { nodeKey: activeStage.key, action, targetKeys };
 }
 
@@ -679,6 +774,7 @@ const approvalActionLabels: Readonly<Record<string, string>> = {
   clarify: "Запрошено уточнение",
   delegate: "Передано другому сотруднику",
   resubmit: "Повторно отправлено",
+  edit: "Заявка изменена",
   cancel: "Отменено",
   move: "Перемещено вручную",
 };
@@ -689,59 +785,56 @@ const deadlineEventLabels = {
   escalation: "Эскалация отправлена",
 } as const;
 
-function formatMoney(amount: number, currency: string): string {
-  return `${new Intl.NumberFormat("ru-RU").format(amount)} ${currency}`;
+const moneyFormat = new Intl.NumberFormat("ru-RU");
+function formatMoney(amount: number | bigint, currency: string): string {
+  return `${moneyFormat.format(amount)} ${currency}`;
 }
 
 function formatDateTime(value: string | null | undefined): string {
-  return value ? new Date(value).toLocaleString("ru-RU") : "Не указано";
+  return value ? formatRussianDateTime(new Date(value)) : "Не указано";
 }
 
 interface PaymentFieldsProps {
   readonly form: PaymentFormState;
+  readonly targets: PaymentProjectTargets;
+  readonly calendarEvents: readonly CalendarEvent[];
   readonly people: readonly WorkspacePerson[];
   readonly departments?: readonly WorkspaceDepartment[];
   readonly onChange: (form: PaymentFormState) => void;
+  readonly leadSection?: ReactNode;
   readonly revision?: boolean;
 }
 
-function PaymentFields({ form, people, departments, onChange, revision = false }: PaymentFieldsProps) {
+function canPayWithoutDirection(targets: PaymentProjectTargets, projectId: string): boolean {
+  return targets.projects.some((project) => project.id === projectId && project.lifecycleStatus === "completed")
+    && !targets.workstreams.some((row) => row.projectId === projectId);
+}
+
+export function PaymentFields({ form, targets, calendarEvents, people, departments, onChange, leadSection, revision = false }: PaymentFieldsProps) {
   const [tripScope, setTripScope] = useState<EmployeeScope>(() => employeeScope(
     people.find((person) => person.id === form.employeeIds[0])?.departmentId,
     departments ?? [],
   ));
   const tripPeople = people.filter((person) => !departments || employeeScope(person.departmentId, departments) === tripScope);
   const tripPeopleIds = new Set(tripPeople.map((person) => person.id));
+  const directionOptional = canPayWithoutDirection(targets, form.projectId);
+  const projectBudgetArticles = (targets.budgetArticles ?? []).filter((article) => article.projectId === form.projectId);
   const update = <Key extends keyof PaymentFormState>(
     key: Key,
     value: PaymentFormState[Key],
   ) => onChange({ ...form, [key]: value });
   const prefix = revision ? "Исправленные " : "";
-
   return (
     <div className="payment-fields">
       <section className="payment-form-section">
         <header>
-          <span>01</span>
+          <span>{leadSection ? "00" : "01"}</span>
           <div>
-            <strong>Проект и тип операции</strong>
-            <small>Контекст, по которому бухгалтерия идентифицирует платёж</small>
+            <strong>Проект и контекст</strong>
+            <small>Выберите проект, направление и приоритет заявки</small>
           </div>
         </header>
         <div className="payment-field-grid">
-          <label>
-            Тип перевода
-            <WorkspaceSelect
-              aria-label={`${prefix}тип перевода`}
-              value={form.transferType}
-              onChange={(event) => update("transferType", event.target.value as PaymentFormState["transferType"])}
-            >
-              <option value="">Не выбран</option>
-              <option value="Гонорар (с расчетом)">Гонорар (с расчетом)</option>
-              <option value="Конвертация">Конвертация</option>
-              <option value="Другие услуги">Другие услуги</option>
-            </WorkspaceSelect>
-          </label>
           <label>
             Приоритет
             <WorkspaceSelect
@@ -754,23 +847,58 @@ function PaymentFields({ form, people, departments, onChange, revision = false }
               <option value="urgent">Срочная</option>
             </WorkspaceSelect>
           </label>
-          <label>
-            Название проекта
-            <Input aria-label={`${prefix}название проекта`} value={form.projectName} onChange={(_event, data) => update("projectName", data.value)} />
-          </label>
-          <label>
-            Код проекта
-            <Input aria-label={`${prefix}код проекта`} value={form.projectCode} onChange={(_event, data) => update("projectCode", data.value)} />
-          </label>
+          <label>Проект · необязательно<WorkspaceSelect aria-label={`${prefix}проект`} value={form.projectId}
+            onChange={(event) => onChange({ ...form, projectId: event.target.value, workstreamId: "", projectItemId: "", calendarEventId: "", budgetArticleId: "",
+              projectName: targets.projects.find((project) => project.id === event.target.value)?.title ?? "",
+              projectCode: targets.projects.find((project) => project.id === event.target.value)?.code ?? "" })}>
+            <option value="">Выберите проект</option>
+            {form.projectId && !targets.projects.some((project) => project.id === form.projectId) ? <option value={form.projectId}>{form.projectName || "Ранее выбранный проект"}</option> : null}
+            {targets.projects.map((project) => <option value={project.id} key={project.id}>{project.code} · {project.title}{project.lifecycleStatus === "completed" ? " · Закрыт" : project.accessStatus === "closed" ? " · Закрытый доступ" : ""}</option>)}
+          </WorkspaceSelect></label>
+          <label>Валюта оплаты<WorkspaceSelect aria-label={`${prefix}валюта оплаты`} value={form.currency}
+            onChange={(event) => update("currency", event.target.value)}>
+            {!['UZS', 'USD', 'EUR'].includes(form.currency) ? <option>{form.currency}</option> : null}
+            <option>UZS</option><option>USD</option><option>EUR</option>
+          </WorkspaceSelect></label>
+          <label>Бюджетная статья · необязательно<WorkspaceSelect aria-label={`${prefix}бюджетная статья`} value={form.budgetArticleId} disabled={!form.projectId}
+            onChange={(event) => update("budgetArticleId", event.target.value)}>
+            <option value="">Без статьи</option>
+            {form.budgetArticleId && !targets.budgetArticles?.some((article) => article.id === form.budgetArticleId) ? <option value={form.budgetArticleId}>Ранее выбранная статья</option> : null}
+            {projectBudgetArticles.map((article) => <option key={article.id} value={article.id}>
+              {article.title} · остаток {article.remainingAmount} {article.currency}
+            </option>)}
+          </WorkspaceSelect></label>
+          <label>Направление<WorkspaceSelect aria-label={`${prefix}направление`} required={!revision && !!form.projectId && !directionOptional} disabled={!form.projectId || directionOptional} value={form.workstreamId}
+            onChange={(event) => onChange({ ...form, workstreamId: event.target.value, projectItemId: "", calendarEventId: "" })}>
+            <option value="">{directionOptional ? "В проекте нет направлений" : "Выберите направление"}</option>
+            {form.workstreamId && !targets.workstreams.some((row) => row.id === form.workstreamId) ? <option value={form.workstreamId}>Ранее выбранное направление</option> : null}
+            {targets.workstreams.filter((row) => row.projectId === form.projectId).map((row) => <option value={row.id} key={row.id}>{row.title}</option>)}
+          </WorkspaceSelect></label>
+          <label className="payment-field-wide">Задача или мероприятие · необязательно<WorkspaceSelect aria-label={`${prefix}задача или мероприятие`} disabled={!form.workstreamId} value={form.projectItemId}
+            onChange={(event) => update("projectItemId", event.target.value)}>
+            <option value="">Без привязки к работе</option>
+            {form.projectItemId && !targets.items.some((row) => row.id === form.projectItemId) ? <option value={form.projectItemId}>Ранее выбранная работа</option> : null}
+            {targets.items.filter((row) => row.workstreamId === form.workstreamId).map((row) => <option value={row.id} key={row.id}>{row.kind === "task" ? "Задача" : "Мероприятие"} · {row.title}</option>)}
+          </WorkspaceSelect></label>
         </div>
+        {form.budgetArticleId && projectBudgetArticles.some((article) => article.id === form.budgetArticleId && article.currency !== form.currency) ? (
+          <p className="payment-currency-hint">Валюта оплаты отличается от валюты плана статьи. Расход сохранится в выбранной валюте; автоматического пересчёта и уменьшения остатка плана не будет.</p>
+        ) : null}
+        {revision ? <p>Маршрут согласования сохранён при подаче заявки и не меняется вместе с настройками проекта.</p> : targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds != null ? (
+          <p>После главбуха: {(targets.projects.find((project) => project.id === form.projectId)?.paymentApproverUserIds ?? []).map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").concat("Председатель").join(" → ")}. Остальные этапы сохраняются.</p>
+        ) : isSubsidyProjectSelection(form.projectId, targets) ? (
+          <p className="payment-subsidy-route-hint">Для проекта «Субсидия» этап руководства согласует первый заместитель председателя Аскар Маматханов.</p>
+        ) : null}
       </section>
+
+      {leadSection}
 
       <section className="payment-form-section">
         <header>
           <span>02</span>
           <div>
             <strong>Реквизиты платежа</strong>
-            <small>Откуда, куда и на каком основании перечисляются средства</small>
+            <small>Откуда, куда и для какой категории перечисляются средства</small>
           </div>
         </header>
         <div className="payment-field-grid">
@@ -787,7 +915,11 @@ function PaymentFields({ form, people, departments, onChange, revision = false }
             <WorkspaceSelect
               aria-label={`${prefix}категория платежа`}
               value={form.paymentPurpose}
-              onChange={(event) => update("paymentPurpose", event.target.value as PaymentFormState["paymentPurpose"])}
+              onChange={(event) => onChange({
+                ...form,
+                paymentPurpose: event.target.value as PaymentFormState["paymentPurpose"],
+                calendarEventId: event.target.value === "Мероприятия" ? form.calendarEventId : "",
+              })}
             >
               <option value="">Не выбрана</option>
               <option value="Мероприятия">Мероприятия</option>
@@ -798,10 +930,28 @@ function PaymentFields({ form, people, departments, onChange, revision = false }
               <option value="Другие">Другие</option>
             </WorkspaceSelect>
           </label>
-          <label>
-            Основание платежа
-            <Input aria-label={`${prefix}основание платежа`} value={form.paymentReason} onChange={(_event, data) => update("paymentReason", data.value)} />
-          </label>
+          {form.paymentPurpose === "Мероприятия" ? <PaymentCalendarEventPicker
+            events={calendarEvents}
+            projects={targets.projects}
+            projectId={form.projectId}
+            selectedEventId={form.calendarEventId}
+            revision={revision}
+            onSelect={(eventId, selected) => {
+              const project = targets.projects.find((item) => item.id === selected?.projectId);
+              onChange({
+                ...form,
+                calendarEventId: eventId,
+                ...(project && selected?.workstreamId ? {
+                  projectId: project.id,
+                  budgetArticleId: project.id === form.projectId ? form.budgetArticleId : "",
+                  workstreamId: selected.workstreamId,
+                  projectItemId: selected.projectItemId ?? "",
+                  projectName: project.title,
+                  projectCode: project.code,
+                } : {}),
+              });
+            }}
+          /> : null}
         </div>
       </section>
 
@@ -862,14 +1012,22 @@ function PaymentFields({ form, people, departments, onChange, revision = false }
 }
 
 export function ApprovalsView({
+  dialogOnly = false,
+  onDialogClose,
   focusRequestId,
+  token,
+  createContext,
+  onCreateContextConsumed,
   canManage,
+  isSuperadmin,
   canCreateRequest,
   currentUserId,
   people,
   departments,
   positions,
   requests,
+  archiveCounts,
+  calendarEvents,
   attachments,
   workflow,
   onSaveWorkflow,
@@ -880,10 +1038,15 @@ export function ApprovalsView({
   onReviseRequest,
   onUploadAttachments,
   onDownloadAttachment,
+  onDeleteAttachment,
 }: ApprovalsViewProps) {
-  const boardPan = useMiddleMousePan<HTMLDivElement>();
-  const [mode, setMode] = useState<ApprovalMode>("requests");
-  const [nodes, setNodes, onNodesChange] = useNodesState<ApprovalNode>(flowNodes(workflow));
+  const boardScrollRef = useHorizontalBoardScroll<HTMLDivElement>();
+  const [requestedMode, setMode] = useState<ApprovalMode>("requests");
+  const mode = canManage ? requestedMode : "requests";
+  const workflowKey = JSON.stringify(workflow);
+  const loadedWorkflowKey = useRef(workflowKey);
+  const [nodes, setNodes, applyNodesChange] = useNodesState<ApprovalNode>(flowNodes(workflow));
+  const onNodesChange = useFrameNodeChanges(applyNodesChange);
   const [edges, setEdges, onEdgesChange] = useEdgesState<ApprovalEdge>(flowEdges(workflow));
   const [selectedNodeId, setSelectedNodeId] = useState<string>("");
   const [saved, setSaved] = useState(true);
@@ -902,19 +1065,100 @@ export function ApprovalsView({
   useEffect(() => {
     editorStateRef.current = { nodes, edges, selectedNodeId };
   }, [edges, nodes, selectedNodeId]);
-  const [creatingRequest, setCreatingRequest] = useState(false);
+  const [creatingRequest, setCreatingRequest] = useState(Boolean(createContext));
   const [requestTitle, setRequestTitle] = useState("");
   const [requestAmount, setRequestAmount] = useState("");
   const [requestPurpose, setRequestPurpose] = useState("");
   const [requestDetails, setRequestDetails] = useState<PaymentFormState>(
-    emptyPaymentForm(currentUserId),
+    { ...emptyPaymentForm(currentUserId), projectId: createContext?.projectId ?? "",
+      workstreamId: createContext?.workstreamId ?? "" },
   );
+  const createOpen = creatingRequest && canCreateRequest && !dialogOnly;
+  const draftKey = `payment-${currentUserId}`;
+  const draftStatus = useRef<"untouched" | "edited" | "cleared">("untouched");
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [draftSaveFailed, setDraftSaveFailed] = useState(false);
+  const [discardDraftOpen, setDiscardDraftOpen] = useState(false);
+  const canLoadDraft = canCreateRequest && !dialogOnly;
+  useEffect(() => {
+    if (!canLoadDraft) return;
+    let active = true;
+    void workspacePlatform.loadDraft(draftKey).then((raw) => {
+      if (!active || draftStatus.current !== "untouched" || raw === null) return;
+      const draft = readPaymentDraft(raw, currentUserId);
+      if (!draft) return;
+      setRequestTitle(draft.title);
+      setRequestAmount(draft.amount);
+      setRequestPurpose(draft.purpose);
+      setRequestDetails(draft.details);
+      setDraftRestored(true);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [canLoadDraft, currentUserId, draftKey]);
+
+  useEffect(() => {
+    if (!canLoadDraft || draftStatus.current !== "edited") return;
+    let active = true;
+    const draft: PaymentDraft = {
+      title: requestTitle, amount: requestAmount, purpose: requestPurpose, details: requestDetails,
+    };
+    // Web storage writes synchronously inside the platform adapter. Electron
+    // serializes encrypted writes so a late save cannot recreate a cleared draft.
+    void workspacePlatform.saveDraft(draftKey, JSON.stringify(draft)).then((saved) => {
+      if (active) setDraftSaveFailed(!saved);
+    }).catch(() => { if (active) setDraftSaveFailed(true); });
+    return () => { active = false; };
+  }, [canLoadDraft, draftKey, requestTitle, requestAmount, requestPurpose, requestDetails]);
+  const [paymentTargets, setPaymentTargets] = useState<PaymentProjectTargets>({ projects: [], workstreams: [], items: [] });
+  const [paymentTargetsError, setPaymentTargetsError] = useState("");
+  const [paymentTargetsLoading, setPaymentTargetsLoading] = useState(false);
+  useEffect(() => { if (createContext) onCreateContextConsumed?.(); }, [createContext, onCreateContextConsumed]);
+  useEffect(() => {
+    if (!canCreateRequest) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setPaymentTargetsLoading(true);
+      void loadPaymentProjectTargets(token).then((targets) => {
+        if (active) { setPaymentTargets(targets); setPaymentTargetsError(""); }
+      }).catch(() => { if (active) setPaymentTargetsError("Не удалось загрузить проекты. Повторите попытку."); })
+        .finally(() => { if (active) setPaymentTargetsLoading(false); });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [canCreateRequest, token]);
   const [requestFiles, setRequestFiles] = useState<readonly File[]>([]);
   const [requestAdditionalFiles, setRequestAdditionalFiles] = useState<readonly File[]>([]);
   const [createError, setCreateError] = useState("");
   const [creatingBusy, setCreatingBusy] = useState(false);
   const creatingBusyRef = useRef(false);
   const [selectedRequestId, setSelectedRequestId] = useState(focusRequestId ?? "");
+  const requestsById = useMemo(() => new Map(requests.map((request) => [request.id, request])), [requests]);
+  const selectedRequestIdRef = useRef(selectedRequestId);
+  useEffect(() => { selectedRequestIdRef.current = selectedRequestId; }, [selectedRequestId]);
+  const [archiveMode, setArchiveMode] = useState<ArchiveMode | null>(null);
+  const [archiveRevision, setArchiveRevision] = useState(0);
+  const [requestedArchiveYear, setRequestedArchiveYear] = useState<number>();
+  const [archiveYearsRetry, setArchiveYearsRetry] = useState(0);
+  const [archiveYearsSnapshot, setArchiveYearsSnapshot] = useState<{ key: string; data?: PaymentArchiveYears }>();
+  const archiveYearsKey = JSON.stringify([token, archiveRevision, archiveYearsRetry]);
+  const annualMode = !dialogOnly && mode === "requests" && (archiveMode === "completed" || archiveMode === "cancelled")
+    ? archiveMode : null;
+  const showArchiveYears = annualMode !== null;
+  useEffect(() => {
+    if (!showArchiveYears) return;
+    const controller = new AbortController();
+    void loadPaymentArchiveYears(token, controller.signal).then(data => {
+      if (!controller.signal.aborted) setArchiveYearsSnapshot({ key: archiveYearsKey, data });
+    }).catch(() => {
+      if (!controller.signal.aborted) setArchiveYearsSnapshot({ key: archiveYearsKey });
+    });
+    return () => controller.abort();
+  }, [showArchiveYears, archiveYearsKey, token]);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [detailFailureKey, setDetailFailureKey] = useState<string>();
+  const detailKey = JSON.stringify([selectedRequestId, token, detailRetry]);
+  const [detailSnapshot, setDetailSnapshot] = useState<{ request: ApprovalRequestSummary; attachments: readonly WorkspaceAttachment[] }>();
+  const selectedRequest = detailSnapshot?.request.id === selectedRequestId
+    ? detailSnapshot.request : requestsById.get(selectedRequestId);
   const [detailTab, setDetailTab] = useState<ApprovalDetailTab>("overview");
   const [actionBusy, setActionBusy] = useState(false);
   const actionBusyRef = useRef(false);
@@ -924,8 +1168,8 @@ export function ApprovalsView({
   const detailPanelRef = useRef<HTMLElement>(null);
   const stageRibbonRef = useRef<HTMLDivElement>(null);
   const closeCreate = () => { if (!creatingBusyRef.current) setCreatingRequest(false); };
-  const openDetail = (requestId: string) => { setActionError(""); setDetailTab("overview"); setSelectedRequestId(requestId); };
-  const closeDetail = () => { setActionError(""); setSelectedRequestId(""); };
+  const openDetail = (requestId: string) => { setActionError(""); setDetailSnapshot(undefined); setDetailTab("overview"); setSelectedRequestId(requestId); };
+  const closeDetail = () => { setActionError(""); setSelectedRequestId(""); setDetailSnapshot(undefined); onDialogClose?.(); };
   const removeRequest = async (request: ApprovalRequestSummary) => {
     if (!canManage || actionBusyRef.current) return;
     setPendingRequestDelete(request);
@@ -938,6 +1182,7 @@ export function ApprovalsView({
     try {
       await onDeleteRequest(pendingRequestDelete);
       closeDetail();
+      setArchiveRevision((revision) => revision + 1);
       setPendingRequestDelete(undefined);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Не удалось удалить заявку");
@@ -946,8 +1191,8 @@ export function ApprovalsView({
       setActionBusy(false);
     }
   };
-  useModalFocus(createPanelRef, creatingRequest, closeCreate);
-  useModalFocus(detailPanelRef, requests.some((request) => request.id === selectedRequestId), closeDetail);
+  useModalFocus(createPanelRef, createOpen && !discardDraftOpen, closeCreate);
+  useModalFocus(detailPanelRef, selectedRequest !== undefined, closeDetail);
   const [boardFilter, setBoardFilter] = useState<ApprovalBoardFilter>("all");
   const [presentation, setPresentation] = useState<"kanban" | "list">("kanban");
   const [requestQuery, setRequestQuery] = useState("");
@@ -962,6 +1207,7 @@ export function ApprovalsView({
   const [editFiles, setEditFiles] = useState<readonly File[]>([]);
   const [editAdditionalFiles, setEditAdditionalFiles] = useState<readonly File[]>([]);
   const [editError, setEditError] = useState("");
+  const [editComment, setEditComment] = useState("");
   const [returnRequestId, setReturnRequestId] = useState("");
   const [returnNodeKey, setReturnNodeKey] = useState("");
   const [returnComment, setReturnComment] = useState("");
@@ -995,44 +1241,101 @@ export function ApprovalsView({
     () => approvalBoardColumns(workflow, requests),
     [requests, workflow],
   );
-  const boardSummary = useMemo(() => ({
-    actionable: requests.filter(request => approvalRequestNeedsAction(request, currentUserId)).length,
-    running: requests.filter(request => request.status === "running").length,
-    revision: requests.filter(request => request.status === "needs_revision").length,
-    overdue: requests.filter(request => approvalRequestIsOverdue(request)).length,
-  }), [currentUserId, requests]);
+  const activeRequests = useMemo(() => requests.filter((request) => !isTerminalApproval(request)), [requests]);
   const matchingRequests = useMemo(() => {
     const query = requestQuery.trim().toLocaleLowerCase("ru-RU");
-    return requests.filter(request => !query || [
+    return activeRequests.filter(request => !query || [
       request.number,
       request.title,
       request.purpose,
       request.details.projectName,
       request.details.projectCode,
     ].some(value => value.toLocaleLowerCase("ru-RU").includes(query)));
-  }, [requestQuery, requests]);
+  }, [requestQuery, activeRequests]);
+  const fallbackArchiveCounts = useMemo(() => {
+    if (archiveCounts !== undefined) return archiveCounts;
+    const matching = requests.filter(isTerminalApproval);
+    return { completed: matching.filter((request) => request.status === "approved").length, cancelled: matching.filter((request) => request.status === "rejected" || request.status === "cancelled").length };
+  }, [archiveCounts, requests]);
+  const { counts: loadedArchiveCounts, loading: archiveCountsLoading } = useApprovalArchiveCounts(token, "payments", requestQuery, "all", fallbackArchiveCounts, archiveRevision);
+  const archiveCountValues = requestQuery.trim() && archiveCountsLoading ? undefined : loadedArchiveCounts;
+  const archiveYears = archiveYearsSnapshot?.key === archiveYearsKey ? archiveYearsSnapshot : undefined;
+  const currentArchiveYear = archiveYears?.data?.currentYear ?? Number(paymentArchiveYearFormat.format(new Date()));
+  const annualTotals = archiveYears?.data?.totals.filter(total => total.status === annualMode) ?? [];
+  const archiveYearOptions = [currentArchiveYear, ...new Set(annualTotals.map(total => total.year)
+    .filter(year => year < currentArchiveYear))].sort((a, b) => b - a);
+  const selectedArchiveYear = requestedArchiveYear !== undefined && archiveYearOptions.includes(requestedArchiveYear)
+    ? requestedArchiveYear : currentArchiveYear;
+  const selectedAnnualTotals = annualTotals.filter(total => total.year === selectedArchiveYear);
+  const archivePageYear = showArchiveYears ? selectedArchiveYear : undefined;
+  const loadArchivePage = useCallback((offset: number, signal: AbortSignal) => loadPaymentArchive(token, {
+    status: archiveMode ?? "finished", q: requestQuery.trim() || undefined, scope: "all", offset, year: archivePageYear,
+  }, signal), [token, archiveMode, requestQuery, archivePageYear]);
   const filterCounts = useMemo(() => ({
     all: matchingRequests.length,
     actionable: matchingRequests.filter(request => approvalRequestNeedsAction(request, currentUserId)).length,
+    running: matchingRequests.filter(request => request.status === "running").length,
     revision: matchingRequests.filter(request => request.status === "needs_revision").length,
-    finished: matchingRequests.filter(request => ["approved", "rejected", "cancelled"].includes(request.status)).length,
-  }), [currentUserId, matchingRequests]);
+    overdue: matchingRequests.filter(request => approvalRequestIsOverdue(request)).length,
+    finished: archiveCountValues === undefined ? undefined : archiveCountValues.completed + archiveCountValues.cancelled,
+  }), [currentUserId, matchingRequests, archiveCountValues]);
   const filteredRequests = useMemo(() => {
     return matchingRequests.filter((request) => {
       if (boardFilter === "actionable") {
         return approvalRequestNeedsAction(request, currentUserId);
       }
+      if (boardFilter === "running") return request.status === "running";
       if (boardFilter === "revision") return request.status === "needs_revision";
+      if (boardFilter === "overdue") return approvalRequestIsOverdue(request);
       if (boardFilter === "finished") {
         return ["approved", "rejected", "cancelled"].includes(request.status);
       }
       return true;
     });
   }, [boardFilter, currentUserId, matchingRequests]);
-  const selectedRequest = useMemo(
-    () => requests.find((request) => request.id === selectedRequestId),
-    [requests, selectedRequestId],
-  );
+  const boardGroups = useMemo(() => {
+    const lanes = new Map<string, ApprovalRequestSummary[]>();
+    for (const request of filteredRequests) {
+      const key = requestBoardColumn(request, boardColumns);
+      const items = lanes.get(key);
+      if (items) items.push(request);
+      else lanes.set(key, [request]);
+    }
+    return lanes;
+  }, [boardColumns, filteredRequests]);
+  const attachmentCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const attachment of attachments) {
+      if (attachment.ownerType === "approval_request") counts.set(attachment.ownerId, (counts.get(attachment.ownerId) ?? 0) + 1);
+    }
+    return counts;
+  }, [attachments]);
+  const recordsResetKey = JSON.stringify([boardFilter, requestQuery.trim().toLocaleLowerCase("ru-RU")]);
+  useEffect(() => {
+    if (!selectedRequestId || (!archiveMode && requestsById.has(selectedRequestId))) return;
+    const controller = new AbortController();
+    void loadPaymentRequestDetail(token, selectedRequestId, controller.signal).then(snapshot => {
+      if (!controller.signal.aborted) setDetailSnapshot(snapshot);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        setDetailFailureKey(detailKey);
+        setActionError(error instanceof Error ? error.message : "Не удалось загрузить заявку");
+      }
+    });
+    return () => controller.abort();
+  }, [selectedRequestId, requestsById, token, archiveMode, detailKey]);
+  const detailAttachments = useMemo(() => {
+    const merged = new Map(attachments.map((attachment) => [attachment.id, attachment]));
+    for (const attachment of detailSnapshot?.attachments ?? []) merged.set(attachment.id, attachment);
+    return [...merged.values()];
+  }, [attachments, detailSnapshot]);
+  const selectedRequestAttachments = useMemo(() => detailAttachments.filter((attachment) =>
+    attachment.ownerType === "approval_request" && attachment.ownerId === selectedRequestId), [detailAttachments, selectedRequestId]);
+  const canEditRequest = (request: ApprovalRequestSummary) =>
+    ["running", "needs_revision"].includes(request.status) && (
+      isSuperadmin || request.requesterId === currentUserId
+      || (request.status === "needs_revision" && request.activeStages.some((stage) => stage.canAct))
+    );
   const selectedRequestColumn = selectedRequest === undefined
     ? ""
     : requestBoardColumn(selectedRequest, boardColumns);
@@ -1054,6 +1357,20 @@ export function ApprovalsView({
   const personLink = (id: string | undefined, children: ReactNode, className?: string) => {
     const person = id ? peopleById.get(id) : undefined;
     return <EmployeeProfileLink userId={person?.id} personName={person?.name ?? "Сотрудник"} className={className}>{children}</EmployeeProfileLink>;
+  };
+
+  const renderRequestRow = (request: ApprovalRequestSummary) => {
+    const column = boardColumns.find((candidate) => candidate.key === requestBoardColumn(request, boardColumns));
+    const cardStatus = approvalCardStatusPresentation(request, currentUserId);
+    const responsibleName = peopleById.get(request.responsibleUserId)?.name || "Ответственный не указан";
+    return <button type="button" className="process-record-row" key={request.id} onClick={() => openDetail(request.id)}>
+      <span className="process-record-primary"><small>#{request.number}</small><strong>{request.title}</strong><em>{request.details.projectName || "Без проекта"}</em></span>
+      <span className={`process-record-status status-${cardStatus.tone}`}><i />{cardStatus.label}</span>
+      {personLink(request.responsibleUserId, <><PersonAvatar size={28} person={peopleById.get(request.responsibleUserId)} token={token} fallbackName={responsibleName} /><span><small>Ответственный</small><strong>{responsibleName}</strong></span></>, "process-record-person")}
+      <span className="process-record-fact"><small>Этап</small><strong>{column?.label || "Маршрут не назначен"}</strong></span>
+      <span className="process-record-fact process-record-money"><small>Сумма</small><strong>{formatMoney(request.amount, request.currency)}</strong></span>
+      <span className="process-record-arrow" aria-hidden="true">→</span>
+    </button>;
   };
 
   const captureWorkflowSnapshot = useCallback(() => {
@@ -1094,6 +1411,15 @@ export function ApprovalsView({
     );
     setSaveError("");
   }, [setEdges, setNodes]);
+
+  useEffect(() => {
+    if (loadedWorkflowKey.current === workflowKey) return;
+    loadedWorkflowKey.current = workflowKey;
+    const snapshot = workflowSnapshot(flowNodes(workflow), flowEdges(workflow), "");
+    baselineSnapshotRef.current = snapshot;
+    restoreWorkflowSnapshot(snapshot);
+    clearWorkflowHistory();
+  }, [clearWorkflowHistory, restoreWorkflowSnapshot, workflow, workflowKey]);
 
   const pushUndoSnapshot = useCallback((snapshot?: WorkflowSnapshot) => {
     const entry = snapshot ?? captureWorkflowSnapshot();
@@ -1274,11 +1600,43 @@ export function ApprovalsView({
     }
   };
 
+  const clearPaymentDraft = () => {
+    // Prevent a pending restore from bringing back a discarded or submitted draft.
+    draftStatus.current = "cleared";
+    setRequestTitle("");
+    setRequestAmount("");
+    setRequestPurpose("");
+    setRequestDetails(emptyPaymentForm(currentUserId));
+    setRequestFiles([]);
+    setRequestAdditionalFiles([]);
+    setCreateError("");
+    setDraftRestored(false);
+    setDraftSaveFailed(false);
+    void workspacePlatform.clearDraft(draftKey).catch(() => undefined);
+  };
+
   const createRequest = async () => {
-    if (creatingBusyRef.current) return;
+    if (creatingBusyRef.current || !createOpen) return;
     const amount = Number(requestAmount.replace(/\s/g, ""));
-    if (!requestTitle.trim() || !Number.isFinite(amount) || amount <= 0) {
-      setCreateError("Укажите название и положительную сумму заявки");
+    if (!requestTitle.trim() || !Number.isSafeInteger(amount) || amount <= 0) {
+      setCreateError("Укажите название и положительную целую сумму не более 9 007 199 254 740 991");
+      return;
+    }
+    if ((requestDetails.projectId && !paymentTargets.projects.some((project) => project.id === requestDetails.projectId))
+      || (requestDetails.projectId
+        && (requestDetails.workstreamId || !canPayWithoutDirection(paymentTargets, requestDetails.projectId))
+        && !paymentTargets.workstreams.some((row) => row.id === requestDetails.workstreamId && row.projectId === requestDetails.projectId))
+      || (!requestDetails.projectId && (requestDetails.workstreamId || requestDetails.projectItemId))
+      || (requestDetails.projectItemId && !paymentTargets.items.some((row) => row.id === requestDetails.projectItemId && row.workstreamId === requestDetails.workstreamId))) {
+      setCreateError("Выберите доступный проект, его направление и при необходимости работу.");
+      return;
+    }
+    if (requestDetails.paymentPurpose === "Мероприятия" && !calendarEvents.some((event) =>
+      event.id === requestDetails.calendarEventId && event.status === "scheduled"
+      && ["meeting", "general"].includes(event.eventType) && event.canEdit
+      && Date.parse(event.endsAt) > Date.now()
+    )) {
+      setCreateError("Для категории «Мероприятия» выберите встречу или мероприятие, которое ещё не завершилось.");
       return;
     }
     setCreateError(""); creatingBusyRef.current = true; setCreatingBusy(true);
@@ -1289,12 +1647,7 @@ export function ApprovalsView({
         requestAdditionalFiles,
       );
       if (created !== undefined) {
-        setRequestTitle("");
-        setRequestAmount("");
-        setRequestPurpose("");
-        setRequestDetails(emptyPaymentForm(currentUserId));
-        setRequestFiles([]);
-        setRequestAdditionalFiles([]);
+        clearPaymentDraft();
         setCreatingRequest(false);
       } else {
         setCreateError("Сервер не подтвердил создание заявки");
@@ -1308,27 +1661,41 @@ export function ApprovalsView({
     setEditTitle(request.title);
     setEditAmount(String(request.amount));
     setEditPurpose(request.purpose);
-    setEditDetails(formFromDetails(request.details, request.responsibleUserId));
+    setEditDetails(formFromDetails(request.details, request.responsibleUserId, request.calendarEventId, request.currency));
     setEditFiles([]);
     setEditAdditionalFiles([]);
     setEditError("");
+    setEditComment(request.status === "needs_revision" ? "Исправлено после возврата" : "");
   };
 
   const saveRevision = async (request: ApprovalRequestSummary) => {
+    if (actionBusyRef.current) return;
     const amount = Number(editAmount.replace(/\s/g, ""));
-    if (!editTitle.trim() || !Number.isFinite(amount) || amount <= 0) {
-      setEditError("Укажите название и положительную сумму заявки");
+    if (!editTitle.trim() || !Number.isSafeInteger(amount) || amount <= 0) {
+      setEditError("Укажите название и положительную целую сумму не более 9 007 199 254 740 991");
+      return;
+    }
+    if (request.status === "running" && !editComment.trim()) {
+      setEditError("Укажите причину изменения заявки");
       return;
     }
     setEditError("");
-    const saved = await onReviseRequest(
-      request,
-      requestPayload(editTitle.trim(), amount, editPurpose.trim(), editDetails),
-      editFiles,
-      editAdditionalFiles,
-    );
-    if (saved !== undefined) setEditingRequestId("");
-    else setEditError("Сервер не подтвердил исправленную версию");
+    actionBusyRef.current = true;
+    setActionBusy(true);
+    try {
+      const saved = await onReviseRequest(
+        request,
+        { ...requestPayload(editTitle.trim(), amount, editPurpose.trim(), editDetails),
+          changeComment: editComment.trim() },
+        editFiles,
+        editAdditionalFiles,
+      );
+      if (saved !== undefined) { setEditingRequestId(""); setDetailSnapshot((snapshot) => snapshot?.request.id === saved.id ? { ...snapshot, request: saved } : snapshot); setArchiveRevision((revision) => revision + 1); }
+      else setEditError("Сервер не подтвердил исправленную версию");
+    } finally {
+      actionBusyRef.current = false;
+      setActionBusy(false);
+    }
   };
 
   const performAction = async (
@@ -1342,6 +1709,10 @@ export function ApprovalsView({
     setActionError("");
     try {
       await onAction(requestId, action, options);
+      setArchiveRevision((revision) => revision + 1);
+      if (selectedRequestId === requestId) {
+        try { const detail = await loadPaymentRequestDetail(token, requestId); if (selectedRequestIdRef.current === requestId) setDetailSnapshot(detail); } catch { /* The action succeeded; the parent refresh still supplies the current item. */ }
+      }
       return true;
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Сервер не подтвердил действие. Проверьте заявку перед повтором.");
@@ -1380,12 +1751,13 @@ export function ApprovalsView({
   };
 
   const moveRequest = async (requestId: string, columnKey: string) => {
-    const request = requests.find(item => item.id === requestId);
+    const request = requestsById.get(requestId);
     const plan = request && approvalAdvancePlan(request, workflow, currentUserId);
     const target = boardColumns.find(column => column.key === columnKey);
     const targetNode = workflow?.nodes?.find((node) => node.id === columnKey);
     const canManuallyMove = !!request && !!targetNode && ["approval", "correction"].includes(targetNode.kind)
-      && (canManage || request.activeStages.some((stage) => stage.canAct));
+      && (canManage || request.paymentApprovalRoute == null && request.activeStages.some((stage) => stage.canAct))
+      && !(columnKey === "deputy_chair" && request.paymentApprovalRoute?.length === 0);
     const canAdvance = !!plan?.targetKeys.includes(columnKey);
     if (!request || (!canAdvance && !canManuallyMove) || !target) return;
     setMovingRequestId(request.id);
@@ -1443,8 +1815,11 @@ export function ApprovalsView({
   }, [canManage, mode, redoWorkflowChange, undoWorkflowChange]);
 
   return (
-    <section className="workspace-view approvals-view workflow-process-view" aria-label="Согласования">
-      <header className="section-toolbar approvals-toolbar workflow-hero-header">
+    <section data-dialog-only={dialogOnly || undefined} className="workspace-view workspace-queue approvals-view workflow-process-view" aria-label="Согласования">
+{dialogOnly && selectedRequestId && !selectedRequest ? <DecisionStatus loading={Boolean(token) && detailFailureKey !== detailKey}
+  onClose={closeDetail} onRetry={async () => { setActionError(""); setDetailRetry(value => value + 1); }} /> : null}
+{!dialogOnly && <>
+      <WorkspaceSectionHeader motif="payments" className="section-toolbar approvals-toolbar workflow-hero-header">
         <div>
           <span className="view-kicker">Финансовый маршрут · Рабочая очередь</span>
           <h1>{mode === "requests" ? "Заявки на оплату" : "Маршрут согласования"}</h1>
@@ -1453,32 +1828,36 @@ export function ApprovalsView({
               ? "Рабочая очередь по стадиям — от запуска до оплаты"
               : "Настройка логики процесса без изменения кода"}
           </p>
+        </div>
+        <div className="toolbar-actions">
           <div className="approvals-tabs">
             <SlidingSegmented className="approval-mode-switch" role="group" aria-label="Разделы согласований">
               <button
                 type="button"
                 aria-pressed={mode === "requests"}
+                aria-label="Текущие заявки"
                 className={mode === "requests" ? "active" : ""}
                 onClick={() => setMode("requests")}
               >
-                Текущие заявки
+                <span className="approval-mode-label">Текущие заявки</span><span className="approval-mode-mobile-label" aria-hidden="true">Заявки</span>
               </button>
               {canManage ? (
                 <button
                   type="button"
                   aria-pressed={mode === "designer"}
+                  aria-label="Конструктор маршрутов"
                   className={mode === "designer" ? "active" : ""}
                   onClick={() => setMode("designer")}
                 >
-                  Конструктор маршрутов
+                  <span className="approval-mode-label">Конструктор маршрутов</span><span className="approval-mode-mobile-label" aria-hidden="true">Маршруты</span>
                 </button>
               ) : null}
             </SlidingSegmented>
           </div>
-        </div>
-        <div className="toolbar-actions">
-          {mode === "requests" ? (
+
+      {mode === "requests" ? (
             <Button
+              className="ws-section-header-primary"
               appearance="primary"
               icon={<Add24Regular />}
               disabled={!canCreateRequest}
@@ -1540,76 +1919,91 @@ export function ApprovalsView({
             </>
           )}
         </div>
-      </header>
+      </WorkspaceSectionHeader>
+      </>}
 
       {mode === "requests" ? (
         <div className="approval-workspace">
-          <div className="approval-commandbar">
-            <div className="approval-metrics" aria-label="Сводка заявок">
-              <button
-                type="button"
-                className="approval-metric approval-metric-actionable"
-                aria-pressed={boardFilter === "actionable"}
-                onClick={() => setBoardFilter("actionable")}
-              >
-                <strong>{boardSummary.actionable}</strong><span>Нужно моё решение</span>
-              </button>
-              <span className="approval-metric"><strong>{boardSummary.running}</strong><span>В работе</span></span>
-              <span className="approval-metric"><strong>{boardSummary.revision}</strong><span>На доработке</span></span>
-              <span className="approval-metric approval-metric-overdue"><strong>{boardSummary.overdue}</strong><span>Просрочено</span></span>
-            </div>
-          </div>
-          <div className="approval-view-toolbar ws2-process-toolbar">
+{!dialogOnly && <>
+          <div className="approval-view-toolbar ws2-process-toolbar workspace-queue-toolbar">
+            <div className="workspace-queue-controls">
             <SlidingSegmented className="ws2-segmented" role="group" aria-label="Вид заявок">
-              <button type="button" className={presentation === "kanban" ? "active" : ""} aria-pressed={presentation === "kanban"} onClick={() => setPresentation("kanban")}>Канбан</button>
-              <button type="button" className={presentation === "list" ? "active" : ""} aria-pressed={presentation === "list"} onClick={() => setPresentation("list")}>Список</button>
+              <button type="button" className={!archiveMode && presentation === "kanban" ? "active" : ""} aria-pressed={!archiveMode && presentation === "kanban"} onClick={() => { setArchiveMode(null); setPresentation("kanban"); }}>Канбан</button>
+              <button type="button" className={!archiveMode && presentation === "list" ? "active" : ""} aria-pressed={!archiveMode && presentation === "list"} onClick={() => { setArchiveMode(null); setPresentation("list"); }}>Список</button>
             </SlidingSegmented>
-            <Input contentBefore={<Search20Regular />} className="approval-search" aria-label="Поиск заявок" placeholder="Номер, название или проект" value={requestQuery} onChange={(_event, data) => setRequestQuery(data.value)} />
-            <SlidingSegmented className="ws2-segmented" role="group" aria-label="Фильтр заявок">
+            <div className="approval-filter-row">
+            <SlidingSegmented className="ws2-segmented workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтр заявок">
               {([
                 ["all", "Все", filterCounts.all],
                 ["actionable", "Нужно моё решение", filterCounts.actionable],
+                ["running", "В работе", filterCounts.running],
                 ["revision", "Доработка", filterCounts.revision],
+                ["overdue", "Просрочено", filterCounts.overdue],
                 ["finished", "Завершённые", filterCounts.finished],
               ] as const).map(([filter, label, count]) => (
                 <button
                   key={filter}
                   type="button"
-                  className={boardFilter === filter ? "active" : ""}
+                  className={(filter === "finished" ? archiveMode === "finished" : !archiveMode && boardFilter === filter) ? "active" : ""}
                   aria-label={label}
-                  aria-pressed={boardFilter === filter}
-                  onClick={() => setBoardFilter(filter)}
+                  aria-pressed={filter === "finished" ? archiveMode === "finished" : !archiveMode && boardFilter === filter}
+                  onClick={() => { if (filter === "finished") setArchiveMode("finished"); else { setArchiveMode(null); setBoardFilter(filter); } }}
                 >
-                  {label}<span className="approval-filter-count" aria-hidden="true">{count}</span>
+                  {label}<span className="approval-filter-count workspace-segmented-count" aria-hidden="true">{count ?? (archiveCountsLoading ? "…" : "—")}</span>
                 </button>
               ))}
             </SlidingSegmented>
+            {showArchiveYears && <div className="approval-year-summary">
+              <WorkspaceSelect aria-label="Год архива" value={selectedArchiveYear}
+                disabled={archiveYearOptions.length < 2} onChange={event => setRequestedArchiveYear(Number(event.target.value))}>
+                {archiveYearOptions.map(year => <option key={year} value={year}>{year}</option>)}
+              </WorkspaceSelect>
+              {archiveYears && !archiveYears.data ? (
+                <Button size="small" onClick={() => setArchiveYearsRetry(revision => revision + 1)}>Повторить загрузку суммы</Button>
+              ) : <div className="approval-year-amount" aria-live="polite">
+                <span>{annualMode === "completed" ? "Сумма выполненных" : "Экономия по отменённым"}</span>
+                {!archiveYears ? <strong aria-label="Сумма загружается">…</strong> : selectedAnnualTotals.length
+                  ? selectedAnnualTotals.map(total => <strong key={total.currency}>{formatMoney(BigInt(total.amount), total.currency)}</strong>)
+                  : <strong>0</strong>}
+              </div>}
+            </div>}
+            </div>
+            <div className="approval-archive-actions" role="group" aria-label="Архив заявок">
+              {([ ["completed", "Выполненные"], ["cancelled", "Отменённые"] ] as const).map(([archive, label]) => <button type="button" key={archive} className={archiveMode === archive ? "active" : ""} aria-pressed={archiveMode === archive} onClick={() => { if (archiveMode !== archive) setRequestedArchiveYear(undefined); setArchiveMode(archive); }}>{label}<span className="approval-filter-count" aria-hidden="true">{archiveCountValues?.[archive] ?? (archiveCountsLoading ? "…" : "—")}</span></button>)}
+            </div>
+            </div>
+            <Input contentBefore={<Search20Regular />} className="approval-search" aria-label="Поиск заявок" placeholder="Номер, название или проект" value={requestQuery} onChange={(_event, data) => setRequestQuery(data.value)} />
           </div>
           {actionError && !selectedRequest ? (
-            <div className="approval-board-notice approval-action-error" role="alert">
+            <WorkspaceNotice tone="error" className="approval-board-notice approval-action-error" role="alert" actions={<><button type="button" onClick={() => setActionError("")} aria-label="Скрыть ошибку перехода">×</button></>}>
               <span>Переход не подтверждён. {actionError} Проверьте состояние заявки перед повтором.</span>
-              <button type="button" onClick={() => setActionError("")} aria-label="Скрыть ошибку перехода">×</button>
-            </div>
+            </WorkspaceNotice>
           ) : null}
           {!canCreateRequest ? (
-            <div className="request-create-policy">Ваша должность не может создавать заявки на оплату</div>
+            <WorkspaceNotice tone="warning" className="request-create-policy">Ваша должность не может создавать заявки на оплату</WorkspaceNotice>
           ) : null}
 
-          {presentation === "kanban" ? <SpatialBoard interactionMode="payment" canDrop={(id, target) => {
-            const request = requests.find((item) => item.id === id);
+          {archiveMode ? <WindowedArchiveList<ApprovalRequestSummary>
+            ariaLabel="Архив заявок"
+            resetKey={`${archiveMode}:${archivePageYear ?? ""}:${requestQuery}:${archiveRevision}`}
+            loadPage={loadArchivePage}
+            getKey={(request) => request.id}
+            renderItem={renderRequestRow}
+            emptyTitle="Заявки не найдены"
+          /> : presentation === "kanban" ? <SpatialBoard interactionMode="payment" canDrop={(id, target) => {
+            const request = requestsById.get(id);
             if (!request || target === requestBoardColumn(request, boardColumns)) return false;
             const plan = approvalAdvancePlan(request, workflow, currentUserId);
             const canAdvance = plan?.targetKeys.includes(target) ?? false;
             const node = workflow?.nodes?.find((item) => item.id === target);
             const canManuallyMove = !!node && ["approval", "correction"].includes(node.kind)
-              && (canManage || request.activeStages.some((stage) => stage.canAct));
+              && (canManage || request.paymentApprovalRoute == null && request.activeStages.some((stage) => stage.canAct))
+              && !(target === "deputy_chair" && request.paymentApprovalRoute?.length === 0);
             return canAdvance || canManuallyMove;
           }} onMove={moveRequest}>
-          <div className="approval-kanban middle-pan-surface" aria-label="Доска заявок по стадиям" {...boardPan}>
-            {boardColumns.map((column) => {
-              const columnRequests = filteredRequests.filter((request) =>
-                requestBoardColumn(request, boardColumns) === column.key,
-              );
+          <div ref={boardScrollRef} className="approval-kanban" role="region" tabIndex={0} aria-label="Доска заявок по стадиям">
+            {boardColumns.filter(column => column.kind !== "end").map((column) => {
+              const columnRequests = boardGroups.get(column.key) ?? [];
               const palette = approvalStagePalette(column);
               const totals = approvalColumnTotals(columnRequests);
               return (
@@ -1628,24 +2022,21 @@ export function ApprovalsView({
                     <span>Сумма в колонке</span>
                     {totals.map((total) => <AnimatedAmount key={total.currency} currency={total.currency} minorUnits={total.minorUnits} />)}
                   </div>
-                  <div className="approval-column-stack">
-                    {columnRequests.map((request) => {
+                  <ProgressiveRecordList items={columnRequests} boardLane={column.key} resetKey={recordsResetKey}
+                    className="approval-column-stack" focusSelector=".approval-card-open"
+                    empty={<div className="approval-column-empty">Нет заявок</div>}>
+                    {(request) => {
                       const plan = approvalAdvancePlan(request, workflow, currentUserId);
                       const deadline = approvalDeadlinePresentation(request);
                       const cardStatus = approvalCardStatusPresentation(request, currentUserId);
                       const responsibleName = peopleById.get(request.responsibleUserId)?.name
                         || "Ответственный не указан";
-                      const canRevise = request.status === "needs_revision" && (
-                        request.requesterId === currentUserId
-                        || request.activeStages.some((stage) => stage.canAct)
-                      );
-                      const requestAttachments = attachments.filter((attachment) =>
-                        attachment.ownerType === "approval_request" && attachment.ownerId === request.id,
-                      ).length;
+                      const canRevise = canEditRequest(request);
+                      const requestAttachments = attachmentCounts.get(request.id) ?? 0;
                       return (
                         <SpatialCard id={request.id} lane={column.key} label={request.title} disabled={(!plan && !canManage && !request.activeStages.some((stage) => stage.canAct)) || movingRequestId === request.id}
                           key={request.id}
-                          className={`approval-board-card${plan || canManage || request.activeStages.some((stage) => stage.canAct) ? " movable" : ""}${movingRequestId === request.id ? " moving" : ""}${selectedRequestId === request.id ? " selected" : ""}`}
+                          className={`approval-board-card${request.routeVariant === "subsidy" ? " subsidy-route" : ""}${plan || canManage || request.activeStages.some((stage) => stage.canAct) ? " movable" : ""}${movingRequestId === request.id ? " moving" : ""}${selectedRequestId === request.id ? " selected" : ""}`}
                         >
                           <button
                             type="button"
@@ -1669,7 +2060,7 @@ export function ApprovalsView({
                             </span>
                             <span className="approval-card-peopleline">
                               {personLink(request.responsibleUserId, <>
-                                <Avatar size={24} name={responsibleName} color="colorful" />
+                                <PersonAvatar size={24} person={peopleById.get(request.responsibleUserId)} token={token} fallbackName={responsibleName} />
                                 <span>{responsibleName}</span>
                               </>, "approval-card-owner")}
                               {request.details.deadline && cardStatus.tone !== "overdue" ? (
@@ -1690,6 +2081,7 @@ export function ApprovalsView({
                                 <Attach16Regular /> {requestAttachments}
                               </span>
                             </span>
+                            {request.routeVariant === "subsidy" ? <span className="approval-card-route-note">Субсидия · первый заместитель председателя</span> : null}
                             <span className="approval-card-meta">
                               <span>#{request.number}</span>
                               <span>Версия {request.revision}{request.sourceTaskId ? " · создана из задачи" : ""}</span>
@@ -1724,13 +2116,8 @@ export function ApprovalsView({
                           </footer> : null}
                         </SpatialCard>
                       );
-                    })}
-                    {columnRequests.length === 0 ? (
-                      <div className="approval-column-empty">
-                        Нет заявок
-                      </div>
-                    ) : null}
-                  </div>
+                    }}
+                  </ProgressiveRecordList>
                 </SpatialLane>
               );
             })}
@@ -1743,84 +2130,86 @@ export function ApprovalsView({
             ) : null}
           </div>
           </SpatialBoard> : (
-            <div className="process-record-list approval-record-list" aria-label="Список заявок">
-              {filteredRequests.map((request) => {
-                const column = boardColumns.find((candidate) => candidate.key === requestBoardColumn(request, boardColumns));
-                const cardStatus = approvalCardStatusPresentation(request, currentUserId);
-                const responsibleName = peopleById.get(request.responsibleUserId)?.name || "Ответственный не указан";
-                return <button type="button" className="process-record-row" key={request.id} onClick={() => openDetail(request.id)}>
-                  <span className="process-record-primary"><small>#{request.number}</small><strong>{request.title}</strong><em>{request.details.projectName || "Без проекта"}</em></span>
-                  <span className={`process-record-status status-${cardStatus.tone}`}><i />{cardStatus.label}</span>
-                  {personLink(request.responsibleUserId, <><Avatar size={28} name={responsibleName} color="colorful" /><span><small>Ответственный</small><strong>{responsibleName}</strong></span></>, "process-record-person")}
-                  <span className="process-record-fact"><small>Этап</small><strong>{column?.label || "Маршрут не назначен"}</strong></span>
-                  <span className="process-record-fact process-record-money"><small>Сумма</small><strong>{formatMoney(request.amount, request.currency)}</strong></span>
-                  <span className="process-record-arrow" aria-hidden="true">→</span>
-                </button>;
-              })}
-              {!filteredRequests.length ? <div className="process-record-empty"><Money24Regular /><strong>{requests.length ? "Заявки не найдены" : "Заявок пока нет"}</strong><span>{requests.length ? "Измените поиск или фильтр." : "Создайте первую заявку — она появится здесь и на доске."}</span></div> : null}
-            </div>
+            <ProgressiveRecordList items={filteredRequests} resetKey={recordsResetKey} focusSelector=".process-record-row"
+              className="process-record-list approval-record-list" aria-label="Список заявок"
+              empty={<div className="process-record-empty"><Money24Regular /><strong>{requests.length ? "Заявки не найдены" : "Заявок пока нет"}</strong><span>{requests.length ? "Измените поиск или фильтр." : "Создайте первую заявку — она появится здесь и на доске."}</span></div>}>
+              {renderRequestRow}
+            </ProgressiveRecordList>
           )}
 
-          {creatingRequest ? (
-            <div
-              className="approval-overlay record-composer-backdrop"
-              onMouseDown={(event) => {
-                if (event.target === event.currentTarget) closeCreate();
-              }}
-            >
+
+</>}
+          {createOpen ? (
+            <div className="approval-overlay record-composer-backdrop">
               <form ref={createPanelRef} noValidate tabIndex={-1} className="approval-create-panel record-composer" role="dialog" aria-modal="true" aria-labelledby="approval-create-title" aria-busy={creatingBusy} onSubmit={(event) => { event.preventDefault(); void createRequest(); }}>
                 <RecordComposer title="Подготовить оплату" titleId="approval-create-title" eyebrow="Заявки на оплату" busy={creatingBusy} error={createError} submitLabel="Отправить по маршруту" onClose={closeCreate}
-                  hint="После отправки заявку увидит исполнитель первой стадии."
-                  stages={<div className="record-stages" tabIndex={0} role="region" aria-label="Стадии процесса оплаты">{boardColumns.map((column) => <span key={column.key} style={{ "--record-stage-color": approvalStagePalette(column).background } as CSSProperties}>{column.label}</span>)}</div>}
+                  hint="Поля сохраняются как черновик. Заявка уйдёт на согласование после отправки."
+                  stages={<div className="record-stages" tabIndex={0} role="region" aria-label="Стадии процесса оплаты">{boardColumns.map((column) => {
+                    const subsidy = isSubsidyProjectSelection(requestDetails.projectId, paymentTargets);
+                    const deputies = paymentTargets.projects.find((project) => project.id === requestDetails.projectId)?.paymentApproverUserIds;
+                    if (column.key === "deputy_chair" && deputies?.length === 0) return null;
+                    return <span key={column.key} style={{ "--record-stage-color": subsidy && column.key === "deputy_chair" ? "#b78a53" : approvalStagePalette(column).background } as CSSProperties}>
+                      {column.key === "deputy_chair" && deputies ? deputies.map((id) => people.find((person) => person.id === id)?.name ?? "Выбранный заместитель").join(" → ") : subsidy && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
+                    </span>;
+                  })}</div>}
                   aside={<>
                     <RecordSummary title="Сводка заявки"><div className="record-summary-title">{requestTitle.trim() || "Новая заявка"}</div>
-                      <strong className="record-summary-amount">{requestAmount.trim() && Number.isFinite(Number(requestAmount.replace(/\s/g, ""))) && Number(requestAmount.replace(/\s/g, "")) > 0 ? `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(requestAmount.replace(/\s/g, "")))} UZS` : "Укажите сумму"}</strong>
+                      <strong className="record-summary-amount">{requestAmount.trim() && Number.isFinite(Number(requestAmount.replace(/\s/g, ""))) && Number(requestAmount.replace(/\s/g, "")) > 0 ? `${new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(requestAmount.replace(/\s/g, "")))} ${requestDetails.currency}` : "Укажите сумму"}</strong>
                       <dl className="record-summary-facts"><div><dt>Проект</dt><dd>{requestDetails.projectName || "Не указан"}</dd></div><div><dt>Ответственный</dt><dd>{personLink(requestDetails.responsibleUserId, people.find((person) => person.id === requestDetails.responsibleUserId)?.name || "Не указан")}</dd></div><div><dt>Документы</dt><dd>{requestFiles.length + requestAdditionalFiles.length}</dd></div><div><dt>Приоритет</dt><dd>{requestDetails.requestPriority === "urgent" ? "Срочная" : "Обычная"}</dd></div></dl>
                     </RecordSummary>
                     <section className="record-summary-card record-summary-note"><h3>Запуск согласования</h3><p>Проверьте реквизиты и приложите документы. Кнопка «Отправить по маршруту» создаст заявку и запустит действующий процесс согласования.</p><p>Условия и ответственных определяет маршрут. История появится после отправки.</p></section>
                   </>}>
-                  <section className="payment-form-section payment-form-lead">
-                    <header>
-                      <span>00</span>
-                      <div>
-                        <strong>Что оплачиваем</strong>
-                        <small>Название и сумма обязательны для запуска маршрута</small>
+                  {draftRestored ? <WorkspaceNotice tone="info">Восстановлен черновик заявки. Проверьте данные и добавьте документы заново.</WorkspaceNotice> : null}
+                  {draftSaveFailed ? <WorkspaceNotice tone="warning">Не удалось сохранить черновик. Оставьте форму открытой, чтобы сохранить введённые данные до отправки.</WorkspaceNotice> : null}
+                  {paymentTargetsLoading ? <LoadingSkeleton layout="form" rows={2} label="Загружаем проекты и направления…" /> : null}
+                  {paymentTargetsError ? <WorkspaceNotice tone="error" role="alert" actions={<><Button type="button" disabled={paymentTargetsLoading} onClick={() => {
+                    setPaymentTargetsLoading(true);
+                    void loadPaymentProjectTargets(token).then((targets) => { setPaymentTargets(targets); setPaymentTargetsError(""); })
+                      .catch(() => setPaymentTargetsError("Не удалось загрузить проекты. Повторите попытку."))
+                      .finally(() => setPaymentTargetsLoading(false));
+                  }}>Повторить</Button></>}>{paymentTargetsError} </WorkspaceNotice> : null}
+                  <PaymentFields form={requestDetails} targets={paymentTargets} calendarEvents={calendarEvents} people={people} departments={departments} onChange={(details) => { draftStatus.current = "edited"; setRequestDetails(details); }}
+                    leadSection={<section className="payment-form-section payment-form-lead">
+                      <header>
+                        <span>01</span>
+                        <div>
+                          <strong>Что оплачиваем</strong>
+                          <small>Название и сумма обязательны для запуска маршрута</small>
+                        </div>
+                      </header>
+                      <div className="payment-field-grid">
+                        <label>
+                          Название заявки <b>обязательно</b>
+                          <Input
+                            aria-label="Название заявки"
+                            aria-invalid={Boolean(createError && !requestTitle.trim())}
+                            placeholder="Например, оплата услуг подрядчика"
+                            value={requestTitle}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestTitle(data.value); }}
+                          />
+                        </label>
+                        <label>
+                          Сумма в {requestDetails.currency} <b>обязательно</b>
+                          <Input
+                            aria-label="Сумма заявки"
+                            aria-invalid={Boolean(createError && Number(requestAmount.replace(/\s/g, "")) <= 0)}
+                            inputMode="numeric"
+                            placeholder="0"
+                            value={requestAmount}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestAmount(data.value); }}
+                          />
+                        </label>
+                        <label className="payment-field-wide">
+                          Назначение платежа
+                          <Textarea
+                            aria-label="Назначение платежа"
+                            placeholder="Кому, за что и почему платим"
+                            value={requestPurpose}
+                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestPurpose(data.value); }}
+                          />
+                        </label>
                       </div>
-                    </header>
-                    <div className="payment-field-grid">
-                      <label>
-                        Название заявки <b>обязательно</b>
-                        <Input
-                          aria-label="Название заявки"
-                          aria-invalid={Boolean(createError && !requestTitle.trim())}
-                          placeholder="Например, оплата услуг подрядчика"
-                          value={requestTitle}
-                          onChange={(_event, data) => setRequestTitle(data.value)}
-                        />
-                      </label>
-                      <label>
-                        Сумма в UZS <b>обязательно</b>
-                        <Input
-                          aria-label="Сумма заявки"
-                          aria-invalid={Boolean(createError && Number(requestAmount.replace(/\s/g, "")) <= 0)}
-                          inputMode="numeric"
-                          placeholder="0"
-                          value={requestAmount}
-                          onChange={(_event, data) => setRequestAmount(data.value)}
-                        />
-                      </label>
-                      <label className="payment-field-wide">
-                        Назначение платежа
-                        <Textarea
-                          aria-label="Назначение платежа"
-                          placeholder="Кому, за что и почему платим"
-                          value={requestPurpose}
-                          onChange={(_event, data) => setRequestPurpose(data.value)}
-                        />
-                      </label>
-                    </div>
-                  </section>
-                  <PaymentFields form={requestDetails} people={people} departments={departments} onChange={setRequestDetails} />
+                    </section>} />
                   <section className="payment-form-section approval-documents-section">
                     <header>
                       <span>04</span>
@@ -1831,6 +2220,7 @@ export function ApprovalsView({
                     </header>
                     <PendingFilePicker files={requestFiles} onChange={setRequestFiles} label="Основные документы" />
                     <PendingFilePicker files={requestAdditionalFiles} onChange={setRequestAdditionalFiles} label="Дополнительные документы" />
+                    <Button type="button" appearance="subtle" onClick={() => setDiscardDraftOpen(true)}>Очистить черновик</Button>
                   </section>
                 </RecordComposer>
               </form>
@@ -1850,28 +2240,39 @@ export function ApprovalsView({
                     <span>{selectedRequest.details.projectCode ? `${selectedRequest.details.projectCode} · ` : ""}Заявка №{selectedRequest.number} · v{selectedRequest.revision}</span>
                     <h2 id="approval-detail-title">{selectedRequest.title}</h2>
                   </div>
-                  <Badge
-                    appearance="tint"
-                    color={selectedRequest.status === "approved" ? "success" : selectedRequest.status === "rejected" ? "danger" : selectedRequest.status === "needs_revision" ? "warning" : "brand"}
-                  >
-                    {selectedRequest.statusLabel}
-                  </Badge>
-                  {selectedRequest.status === "needs_revision" && (selectedRequest.requesterId === currentUserId || selectedRequest.activeStages.some((stage) => stage.canAct)) && editingRequestId !== selectedRequest.id ? (
-                    <Button className="approval-edit-button" appearance="subtle" icon={<CircleEdit24Regular />} disabled={actionBusy} onClick={() => startRevision(selectedRequest)}>Исправить заявку</Button>
-                  ) : null}
-                  {canManage ? (
-                    <Button
-                      className="approval-delete-button"
-                      appearance="subtle"
-                      icon={<Delete24Regular />}
-                      aria-label="Удалить заявку"
-                      disabled={actionBusy}
-                      onClick={() => void removeRequest(selectedRequest)}
+                  <button className="approval-detail-close" type="button" aria-label="Закрыть карточку заявки" onClick={closeDetail}>×</button>
+                  <div className="approval-detail-actions">
+                    <Badge
+                      appearance="tint"
+                      color={selectedRequest.status === "approved" ? "success" : selectedRequest.status === "rejected" ? "danger" : selectedRequest.status === "needs_revision" ? "warning" : "brand"}
                     >
-                      Удалить
-                    </Button>
-                  ) : null}
-                  <button type="button" aria-label="Закрыть карточку заявки" onClick={closeDetail}>×</button>
+                      {selectedRequest.statusLabel}
+                    </Badge>
+                    {canEditRequest(selectedRequest) && editingRequestId !== selectedRequest.id ? (
+                      <Button
+                        size="small"
+                        appearance="subtle"
+                        icon={<CircleEdit24Regular />}
+                        disabled={actionBusy}
+                        onClick={() => startRevision(selectedRequest)}
+                      >
+                        Исправить заявку
+                      </Button>
+                    ) : null}
+                    {canManage ? (
+                      <Button
+                        className="approval-delete-button"
+                        size="small"
+                        appearance="subtle"
+                        icon={<Delete24Regular />}
+                        aria-label="Удалить заявку"
+                        disabled={actionBusy}
+                        onClick={() => void removeRequest(selectedRequest)}
+                      >
+                        Удалить
+                      </Button>
+                    ) : null}
+                  </div>
                 </header>
 
                 <SlidingSegmented as="nav" className="approval-detail-tabs" aria-label="Разделы заявки">
@@ -1887,7 +2288,7 @@ export function ApprovalsView({
                 </SlidingSegmented>
 
                 {detailTab === "route" ? <div ref={stageRibbonRef} className="approval-stage-ribbon detail-route" role="region" tabIndex={0} aria-label="Стадии заявки">
-                  {boardColumns.map((column, index) => (
+                  {boardColumns.map((column, index) => column.key === "deputy_chair" && selectedRequest.paymentApprovalRoute?.length === 0 ? null : (
                     <span
                       key={column.key}
                       className={
@@ -1898,7 +2299,9 @@ export function ApprovalsView({
                             : ""
                       }
                     >
-                      {column.label}
+                      {column.key === "deputy_chair" && selectedRequest.paymentApprovalRoute
+                        ? selectedRequest.paymentApprovalRoute.map((actor) => actor.name).join(" → ")
+                        : selectedRequest.routeVariant === "subsidy" && column.key === "deputy_chair" ? "Утверждение первым заместителем председателя" : column.label}
                     </span>
                   ))}
                 </div> : null}
@@ -1912,7 +2315,7 @@ export function ApprovalsView({
                     </div>
                     <dl className="approval-key-facts detail-overview">
                       <div><dt>Текущий этап</dt><dd>{selectedRequest.stageLabel}</dd></div>
-                      <div><dt>Ответственный</dt><dd>{personLink(selectedRequest.responsibleUserId, peopleById.get(selectedRequest.responsibleUserId)?.name ?? "Сотрудник")}</dd></div>
+                      <div><dt>Ответственный</dt><dd>{personLink(selectedRequest.responsibleUserId, <><PersonAvatar person={peopleById.get(selectedRequest.responsibleUserId)} token={token} size={28} /><span>{peopleById.get(selectedRequest.responsibleUserId)?.name ?? "Сотрудник"}</span></>, "approval-detail-person")}</dd></div>
                       <div><dt>Срок</dt><dd>{selectedDeadline?.label ?? "Без срока"}</dd></div>
                     </dl>
                     {selectedRequest.status === "needs_revision" && latestReturnComment(selectedRequest) ? (
@@ -1939,11 +2342,13 @@ export function ApprovalsView({
                       <h3>Информация по заявке</h3>
                       <dl>
                         <div><dt>Назначение</dt><dd>{selectedRequest.purpose || "Не указано"}</dd></div>
-                        <div><dt>Тип перевода</dt><dd>{selectedRequest.details.transferType || "Не выбран"}</dd></div>
                         <div><dt>Проект</dt><dd>{selectedRequest.details.projectName || "Не указан"}</dd></div>
                         <div><dt>Код проекта</dt><dd>{selectedRequest.details.projectCode || "Не указан"}</dd></div>
+                        {selectedRequest.details.workstreamId ? <div><dt>Направление</dt><dd>{paymentTargets.workstreams.find((row) => row.id === selectedRequest.details.workstreamId)?.title || "Связанное направление"}</dd></div> : null}
+                        {selectedRequest.details.projectItemId ? <div><dt>Задача или мероприятие</dt><dd>{paymentTargets.items.find((row) => row.id === selectedRequest.details.projectItemId)?.title || "Связанная работа"}</dd></div> : null}
+                        {selectedRequest.details.budgetArticleId ? <div><dt>Бюджетная статья</dt><dd>{selectedRequest.details.budgetArticleTitle || paymentTargets.budgetArticles?.find((row) => row.id === selectedRequest.details.budgetArticleId)?.title || "Связанная статья"}</dd></div> : null}
                         <div><dt>Категория</dt><dd>{selectedRequest.details.paymentPurpose || "Не выбрана"}</dd></div>
-                        <div><dt>Основание</dt><dd>{selectedRequest.details.paymentReason || "Не указано"}</dd></div>
+                        {selectedRequest.calendarEventId ? <div><dt>Событие календаря</dt><dd>{calendarEvents.find((event) => event.id === selectedRequest.calendarEventId)?.title ?? "Связанное событие"}</dd></div> : null}
                         <div><dt>Со счёта</dt><dd>{selectedRequest.details.sourceAccount || "Не указан"}</dd></div>
                         <div><dt>На счёт</dt><dd>{selectedRequest.details.destinationAccount || "Не указан"}</dd></div>
                         <div><dt>Срок оплаты</dt><dd>{formatDateTime(selectedRequest.details.deadline)}</dd></div>
@@ -1953,8 +2358,8 @@ export function ApprovalsView({
                     <section className="approval-fact-section detail-overview approval-people-summary">
                       <h3>Ответственные</h3>
                       <dl>
-                        <div><dt>Инициатор</dt><dd>{personLink(selectedRequest.requesterId, peopleById.get(selectedRequest.requesterId)?.name ?? "Сотрудник")}</dd></div>
-                        <div><dt>Ответственный</dt><dd>{personLink(selectedRequest.responsibleUserId, peopleById.get(selectedRequest.responsibleUserId)?.name ?? "Сотрудник")}</dd></div>
+                        <div><dt>Инициатор</dt><dd>{personLink(selectedRequest.requesterId, <><PersonAvatar person={peopleById.get(selectedRequest.requesterId)} token={token} size={32} /><span>{peopleById.get(selectedRequest.requesterId)?.name ?? "Сотрудник"}</span></>, "approval-detail-person")}</dd></div>
+                        <div><dt>Ответственный</dt><dd>{personLink(selectedRequest.responsibleUserId, <><PersonAvatar person={peopleById.get(selectedRequest.responsibleUserId)} token={token} size={32} /><span>{peopleById.get(selectedRequest.responsibleUserId)?.name ?? "Сотрудник"}</span></>, "approval-detail-person")}</dd></div>
                         <div><dt>Текущий этап</dt><dd>{selectedRequest.stageLabel}</dd></div>
                         <div><dt>Создана</dt><dd>{formatDateTime(selectedRequest.createdAt)}</dd></div>
                       </dl>
@@ -1962,31 +2367,31 @@ export function ApprovalsView({
                     <section className="approval-fact-section approval-detail-files detail-files">
                       <AttachmentPanel
                         title="Основные документы"
-                        attachments={attachments.filter((attachment) =>
-                          attachment.ownerType === "approval_request"
-                          && attachment.ownerId === selectedRequest.id
-                          && ["primary", "general"].includes(attachment.documentRole),
+                        attachments={selectedRequestAttachments.filter((attachment) =>
+                          ["primary", "general"].includes(attachment.documentRole),
                         )}
-                        canUpload={(selectedRequest.requesterId === currentUserId && ["running", "needs_revision"].includes(selectedRequest.status)) || (selectedRequest.status === "needs_revision" && selectedRequest.activeStages.some((stage) => stage.canAct))}
+                        canUpload={canEditRequest(selectedRequest)}
                         onUpload={(files) => onUploadAttachments(selectedRequest, files, "primary")}
-                        onDownload={onDownloadAttachment}
+                        onDownload={(attachment) => onDownloadAttachment(attachment, selectedRequestAttachments)}
+                        canDelete={() => canEditRequest(selectedRequest)}
+                        onDelete={onDeleteAttachment}
                       />
                       <AttachmentPanel
                         title="Дополнительные документы"
-                        attachments={attachments.filter((attachment) =>
-                          attachment.ownerType === "approval_request"
-                          && attachment.ownerId === selectedRequest.id
-                          && attachment.documentRole === "additional",
+                        attachments={selectedRequestAttachments.filter((attachment) =>
+                          attachment.documentRole === "additional",
                         )}
-                        canUpload={(selectedRequest.requesterId === currentUserId && ["running", "needs_revision"].includes(selectedRequest.status)) || (selectedRequest.status === "needs_revision" && selectedRequest.activeStages.some((stage) => stage.canAct))}
+                        canUpload={canEditRequest(selectedRequest)}
                         onUpload={(files) => onUploadAttachments(selectedRequest, files, "additional")}
-                        onDownload={onDownloadAttachment}
+                        onDownload={(attachment) => onDownloadAttachment(attachment, selectedRequestAttachments)}
+                        canDelete={() => canEditRequest(selectedRequest)}
+                        onDelete={onDeleteAttachment}
                       />
                     </section>
                   </section>
 
                   <aside className="approval-detail-process" tabIndex={0} aria-label="Ход согласования и действия">
-                    {actionError ? <div className="approval-action-error" role="alert">Не удалось выполнить действие: {actionError}. Проверьте состояние заявки перед повтором.</div> : null}
+                    {actionError ? <WorkspaceNotice tone="error" className="approval-action-error" role="alert">Не удалось выполнить действие: {actionError}. Проверьте состояние заявки перед повтором.</WorkspaceNotice> : null}
                     {selectedRequest.status === "running" && selectedRequest.activeStages.some((stage) => stage.canAct) ? (
                       <section className="approval-decision-block detail-overview">
                         <span>Нужно ваше решение</span>
@@ -1998,7 +2403,9 @@ export function ApprovalsView({
                               <Button className="approval-decision-action action-return" appearance="subtle" disabled={actionBusy} onClick={() => { setReturnRequestId(selectedRequest.id); setReturnNodeKey(stage.key); }}>Вернуть</Button>
                               <Button className="approval-decision-action action-reject" appearance="subtle" disabled={actionBusy} onClick={() => setDecision({ requestId: selectedRequest.id, nodeKey: stage.key, action: "reject" })}>Отклонить</Button>
                               <Button className="approval-decision-action action-clarify" appearance="subtle" disabled={actionBusy} onClick={() => setDecision({ requestId: selectedRequest.id, nodeKey: stage.key, action: "clarify" })}>Уточнить</Button>
-                              <Button className="approval-decision-action action-delegate" appearance="subtle" disabled={actionBusy} onClick={() => setDecision({ requestId: selectedRequest.id, nodeKey: stage.key, action: "delegate" })}>Делегировать</Button>
+                              {stage.key !== "deputy_chair" || selectedRequest.routeVariant === "subsidy" ? (
+                                <Button className="approval-decision-action action-delegate" appearance="subtle" disabled={actionBusy} onClick={() => setDecision({ requestId: selectedRequest.id, nodeKey: stage.key, action: "delegate" })}>Делегировать</Button>
+                              ) : null}
                             </div>
                           </div>
                         ))}
@@ -2022,18 +2429,20 @@ export function ApprovalsView({
                       </div>
                     ) : null}
                     {editingRequestId === selectedRequest.id ? (
-                      <section className="approval-revision-editor detail-overview" aria-label="Редактирование возвращённой заявки">
+                      <section className="approval-revision-editor detail-overview" aria-label="Редактирование заявки">
                         <h3>Исправленная версия</h3>
+                        {selectedRequest.status === "running" ? <p>Текущий этап и прежние решения сохранятся. Исправление с причиной появится в истории заявки.</p> : null}
                         <label>Название<Input aria-label="Исправленное название заявки" value={editTitle} onChange={(_event, data) => setEditTitle(data.value)} /></label>
-                        <label>Сумма<Input aria-label="Исправленная сумма заявки" inputMode="numeric" value={editAmount} onChange={(_event, data) => setEditAmount(data.value)} /></label>
+                        <label>Сумма в {editDetails.currency}<Input aria-label="Исправленная сумма заявки" inputMode="numeric" value={editAmount} onChange={(_event, data) => setEditAmount(data.value)} /></label>
                         <label>Назначение<Textarea aria-label="Исправленное назначение платежа" value={editPurpose} onChange={(_event, data) => setEditPurpose(data.value)} /></label>
-                        <PaymentFields form={editDetails} people={people} departments={departments} onChange={setEditDetails} revision />
+                        <label>Причина изменения{selectedRequest.status === "running" ? " *" : ""}<Textarea aria-label="Причина изменения заявки" value={editComment} onChange={(_event, data) => setEditComment(data.value)} /></label>
+                        <PaymentFields form={editDetails} targets={paymentTargets} calendarEvents={calendarEvents} people={people} departments={departments} onChange={setEditDetails} revision />
                         <PendingFilePicker files={editFiles} onChange={setEditFiles} label="Добавить исправленные документы" />
                         <PendingFilePicker files={editAdditionalFiles} onChange={setEditAdditionalFiles} label="Добавить дополнительные документы" />
-                        {editError ? <div className="approval-form-error" role="alert">{editError}</div> : null}
+                        {editError ? <WorkspaceNotice tone="error" className="approval-form-error" role="alert">{editError}</WorkspaceNotice> : null}
                         <div className="approval-revision-actions">
-                          <Button appearance="primary" onClick={() => void saveRevision(selectedRequest)}>Сохранить и отправить повторно</Button>
-                          <Button appearance="subtle" onClick={() => setEditingRequestId("")}>Отмена</Button>
+                          <Button appearance="primary" disabled={actionBusy} onClick={() => void saveRevision(selectedRequest)}>{selectedRequest.status === "running" ? "Сохранить изменения" : "Сохранить и отправить повторно"}</Button>
+                          <Button appearance="subtle" disabled={actionBusy} onClick={() => setEditingRequestId("")}>Отмена</Button>
                         </div>
                       </section>
                     ) : null}
@@ -2073,7 +2482,7 @@ export function ApprovalsView({
                       {selectedRequest.versions.slice().reverse().map((version) => (
                         <div key={version.version}>
                           <strong>v{version.version} · {formatMoney(version.amount, version.currency)}</strong>
-                          <span>{version.changeReason === "initial" ? "Создание" : version.changeReason === "attachment_added" ? "Добавлен файл" : "Исправление"}{version.changeComment ? ` · ${version.changeComment}` : ""}</span>
+                          <span>{version.changeReason === "initial" ? "Создание" : version.changeReason === "attachment_added" ? "Добавлен файл" : version.changeReason === "attachment_removed" ? "Удалён файл" : "Исправление"}{version.changeComment ? ` · ${version.changeComment}` : ""} · {peopleById.get(version.editedByUserId)?.name ?? "Сотрудник"}</span>
                         </div>
                       ))}
                     </section>
@@ -2217,36 +2626,40 @@ export function ApprovalsView({
                 />
                 {selectedNode.data.kind === "approval" ? (
                   <>
-                    <label>
-                      Должность согласующего
-                      <WorkspaceSelect
-                        aria-label="Должность согласующего"
-                        value={String(selectedNode.data.approverPositionId ?? "")}
-                        onChange={(event) => updateSelected({
-                          approverPositionId: event.target.value || undefined,
-                          approverUserId: undefined,
-                        })}
-                      >
-                        <option value="">Определяется ролью</option>
-                        {positions.map((position) => (
-                          <option key={position.id} value={position.id}>{position.name}</option>
-                        ))}
-                      </WorkspaceSelect>
-                    </label>
-                    <label>
-                      Роль согласующего, если должность не выбрана
-                      <WorkspaceSelect
-                        aria-label="Роль согласующего"
-                        value={String(selectedNode.data.approverRole ?? "manager")}
-                        onChange={(event) => updateSelected({ approverRole: event.target.value })}
-                      >
-                        <option value="manager">Руководитель</option>
-                        <option value="admin">Администратор</option>
-                        <option value="superadmin">Суперадминистратор</option>
-                        <option value="employee">Сотрудник</option>
-                      </WorkspaceSelect>
-                    </label>
-                    <div className="scoped-person-field"><span>Конкретный сотрудник</span><PersonPicker label="Конкретный согласующий" people={people} departments={departments} value={String(selectedNode.data.approverUserId ?? "")} onChange={(id) => updateSelected({ approverUserId: id || undefined, approverPositionId: undefined })} emptyLabel="Определяется ролью" /></div>
+                    {selectedNode.id === "deputy_chair" ? (
+                      <p>Обычные заявки согласует Умид Ражабов. По проекту «Субсидия» решение принимает первый заместитель председателя.</p>
+                    ) : <>
+                      <label>
+                        Должность согласующего
+                        <WorkspaceSelect
+                          aria-label="Должность согласующего"
+                          value={String(selectedNode.data.approverPositionId ?? "")}
+                          onChange={(event) => updateSelected({
+                            approverPositionId: event.target.value || undefined,
+                            approverUserId: undefined,
+                          })}
+                        >
+                          <option value="">Определяется ролью</option>
+                          {positions.map((position) => (
+                            <option key={position.id} value={position.id}>{position.name}</option>
+                          ))}
+                        </WorkspaceSelect>
+                      </label>
+                      <label>
+                        Роль согласующего, если должность не выбрана
+                        <WorkspaceSelect
+                          aria-label="Роль согласующего"
+                          value={String(selectedNode.data.approverRole ?? "manager")}
+                          onChange={(event) => updateSelected({ approverRole: event.target.value })}
+                        >
+                          <option value="manager">Руководитель</option>
+                          <option value="admin">Администратор</option>
+                          <option value="superadmin">Суперадминистратор</option>
+                          <option value="employee">Сотрудник</option>
+                        </WorkspaceSelect>
+                      </label>
+                      <div className="scoped-person-field"><span>Конкретный сотрудник</span><PersonPicker label="Конкретный согласующий" people={people} departments={departments} value={String(selectedNode.data.approverUserId ?? "")} onChange={(id) => updateSelected({ approverUserId: id || undefined, approverPositionId: undefined })} emptyLabel="Определяется ролью" /></div>
+                    </>}
                     <fieldset className="workflow-deadline-settings">
                       <legend>Сроки и эскалация</legend>
                       <div>
@@ -2325,6 +2738,14 @@ export function ApprovalsView({
           </aside>
         </div>
       )}
+      <ConfirmActionDialog
+        open={createOpen && discardDraftOpen}
+        title="Очистить черновик?"
+        message="Заполненные поля и добавленные документы будут удалены из формы."
+        confirmLabel="Очистить"
+        onCancel={() => setDiscardDraftOpen(false)}
+        onConfirm={() => { clearPaymentDraft(); setDiscardDraftOpen(false); }}
+      />
       <ConfirmActionDialog
         open={pendingRequestDelete !== undefined}
         title="Удалить заявку?"

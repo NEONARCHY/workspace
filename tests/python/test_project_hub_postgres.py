@@ -1,4 +1,5 @@
 import os
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -7,6 +8,9 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api.auth import AuthenticatedUser
+from yuksalish_api.position_policy import EXECUTIVE_LEADER_POSITION_NAME
+from yuksalish_api.project_budget_schemas import ProjectBudgetPlan, ProjectBudgetPlanWrite
+from yuksalish_api.project_budget_service import load_budget, update_budget_plan
 from yuksalish_api.project_hub_schemas import (
     ProjectFundingAction,
     ProjectFundingWrite,
@@ -22,6 +26,7 @@ from yuksalish_api.project_hub_service import (
     decide_funding_request,
     load_funding_requests,
     load_hub,
+    load_payment_project_targets,
     load_request_targets,
     materialize_project_reminders,
     publish_event,
@@ -30,15 +35,20 @@ from yuksalish_api.project_hub_service import (
     save_workstream,
     set_item_status,
     submit_funding_request,
+    validate_payment_project_link,
 )
 from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     cancel_calendar_event,
+    create_calendar_event,
     update_calendar_event,
     validate_attachment_owner,
 )
 from yuksalish_api.tables import attachments, users, workspace_notifications
-from yuksalish_api.workspace_schemas import UpdateCalendarEventRequest
+from yuksalish_api.workspace_schemas import (
+    CreateCalendarEventRequest,
+    UpdateCalendarEventRequest,
+)
 
 
 def actor(user_id: UUID, role: str) -> AuthenticatedUser:
@@ -130,6 +140,70 @@ async def test_project_hub_is_independent_and_snapshots_approval_route() -> None
                     )
                 assert forbidden_workstream.value.status_code == 404
                 assert len((await load_hub(connection, outsider)).projects) == 0
+                assert project.id in {
+                    row.id for row in (await load_hub(connection, first)).projects
+                }
+                assert project.id not in {
+                    row.id for row in (await load_hub(connection, second)).projects
+                }
+                chair = replace(outsider, job_title=EXECUTIVE_LEADER_POSITION_NAME)
+                accountant = replace(outsider, job_title="Bosh hisobchi")
+                for viewer in (chair, accountant):
+                    assert project.id in {
+                        row.id for row in (await load_hub(connection, viewer)).projects
+                    }
+                    viewer_budget = await load_budget(connection, viewer, UUID(project.id))
+                    assert not viewer_budget.can_edit_plan
+                admin = replace(outsider, role="superadmin")
+                budget_update = ProjectBudgetPlanWrite(
+                    budget=1200, currency="UZS", expected=ProjectBudgetPlan(
+                        budget=1000, currency="UZS",
+                    ),
+                )
+                for viewer in (first, chair, accountant, admin):
+                    with pytest.raises(WorkspaceRepositoryError) as forbidden_budget:
+                        await update_budget_plan(
+                            connection, viewer, UUID(project.id), budget_update,
+                        )
+                    assert forbidden_budget.value.status_code == 403
+                with pytest.raises(WorkspaceRepositoryError) as bypass:
+                    await save_project(
+                        connection, admin, details.model_copy(update={"budget": 1200}),
+                        UUID(project.id),
+                    )
+                assert bypass.value.status_code == 403
+
+                changed = await update_budget_plan(
+                    connection, manager, UUID(project.id), budget_update,
+                )
+                assert changed.plan.budget == 1200
+                assert [entry.actor_name for entry in changed.changes] == [manager.full_name]
+                assert changed.changes[0].before.budget == 1000
+                assert changed.changes[0].after.budget == 1200
+                assert changed.changes[0].created_at.tzinfo
+                retried = await update_budget_plan(
+                    connection, manager, UUID(project.id), budget_update,
+                )
+                assert retried.changes == changed.changes
+                with pytest.raises(WorkspaceRepositoryError) as stale_budget:
+                    await update_budget_plan(
+                        connection, manager, UUID(project.id),
+                        budget_update.model_copy(update={"budget": 1300}),
+                    )
+                assert stale_budget.value.status_code == 409
+                general_settings = ProjectHubWrite(
+                    code=details.code, title=details.title, manager_user_id=str(manager_id),
+                    responsible_user_ids=details.responsible_user_ids,
+                    approver_user_ids=details.approver_user_ids, access_status="closed",
+                )
+                assert (await save_project(
+                    connection, admin, general_settings, UUID(project.id),
+                )).budget == 1200
+                # An unchanged legacy client can still save the manager's plan and adds to history.
+                await save_project(connection, manager, details, UUID(project.id))
+                history = await load_budget(connection, first, UUID(project.id))
+                assert [entry.after.budget for entry in history.changes] == [1000, 1200]
+                assert not history.can_edit_plan
                 due = datetime.now(UTC) + timedelta(days=10)
                 with pytest.raises(WorkspaceRepositoryError) as missing_workstream:
                     await save_item(
@@ -156,6 +230,25 @@ async def test_project_hub_is_independent_and_snapshots_approval_route() -> None
                 assert [candidate.id for candidate in targets.items] == [item.id]
                 assert targets.items[0].actions == []
                 assert not (await load_request_targets(connection, outsider)).items
+                payment_targets = await load_payment_project_targets(connection, first)
+                assert [candidate.id for candidate in payment_targets.projects] == [project.id]
+                assert [candidate.id for candidate in payment_targets.workstreams] == [
+                    workstream.id
+                ]
+                assert [candidate.id for candidate in payment_targets.items] == [item.id]
+                assert await validate_payment_project_link(
+                    connection, first, project.id, workstream.id, item.id
+                ) == (project.title, project.code)
+                with pytest.raises(WorkspaceRepositoryError) as forbidden_link:
+                    await validate_payment_project_link(
+                        connection, outsider, project.id, workstream.id, item.id
+                    )
+                assert forbidden_link.value.status_code == 403
+                with pytest.raises(WorkspaceRepositoryError) as wrong_direction:
+                    await validate_payment_project_link(
+                        connection, first, project.id, str(uuid4()), item.id
+                    )
+                assert wrong_direction.value.status_code == 422
                 started = await set_item_status(
                     connection,
                     manager,
@@ -427,6 +520,36 @@ async def test_project_hub_is_independent_and_snapshots_approval_route() -> None
                     UUID(event.id),
                 )
                 assert repeated.calendar_event_id == published.calendar_event_id
+                linked_meeting = await create_calendar_event(
+                    connection,
+                    manager,
+                    CreateCalendarEventRequest(
+                        title="Планирование направления",
+                        event_type="meeting",
+                        starts_at=due + timedelta(hours=3),
+                        ends_at=due + timedelta(hours=4),
+                        project_id=project.id,
+                        workstream_id=workstream.id,
+                        project_item_id=item.id,
+                    ),
+                )
+                assert linked_meeting.project_id == project.id
+                assert linked_meeting.workstream_id == workstream.id
+                assert linked_meeting.project_item_id == item.id
+                with pytest.raises(WorkspaceRepositoryError) as hidden_project:
+                    await create_calendar_event(
+                        connection,
+                        outsider,
+                        CreateCalendarEventRequest(
+                            title="Недоступный проект",
+                            event_type="meeting",
+                            starts_at=due + timedelta(hours=5),
+                            ends_at=due + timedelta(hours=6),
+                            project_id=project.id,
+                            workstream_id=workstream.id,
+                        ),
+                    )
+                assert hidden_project.value.status_code == 403
                 changed = await update_calendar_event(
                     connection,
                     manager,
@@ -440,6 +563,9 @@ async def test_project_hub_is_independent_and_snapshots_approval_route() -> None
                     ),
                 )
                 assert changed.title == "Встреча по бюджету"
+                assert changed.project_id == project.id
+                assert changed.workstream_id == workstream.id
+                assert changed.project_item_id == event.id
                 refreshed_event = next(
                     candidate for candidate in (await load_hub(connection, manager)).items
                     if candidate.id == event.id

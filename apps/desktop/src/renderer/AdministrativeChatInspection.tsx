@@ -1,10 +1,15 @@
+import { russianDateTimeFormatter } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AdministrativeChat, AdministrativeChatInspection } from "@yuksalish/contracts";
-import { Button, Field, Input, Spinner, Textarea } from "@fluentui/react-components";
+import { Button, Field, Textarea } from "@fluentui/react-components";
+import { Input } from "./WorkspaceInput";
 import { Dismiss20Regular, LockClosed20Regular, Search20Regular } from "@fluentui/react-icons";
 import { WorkspaceSelect as Select } from "./WorkspaceSelect";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
+import { employeeDisplayName } from "./employee-display-name";
 
 import {
   createAdministrativeChatInspection,
@@ -21,7 +26,7 @@ const kindLabels: Record<string, string> = {
   approval: "Согласование",
 };
 
-const formatDateTime = (value: string) => new Intl.DateTimeFormat("ru-RU", {
+const formatDateTime = (value: string) => russianDateTimeFormatter({
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
@@ -147,9 +152,9 @@ export function AdministrativeChatInspectionView({ token, onClose }: {
       Администратор не становится участником чата, не меняет непрочитанные сообщения и не может отправлять, редактировать или скачивать вложения.
     </div>
     <div className="admin-chat-feedback-slot">
-      {error ? <div className="admin-chat-error" role="alert">{error}</div> : null}
+      {error ? <WorkspaceNotice tone="error" className="admin-chat-error" role="alert">{error}</WorkspaceNotice> : null}
     </div>
-    {chats === undefined && !error ? <Spinner label="Загружаем доступные для контроля чаты" /> : null}
+    {chats === undefined && !error ? <LoadingSkeleton layout="rows" label="Загружаем доступные для контроля чаты" /> : null}
     {chats !== undefined ? <div className="admin-chat-layout">
       <aside className="admin-chat-list" aria-label="Чаты Workspace">
         <Input contentBefore={<Search20Regular />} aria-label="Поиск чатов для контроля" placeholder="Название или участник" value={query} onChange={(_, data) => setQuery(data.value)} />
@@ -176,7 +181,7 @@ export function AdministrativeChatInspectionView({ token, onClose }: {
           <p className="admin-inspection-reason"><strong>Основание:</strong> {inspection.reason}</p>
           <div className="admin-inspection-messages" role="log" aria-label={`Сообщения: ${inspection.chat.title}`}>
             {inspection.messages.map((message) => <article key={message.id} className={message.deletedAt ? "deleted" : ""}>
-              <header><EmployeeProfileLink userId={message.authorUserId} personName={message.authorName}><strong>{message.authorName}</strong></EmployeeProfileLink><time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time></header>
+              <header><EmployeeProfileLink userId={message.authorUserId} personName={employeeDisplayName(message.authorName)}><strong>{employeeDisplayName(message.authorName)}</strong></EmployeeProfileLink><time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time></header>
               <p>{message.body}</p>
               {message.editedAt && !message.deletedAt ? <small>изменено</small> : null}
             </article>)}

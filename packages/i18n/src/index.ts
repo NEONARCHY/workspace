@@ -1,3 +1,7 @@
+import { personalHomeMessages } from "./personal-home-messages";
+import { grantMessages } from "./grant-messages";
+import { projectOverviewMessages } from "./project-overview-messages";
+
 export const locales = ["ru", "uz_cyrl", "uz_latn"] as const;
 export type Locale = (typeof locales)[number];
 
@@ -45,7 +49,32 @@ type Translation = Readonly<{ uz_cyrl: string; uz_latn: string }>;
  * same wording instead of maintaining screen-specific copies.
  */
 export const productMessages: Readonly<Record<string, Translation>> = {
+  ...personalHomeMessages,
+  ...grantMessages,
+  ...projectOverviewMessages,
   "Настройки": { uz_cyrl: "Созламалар", uz_latn: "Sozlamalar" },
+  "Оформление": { uz_cyrl: "Кўриниш", uz_latn: "Ko‘rinish" },
+  "Тема рабочего пространства": { uz_cyrl: "Иш майдони мавзуси", uz_latn: "Ish maydoni mavzusi" },
+  "Тема пространства и цвет меню под ваш вкус.": { uz_cyrl: "Майдон мавзуси ва меню рангини дидингизга мосланг.", uz_latn: "Maydon mavzusi va menyu rangini didingizga moslang." },
+  "Все разделы, окна и меню меняются вместе. Выбор сохраняется на этом устройстве.": { uz_cyrl: "Барча бўлимлар, ойналар ва менюлар бирга ўзгаради. Танлов шу қурилмада сақланади.", uz_latn: "Barcha bo‘limlar, oynalar va menyular birga o‘zgaradi. Tanlov shu qurilmada saqlanadi." },
+  "Светлая": { uz_cyrl: "Очиқ", uz_latn: "Ochiq" },
+  "Тёмная": { uz_cyrl: "Тўқ", uz_latn: "To‘q" },
+  "Включить светлую тему": { uz_cyrl: "Очиқ мавзуни ёқиш", uz_latn: "Ochiq mavzuni yoqish" },
+  "Включить тёмную тему": { uz_cyrl: "Тўқ мавзуни ёқиш", uz_latn: "To‘q mavzuni yoqish" },
+  "Как в системе": { uz_cyrl: "Тизимдагидек", uz_latn: "Tizimdagidek" },
+  "Лёгкость и спокойные акценты": { uz_cyrl: "Енгиллик ва сокин урғулар", uz_latn: "Yengillik va sokin urg‘ular" },
+  "Графитовые поверхности и мягкий свет": { uz_cyrl: "Графит тусли юзалар ва майин ёруғлик", uz_latn: "Grafit tusli yuzalar va mayin yorug‘lik" },
+  "Следовать настройке устройства": { uz_cyrl: "Қурилма созламасига амал қилиш", uz_latn: "Qurilma sozlamasiga amal qilish" },
+  "Тема применена, но сохранить выбор не удалось. После перезапуска он может сброситься.": { uz_cyrl: "Мавзу қўлланди, лекин танлов сақланмади. Қайта ишга туширилганда у ўзгариши мумкин.", uz_latn: "Mavzu qo‘llandi, lekin tanlov saqlanmadi. Qayta ishga tushirilganda u o‘zgarishi mumkin." },
+  "Двухфакторная авторизация": { uz_cyrl: "Икки босқичли аутентификация", uz_latn: "Ikki bosqichli autentifikatsiya" },
+  "Цвет меню под ваш вкус.": { uz_cyrl: "Меню рангини дидингизга мосланг.", uz_latn: "Menyu rangini didingizga moslang." },
+  "Цвет бокового меню": { uz_cyrl: "Ён меню ранги", uz_latn: "Yon menyu rangi" },
+  "Сине-бирюзовый": { uz_cyrl: "Кўк-мовий", uz_latn: "Ko‘k-moviy" },
+  "Тёмно-синий": { uz_cyrl: "Тўқ кўк", uz_latn: "To‘q ko‘k" },
+  "Светлый": { uz_cyrl: "Очиқ", uz_latn: "Ochiq" },
+  "По умолчанию": { uz_cyrl: "Стандарт", uz_latn: "Standart" },
+  "Применяется сразу. Ваш выбор сохраняется в этом браузере или приложении.": { uz_cyrl: "Дарҳол қўлланади. Танловингиз шу браузер ёки иловада сақланади.", uz_latn: "Darhol qo‘llanadi. Tanlovingiz shu brauzer yoki ilovada saqlanadi." },
+  "Цвет применён, но не удалось сохранить выбор. После перезапуска он может сброситься.": { uz_cyrl: "Ранг қўлланди, лекин танлов сақланмади. Қайта ишга туширилганда у ўзгариши мумкин.", uz_latn: "Rang qo‘llandi, lekin tanlov saqlanmadi. Qayta ishga tushirilganda u o‘zgarishi mumkin." },
   "Русский": { uz_cyrl: "Рус тили", uz_latn: "Rus tili" },
   "Ўзбекча": { uz_cyrl: "Ўзбекча", uz_latn: "O‘zbekcha" },
   "O‘zbekcha": { uz_cyrl: "Ўзбекча", uz_latn: "O‘zbekcha" },
@@ -58,6 +87,22 @@ export const productMessages: Readonly<Record<string, Translation>> = {
   "Лента": { uz_cyrl: "Лента", uz_latn: "Lenta" },
   "Список проектов": { uz_cyrl: "Лойиҳалар рўйхати", uz_latn: "Loyihalar ro‘yxati" },
   "Согласование поездок": { uz_cyrl: "Сафарларни келишиш", uz_latn: "Safarlarni kelishish" },
+  "Поездки": { uz_cyrl: "Сафарлар", uz_latn: "Safarlar" },
+  "Интерактивная карта поездок": { uz_cyrl: "Сафарлар интерактив харитаси", uz_latn: "Safarlar interaktiv xaritasi" },
+  "Карта поездок": { uz_cyrl: "Сафарлар харитаси", uz_latn: "Safarlar xaritasi" },
+  "География командировок": { uz_cyrl: "Хизмат сафарлари географияси", uz_latn: "Xizmat safarlari geografiyasi" },
+  "К поездкам": { uz_cyrl: "Сафарларга қайтиш", uz_latn: "Safarlarga qaytish" },
+  "Места поездок": { uz_cyrl: "Сафар манзиллари", uz_latn: "Safar manzillari" },
+  "Выбранное место": { uz_cyrl: "Танланган манзил", uz_latn: "Tanlangan manzil" },
+  "Открыть карточку": { uz_cyrl: "Карточкани очиш", uz_latn: "Kartochkani ochish" },
+  "Приблизить карту": { uz_cyrl: "Харитани яқинлаштириш", uz_latn: "Xaritani yaqinlashtirish" },
+  "Отдалить карту": { uz_cyrl: "Харитани узоқлаштириш", uz_latn: "Xaritani uzoqlashtirish" },
+  "Весь мир": { uz_cyrl: "Бутун дунё", uz_latn: "Butun dunyo" },
+  "Куда едем": { uz_cyrl: "Қаерга борамиз", uz_latn: "Qayerga boramiz" },
+  "Город, страна или место встречи": { uz_cyrl: "Шаҳар, мамлакат ёки учрашув жойи", uz_latn: "Shahar, mamlakat yoki uchrashuv joyi" },
+  "Подходящие места": { uz_cyrl: "Мос манзиллар", uz_latn: "Mos manzillar" },
+  "Ищем места…": { uz_cyrl: "Манзиллар қидирилмоқда…", uz_latn: "Manzillar qidirilmoqda…" },
+  "Поездки без точной отметки": { uz_cyrl: "Аниқ белгисиз сафарлар", uz_latn: "Aniq belgisiz safarlar" },
   "Мессенджер": { uz_cyrl: "Мессенжер", uz_latn: "Messenjer" },
   "Календарь": { uz_cyrl: "Тақвим", uz_latn: "Taqvim" },
   "Zoom-конференции": { uz_cyrl: "Zoom-конференциялар", uz_latn: "Zoom konferensiyalari" },

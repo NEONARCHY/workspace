@@ -1,9 +1,11 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { useId, useMemo } from "react";
 import type { AbsenceRequest, PresenceSummaryItem, WorkspacePerson } from "@yuksalish/contracts";
 import { Avatar, Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
 import { Dismiss24Regular, PeopleTeam24Regular } from "@fluentui/react-icons";
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { ProfileAvatar } from "./ProfileAvatar";
+import { employeeInitials } from "./employee-display-name";
 
 export const presenceStatusLabels: Record<PresenceSummaryItem["status"], string> = {
   working: "На работе", trip: "В поездке", vacation: "В отпуске", personal_time: "Отсутствует",
@@ -22,7 +24,7 @@ export function findPresenceRequest(item: PresenceSummaryItem, requests: readonl
 
 function dateLabel(value: string | null | undefined) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Не указано";
-  return new Date(value).toLocaleString("ru-RU", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return formatRussianDateTime(new Date(value), { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 interface Props {
@@ -41,7 +43,7 @@ export function PresenceSummaryDialog({ open = true, status, summary, requests, 
   const members = summary.filter(item => item.status === status);
   const avatar = (person: WorkspacePerson | undefined, size: 28 | 40) => person && token
     ? <ProfileAvatar person={person} token={token} size={size} />
-    : <Avatar name={person?.name ?? "Сотрудник"} initials={person?.initials} size={size} color="colorful" />;
+    : <Avatar name={person?.name ?? "Сотрудник"} initials={person ? employeeInitials(person.name) : undefined} size={size} color="colorful" />;
 
   return <WorkspaceDialog open={open} onOpenChange={(_, data) => { if (!data.open) onClose(); }}>
     <DialogSurface className="presence-summary-dialog" data-presence-status={status} aria-describedby={descriptionId}>

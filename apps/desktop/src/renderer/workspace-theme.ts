@@ -1,4 +1,4 @@
-import { createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
+import { createDarkTheme, createLightTheme, type BrandVariants, type Theme } from "@fluentui/react-components";
 
 // brand_identity.pdf, p.4: turquoise #0091A8 and navy #293A55.
 // Intermediate shades are UI states, never replacements for logo artwork.
@@ -8,7 +8,7 @@ export const workspaceBrand: BrandVariants = {
   90: "#26A0B4", 100: "#4AB0C0", 110: "#6ABFCD", 120: "#8ACED8",
   130: "#ABDEE5", 140: "#C7E9EE", 150: "#E0F2F5", 160: "#F2FAFB",
 };
-export const workspaceFont = '"Gilroy", "Segoe UI", sans-serif';
+export const workspaceFont = '"Inter", "Segoe UI", sans-serif';
 export const workspaceTheme: Theme = {
   ...createLightTheme(workspaceBrand),
   fontFamilyBase: workspaceFont,
@@ -35,4 +35,60 @@ export const workspaceTheme: Theme = {
   borderRadiusMedium: "var(--ws-control-radius, 12px)",
   borderRadiusLarge: "16px",
   borderRadiusXLarge: "var(--ws-radius, 22px)",
+};
+
+export const workspaceDarkTheme: Theme = {
+  ...createDarkTheme(workspaceBrand),
+  fontFamilyBase: workspaceFont,
+  fontFamilyNumeric: workspaceFont,
+  colorNeutralForeground1: "#f0f0f4",
+  colorNeutralForeground2: "#d0d1da",
+  colorNeutralForeground3: "#b0b2bf",
+  colorNeutralForeground4: "#b0b2bf",
+  colorNeutralBackground1: "#1b1c22",
+  colorNeutralBackground1Hover: "#2a2b34",
+  colorNeutralBackground1Pressed: "#353640",
+  colorNeutralBackground1Selected: "#30313d",
+  colorNeutralBackground2: "#14151a",
+  colorNeutralBackground3: "#23242c",
+  colorNeutralBackground4: "#16171d",
+  colorNeutralBackground5: "#101115",
+  colorNeutralBackground6: "#262730",
+  colorNeutralBackgroundInverted: "#f0f0f4",
+  colorNeutralBackgroundDisabled: "#202128",
+  colorNeutralForegroundDisabled: "#858897",
+  colorNeutralStroke1: "#85899c",
+  colorNeutralStroke2: "#333540",
+  colorNeutralStroke3: "#2b2d37",
+  colorNeutralStrokeAccessible: "#9295a6",
+  colorBrandBackground: "#31545b",
+  colorBrandBackgroundHover: "#3b636b",
+  colorBrandBackgroundPressed: "#29474d",
+  colorBrandBackgroundSelected: "#3b636b",
+  colorBrandForeground1: "#9bd5d4",
+  colorBrandForeground2: "#9bd5d4",
+  colorBrandForegroundLink: "#9bd5d4",
+  colorBrandForegroundLinkHover: "#c0e7e6",
+  colorBrandForegroundLinkPressed: "#87c5c4",
+  colorBrandBackground2: "#243436",
+  colorBrandBackground2Hover: "#2e4143",
+  colorBrandStroke1: "#9bd5d4",
+  colorBrandStroke2: "#6ea7a7",
+  colorNeutralForegroundOnBrand: "#f2fafb",
+  colorStatusSuccessBackground1: "#29372f",
+  colorStatusSuccessForeground1: "#9fd4b5",
+  colorStatusSuccessForeground2: "#9fd4b5",
+  colorStatusSuccessBorder1: "#649c80",
+  colorStatusWarningBackground1: "#393329",
+  colorStatusWarningForeground1: "#edd097",
+  colorStatusWarningForeground2: "#edd097",
+  colorStatusWarningBorder1: "#b49663",
+  colorStatusDangerBackground1: "#3b2c32",
+  colorStatusDangerForeground1: "#f3a4ac",
+  colorStatusDangerForeground2: "#f3a4ac",
+  colorStatusDangerBorder1: "#b47084",
+  borderRadiusSmall: workspaceTheme.borderRadiusSmall,
+  borderRadiusMedium: workspaceTheme.borderRadiusMedium,
+  borderRadiusLarge: workspaceTheme.borderRadiusLarge,
+  borderRadiusXLarge: workspaceTheme.borderRadiusXLarge,
 };

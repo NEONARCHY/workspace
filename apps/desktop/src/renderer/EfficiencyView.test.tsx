@@ -1,16 +1,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FluentProvider } from "@fluentui/react-components";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { EfficiencyOverview } from "@yuksalish/contracts";
 
-import { EfficiencyView } from "./EfficiencyView";
+import { EfficiencyView, ScoreGauge } from "./EfficiencyView";
 import { workspaceTheme } from "./workspace-theme";
+import * as api from "./workspace-api";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const overview: EfficiencyOverview = {
   period: "2026-09",
@@ -47,7 +48,67 @@ function renderView(onPeriodChange = vi.fn()) {
   return render(<FluentProvider theme={workspaceTheme}><EfficiencyView overview={overview} loading={false} onPeriodChange={onPeriodChange} /></FluentProvider>);
 }
 
+describe("ScoreGauge", () => {
+  it.each([
+    { percentage: 0, onTimeCount: 0, eligibleCount: 4, label: "0%" },
+    { percentage: 75, onTimeCount: 3, eligibleCount: 4, label: "75%" },
+    { percentage: 99.9, onTimeCount: 999, eligibleCount: 1000, label: "99,9%" },
+    { percentage: 100, onTimeCount: 10000, eligibleCount: 10000, label: "100%" },
+  ])("keeps $label inside the ring and the full count outside it", ({ label, ...values }) => {
+    const { container } = render(<ScoreGauge employee={{ ...overview.employees[0]!, ...values }} />);
+    const gauge = screen.getByRole("img", { name: `Выполнение задач в срок: ${label}; ${values.onTimeCount} из ${values.eligibleCount} задач` });
+    expect(gauge.querySelector(".eff-gauge-ring strong")).toHaveTextContent(label);
+    expect(gauge.querySelector(".eff-gauge-ring span")).toBeNull();
+    expect(gauge.querySelector(".eff-gauge-caption")).toHaveTextContent(`${values.onTimeCount} из ${values.eligibleCount} задач в срок`);
+    expect(container.querySelector("filter")).toBeNull();
+    const lengths = gauge.querySelector(".eff-gauge-progress")!.getAttribute("stroke-dasharray")!.split(" ").map(Number);
+    expect(lengths[0]! / (lengths[0]! + lengths[1]!)).toBeCloseTo(values.percentage / 100);
+  });
+
+  it("does not turn missing data into a zero-percent result", () => {
+    render(<ScoreGauge employee={overview.employees[1]!} />);
+    const gauge = screen.getByRole("img", { name: /Выполнение задач в срок: Нет данных/ });
+    expect(gauge.querySelector("strong")).toHaveTextContent("—");
+    expect(gauge.querySelector(".eff-gauge-caption")).toHaveTextContent("Нет данных");
+    expect(gauge.querySelector(".eff-gauge-placeholder")).not.toBeNull();
+    expect(gauge).not.toHaveTextContent("0%");
+  });
+
+  it("uses an auto-height caption and the same size variable for compact and full rings", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/renderer/styles.css"), "utf8");
+    const homeCss = readFileSync(resolve(process.cwd(), "src/renderer/personal-home.css"), "utf8");
+    expect(css).toMatch(/\.eff-score-gauge\s*\{[^}]*width: var\(--eff-gauge-size\)[^}]*max-width: 100%/);
+    expect(css).toMatch(/\.eff-gauge-ring\s*\{[^}]*aspect-ratio: 1/);
+    expect(css).toMatch(/\.eff-gauge-caption\s*\{[^}]*font-size: 12px[^}]*overflow-wrap: anywhere/);
+    expect(homeCss).toMatch(/\.personal-home \.eff-score-gauge\s*\{[^}]*--eff-gauge-size: 128px/);
+    expect(homeCss).not.toMatch(/\.personal-home \.eff-score-gauge\s*\{[^}]*height:/);
+    expect(homeCss).toContain(".home-efficiency > div:last-child > strong");
+  });
+});
+
 describe("EfficiencyView", () => {
+  it("does not rebuild the unchanged history when searching the employee table", () => {
+    const employee = { ...overview.employees[0]! };
+    const history = vi.fn(() => overview.employees[0]!.history);
+    Object.defineProperty(employee, "history", { get: history });
+    render(<FluentProvider theme={workspaceTheme}><EfficiencyView overview={{ ...overview, employees: [employee, overview.employees[1]!] }} loading={false} onPeriodChange={vi.fn()} /></FluentProvider>);
+    const initialReads = history.mock.calls.length;
+    expect(initialReads).toBeGreaterThan(0);
+    fireEvent.change(screen.getByRole("textbox", { name: "Поиск сотрудников в эффективности" }), { target: { value: "Бахтиёр" } });
+    expect(history).toHaveBeenCalledTimes(initialReads);
+    expect(screen.getByRole("row", { name: "Открыть сводку: Бахтиёр Самугов" })).toBeInTheDocument();
+  });
+
+  it("shows the employee photo in both the summary and the aggregate table", async () => {
+    const load = vi.spyOn(api, "loadProfileAvatar").mockResolvedValue(new Blob(["photo"], { type: "image/png" }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:efficiency-avatar");
+    const employee = { ...overview.employees[0]!, userId: "efficiency-photo", avatarVersion: "photo-v1" };
+    const view = render(<FluentProvider theme={workspaceTheme}><EfficiencyView token="eff-token" overview={{ ...overview, currentUserId: employee.userId, employees: [employee] }} loading={false} onPeriodChange={vi.fn()} /></FluentProvider>);
+    await waitFor(() => expect(view.container.querySelectorAll(".fui-Avatar__image")).toHaveLength(2));
+    view.container.querySelectorAll(".fui-Avatar__image").forEach(image => expect(image).toHaveAttribute("src", "blob:efficiency-avatar"));
+    expect(load).toHaveBeenCalledWith("eff-token", employee.userId, "photo-v1");
+    expect(screen.getByLabelText(/Выполнение задач в срок: 80%/)).toHaveTextContent("8 из 10 задач");
+  });
   it("shows a transparent formula, sample size and no-data state", () => {
     renderView();
 
@@ -93,7 +154,8 @@ describe("EfficiencyView", () => {
 
     expect(css).toMatch(/\.efficiency-view\s*\{[^}]*overflow-y:\s*auto/s);
     expect(css).toMatch(/\.eff-table-scroll\s*\{[^}]*overflow-x:\s*auto/s);
-    expect(css).toMatch(/\.eff-chart-line\s*\{[^}]*filter:\s*url\(#eff-line-glow\)/s);
+    expect(css).not.toContain("filter: url(#eff-line-glow)");
+    expect(css).toMatch(/\.eff-chart-line\s*\{[^}]*stroke-width:\s*3/s);
     expect(css).toMatch(/\.eff-table-scroll:focus-visible/);
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   });

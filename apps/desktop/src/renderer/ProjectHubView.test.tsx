@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FluentProvider } from "@fluentui/react-components";
-import type { ProjectHubOverview, ProjectHubRequest } from "@yuksalish/contracts";
+import type { ApprovalRequestSummary, ProjectHubOverview, ProjectHubRequest } from "@yuksalish/contracts";
 import { workspaceTheme } from "./workspace-theme";
 import { ProjectHubView } from "./ProjectHubView";
 import { dropSpatialCard, installSpatialGeometry } from "./spatial-test-helpers";
@@ -49,11 +49,42 @@ const pending: ProjectHubRequest = { ...approved, id: "request-2", title: "Пе�
   amount: 100, status: "pending", currentStep: 0, canDecide: true };
 const draft: ProjectHubRequest = { ...pending, id: "draft-1", status: "draft", canDecide: false };
 
-function setup(mode: "projects" | "funding" = "projects") {
+const paymentRequest: ApprovalRequestSummary = {
+  id: "payment-1", number: "502", title: "Аренда зала", amount: 300, currency: "UZS",
+  status: "running", statusLabel: "На согласовании", activeNodeKeys: [], activeStages: [],
+  stageLabel: "Финансист", requesterId: people[0]!.id, responsibleUserId: people[0]!.id,
+  purpose: "Площадка", createdAt: project.createdAt, updatedAt: project.updatedAt,
+  revision: 1, versions: [], actions: [],
+  details: { projectName: project.title, projectCode: project.code, projectId: project.id,
+    workstreamId: "stream-1", projectItemId: item.id, sourceAccount: "", destinationAccount: "",
+    requestPriority: "normal", comment: "", tripPurpose: "", employeeIds: [], paymentReason: "" },
+};
+
+function setup(mode: "projects" | "funding" = "projects", onOpenPaymentRequest = vi.fn(), onCreatePaymentRequest = vi.fn()) {
   render(<FluentProvider theme={workspaceTheme}><ProjectHubView mode={mode} token="test-token"
     people={people} currentUserId={people[0]!.id} canCreateProject canCreateRequest canViewFunding
+    paymentRequests={[paymentRequest]} canCreatePaymentRequest onOpenPaymentRequest={onOpenPaymentRequest}
+    onCreatePaymentRequest={onCreatePaymentRequest}
   /></FluentProvider>);
 }
+
+it("prefills and saves the agreed project budget, manager and ordered approval route", async () => {
+  render(<FluentProvider theme={workspaceTheme}><ProjectHubView mode="projects" token="test-token"
+    people={people} currentUserId={people[0]!.id} canCreateProject canCreateRequest={false} canViewFunding
+    assistantDraft={{ kind: "project", ready: true, fields: {
+      title: "Форум ассистента", code: "FORUM-AI", description: "Согласованный план",
+      manager: people[1]!.name, budget: "2500000", currency: "UZS", accessStatus: "closed",
+      responsibles: people[2]!.name, approvers: `${people[2]!.name}\n${people[1]!.name}`,
+    } }} /></FluentProvider>);
+  expect(saveProjectHubProject).not.toHaveBeenCalled();
+  expect(await screen.findByRole("spinbutton", { name: "Бюджет" })).toHaveValue(2500000);
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить проект" }));
+  await waitFor(() => expect(saveProjectHubProject).toHaveBeenCalledWith("test-token", expect.objectContaining({
+    title: "Форум ассистента", code: "FORUM-AI", managerUserId: people[1]!.id,
+    budget: 2500000, currency: "UZS", accessStatus: "closed",
+    responsibleUserIds: [people[2]!.id], approverUserIds: [people[2]!.id, people[1]!.id],
+  }), undefined));
+});
 
 beforeEach(() => {
   installSpatialGeometry();
@@ -72,6 +103,134 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("standalone project hub", () => {
+  it("keeps expired tenant work readable and hides the assignee comment form", async () => {
+    const stream = {id: "stream-1", projectId: project.id, title: "Проведение форума", description: "", sortOrder: 0, createdAt: project.createdAt, updatedAt: project.updatedAt};
+    vi.mocked(loadProjectHub).mockResolvedValue({projects: [{...project, canEdit: false}], workstreams: [stream], items: [{...item, assigneeUserIds: [people[0]!.id]}], requests: [], canWrite: false, canCreate: false, canAdmin: false, canImportDocuments: false});
+    setup();
+    const work = await screen.findByRole("region", {name: "Направления и работы проекта"});
+    fireEvent.click(within(work).getByRole("button", {name: /Открыть направление/}));
+    fireEvent.click(within(work).getByRole("button", {name: /Мероприятие.*Форум/}));
+    const detail = within(work).getByRole("complementary", {name: "Карточка проектной работы"});
+    expect(detail).toHaveTextContent(item.title);
+    expect(within(detail).queryByRole("textbox", {name: "Новый комментарий"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Новый проект"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Настроить проект"})).not.toBeInTheDocument();
+    expect(commentProjectHubItem).not.toHaveBeenCalled();
+  });
+  it("hides private document imports when the server disables that capability", async () => {
+    vi.mocked(loadProjectHub).mockResolvedValue({projects: [project], workstreams: [], items: [], requests: [], canImportDocuments: false});
+    setup(); await screen.findByRole("heading", {name: project.title});
+    expect(screen.queryByRole("button", {name: "Из документов с ИИ"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Документы проекта"})).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name: "Новый проект"})).toBeInTheDocument();
+  });
+  it("ignores an old page response after the lifecycle filter changes", async () => {
+    const first = {...project, id: "first", title: "Первый проект"};
+    const stale = {...project, id: "stale", title: "Устаревшая страница"};
+    const completed = {...project, id: "done", title: "Завершённый проект", lifecycleStatus: "completed" as const};
+    let resolveOld!: (value: ProjectHubOverview) => void;
+    const old = new Promise<ProjectHubOverview>(resolve => { resolveOld = resolve; });
+    const page = (row: typeof project, offset = 0): ProjectHubOverview => ({projects: [row], workstreams: [], items: [], requests: [], detailProjectId: row.id,
+      pagination: {offset, limit: 15, total: 30, hasMore: offset === 0}});
+    vi.mocked(loadProjectHub).mockResolvedValueOnce(page(first)).mockReturnValueOnce(old).mockResolvedValue(page(completed));
+    setup(); await screen.findByRole("heading", {name: first.title});
+    fireEvent.click(screen.getByRole("button", {name: "Список проектов: следующие 15"}));
+    await waitFor(() => expect(loadProjectHub).toHaveBeenCalledTimes(2));
+    const staleSignal = vi.mocked(loadProjectHub).mock.calls[1]![1];
+    fireEvent.change(screen.getByRole("combobox", {name: "Фильтр проектов"}), {target: {value: "completed"}});
+    await screen.findByRole("heading", {name: completed.title});
+    expect(staleSignal?.aborted).toBe(true);
+    await act(async () => { resolveOld(page(stale, 15)); });
+    expect(screen.getByRole("heading", {name: completed.title})).toBeInTheDocument();
+    expect(screen.queryByText(stale.title)).not.toBeInTheDocument();
+  });
+  it("replaces project pages of 15 and keeps the last project accessible", async () => {
+    const projects = Array.from({ length: 100 }, (_, index) => ({ ...project, id: `hub-${index}`, code: `PR-${String(index).padStart(3, "0")}`, title: `Проект очереди ${index}` }));
+    vi.mocked(loadProjectHub).mockImplementation(async (_token, _signal, page) => {
+      const offset = page?.offset ?? 0;
+      const rows = projects.slice(offset, offset + 15);
+      return {projects: rows, workstreams: [], items: [], requests: [], detailProjectId: rows.find(row => row.id === page?.detailId)?.id ?? rows[0]?.id,
+        pagination: {offset, limit: 15, total: 100, hasMore: offset + 15 < 100}};
+    });
+    setup();
+    await screen.findByRole("heading", { name: projects[0]!.title });
+    const list = screen.getByLabelText("Доступные проекты");
+    expect(list.querySelectorAll(".project-hub-project")).toHaveLength(15);
+    const pager = screen.getByRole("navigation", {name: "Список проектов"});
+    expect(pager).toHaveTextContent("1–15 из 100");
+    for (let count = 15; count < 100; count += 15) {
+      const next = within(pager).getByRole("button", {name: "Список проектов: следующие 15"});
+      await waitFor(() => expect(next).toBeEnabled()); fireEvent.click(next);
+      await waitFor(() => expect(pager).toHaveTextContent(`${count + 1}–${Math.min(count + 15, 100)} из 100`));
+      expect(list.querySelectorAll(".project-hub-project").length).toBeLessThanOrEqual(15);
+      expect(within(list).queryByRole("button", {name: /PR-000/})).not.toBeInTheDocument();
+    }
+    fireEvent.click(within(list).getByRole("button", { name: /PR-099/ }));
+    expect(await screen.findByRole("heading", { name: projects[99]!.title })).toBeInTheDocument();
+    expect(within(pager).getByRole("button", {name: "Список проектов: следующие 15"})).toBeDisabled();
+  });
+
+  it("batches directions and workstream tasks, keeping complete lane counts and details", async () => {
+    const workstreams = Array.from({ length: 100 }, (_, index) => ({ id: `stream-${index}`, projectId: project.id,
+      title: `Направление ${index}`, description: "", sortOrder: index, createdAt: project.createdAt, updatedAt: project.updatedAt }));
+    const items = Array.from({ length: 100 }, (_, index) => ({ ...item, id: `work-${index}`, workstreamId: workstreams[0]!.id, status: "completed" as const, title: `Работа очереди ${index}` }));
+    vi.mocked(loadProjectHub).mockResolvedValue({ projects: [project], workstreams, items, requests: [] });
+    setup();
+    await screen.findByRole("heading", { name: project.title });
+    const directions = screen.getByLabelText("Направления проекта");
+    expect(directions.querySelectorAll(".project-hub-workstream-card")).toHaveLength(15);
+    fireEvent.click(within(directions).getByRole("button", { name: "Показать ещё 15" }));
+    expect(directions.querySelectorAll(".project-hub-workstream-card")).toHaveLength(30);
+    fireEvent.click(directions.querySelector<HTMLButtonElement>(".project-hub-workstream-card")!);
+    const lane = document.querySelector<HTMLElement>(".project-hub-task-lane.completed")!;
+    expect(lane.querySelectorAll(".project-hub-task-card")).toHaveLength(15);
+    expect(lane.querySelector(".project-hub-lane-head")).toHaveTextContent("100");
+    fireEvent.click(within(lane).getByRole("button", { name: "Показать ещё 15" }));
+    expect(lane.querySelectorAll(".project-hub-task-card")).toHaveLength(30);
+    fireEvent.click(lane.querySelectorAll<HTMLButtonElement>(".project-hub-task-open")[29]!);
+    expect(screen.getByLabelText("Карточка проектной работы")).toHaveTextContent(items[29]!.title);
+  });
+  it("keeps the selected detail within the chosen lifecycle filter", async () => {
+    const completed = { ...project, id: "completed-project", title: "Завершённый проект", code: "DONE", lifecycleStatus: "completed" as const };
+    vi.mocked(loadProjectHub).mockResolvedValue({ projects: [project, completed], workstreams: [], items: [], requests: [] });
+    setup();
+    await screen.findByRole("heading", { name: project.title });
+    fireEvent.change(screen.getByRole("combobox", { name: "Фильтр проектов" }), { target: { value: "completed" } });
+    expect(screen.getByRole("heading", { name: completed.title })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: project.title })).not.toBeInTheDocument();
+    expect(document.querySelector('.project-hub-project[aria-current="true"]')).toHaveTextContent(completed.title);
+    fireEvent.change(screen.getByRole("combobox", { name: "Фильтр проектов" }), { target: { value: "active" } });
+    expect(screen.getByRole("heading", { name: project.title })).toBeInTheDocument();
+  });
+  it("opens a completed project from its direct link and aborts reads when leaving", async () => {
+    const completed = { ...project, id: "completed-project", title: "Завершённый проект", lifecycleStatus: "completed" as const };
+    vi.mocked(loadProjectHub).mockResolvedValue({ projects: [project, completed], workstreams: [], items: [], requests: [] });
+    const rendered = render(<ProjectHubView mode="projects" token="test-token" people={people}
+      currentUserId={people[0]!.id} canCreateProject canCreateRequest canViewFunding focusId={completed.id} />);
+    await screen.findByRole("heading", { name: completed.title });
+    const signal = vi.mocked(loadProjectHub).mock.calls[0]![1]!;
+    expect(signal.aborted).toBe(false);
+    rendered.unmount();
+    expect(signal.aborted).toBe(true);
+  });
+  it("keeps the payment route in the project form after an error and saves it on retry", async () => {
+    vi.mocked(saveProjectHubProject).mockRejectedValueOnce(new Error("Не удалось сохранить маршрут"))
+      .mockResolvedValue({ ...project, paymentApproverUserIds: [] });
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Настроить проект" }));
+    const dialog = within(screen.getByRole("dialog"));
+    dialog.getByRole("textbox", { name: "Название проекта" }).focus();
+    fireEvent.change(dialog.getByRole("combobox", { name: "Маршрут оплаты после главбуха" }), { target: { value: "custom" } });
+    expect(saveProjectHubProject).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "Сохранить проект" }));
+    await waitFor(() => expect(dialog.getByRole("alert")).toHaveTextContent("Не удалось сохранить маршрут"));
+    expect(dialog.getByRole("status")).toHaveTextContent("Главбух → Председатель");
+    fireEvent.click(dialog.getByRole("button", { name: "Сохранить проект" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(saveProjectHubProject).toHaveBeenLastCalledWith("test-token", expect.objectContaining({
+      paymentApproverUserIds: [], approverUserIds: project.approverUserIds,
+    }), project.id);
+  });
   it("offers a useful empty state without creating a project before confirmation", async () => {
     vi.mocked(loadProjectHub).mockResolvedValue({ projects: [], workstreams: [], items: [], requests: [] });
     setup();
@@ -123,9 +282,12 @@ describe("standalone project hub", () => {
   it("keeps the chosen chat icon after a project creation error, then saves it on retry", async () => {
     vi.mocked(saveProjectHubProject).mockRejectedValueOnce(new Error("Сохранение не удалось")).mockResolvedValue(project);
     setup();
+    await screen.findByRole("heading", { name: project.title });
     fireEvent.click(await screen.findByRole("button", { name: /Новый проект/ }));
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByRole("button", { name: "Иконка: Проект" })).toHaveAttribute("aria-pressed", "true");
+    // JSDOM has no Tabster layout: model the real user's focus inside the dialog.
+    dialog.getByRole("textbox", { name: "Название проекта" }).focus();
     fireEvent.change(dialog.getByRole("textbox", { name: "Название проекта" }), { target: { value: "Иконка проекта" } });
     fireEvent.change(dialog.getByRole("textbox", { name: "Код проекта" }), { target: { value: "ICON-QA" } });
     fireEvent.click(dialog.getByRole("button", { name: "Иконка: Направление" }));
@@ -153,8 +315,9 @@ describe("standalone project hub", () => {
     expect(screen.getByRole("textbox", { name: "Код проекта" })).toHaveValue("REG-FORUM");
     expect(saveProjectHubProject).not.toHaveBeenCalled();
   });
-  it("shows the own project work and multiple requests without global task/payment data", async () => {
-    setup();
+  it("shows only accessible linked payment requests inside the selected direction", async () => {
+    const onOpenPaymentRequest = vi.fn();
+    setup("projects", onOpenPaymentRequest);
     expect(await screen.findByRole("heading", { name: project.title })).toBeInTheDocument();
     expect(screen.getByLabelText("Всего проектов: 1")).toHaveTextContent("1");
     const work = screen.getByRole("region", { name: "Направления и работы проекта" });
@@ -163,9 +326,11 @@ describe("standalone project hub", () => {
     fireEvent.click(within(work).getByRole("button", { name: /Открыть направление/ }));
     expect(within(work).getByText("Форум")).toBeInTheDocument();
     fireEvent.click(within(work).getByRole("button", { name: /Мероприятие.*Форум/ }));
-    expect(within(work).getByText(/Аренда зала · Согласовано/)).toBeInTheDocument();
-    expect(within(work).getByText(/Печать баннеров · На согласовании/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Обзор проекта")).toHaveTextContent("300");
+    expect(within(work).getAllByRole("button", { name: /Аренда зала · №502/ })).toHaveLength(2);
+    expect(within(work).queryByText("Печать баннеров")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Обзор проекта")).toHaveTextContent("Заявки на оплату");
+    fireEvent.click(within(work).getAllByRole("button", { name: /Аренда зала · №502/ })[0]!);
+    expect(onOpenPaymentRequest).toHaveBeenCalledWith("payment-1");
   });
 
   it("keeps the project approval order editable in its own card", async () => {
@@ -211,7 +376,7 @@ describe("standalone project hub", () => {
   it("groups requests into four approval lanes", async () => {
     setup("funding");
     const board = await screen.findByRole("region", { name: "Канбан проектных заявок" });
-    expect(within(board).getByRole("region", { name: "На согласовании" })).toHaveTextContent("Печать баннеров");
+    await waitFor(() => expect(within(board).getByRole("region", { name: "На согласовании" })).toHaveTextContent("Печать баннеров"));
     expect(within(board).getByRole("region", { name: "Согласовано" })).toHaveTextContent("Аренда зала");
   });
 
@@ -223,7 +388,7 @@ describe("standalone project hub", () => {
     const board = await screen.findByRole("region", { name: "Канбан проектных заявок" });
     const pendingLane = within(board).getByRole("region", { name: "На согласовании" });
     const approvedLane = within(board).getByRole("region", { name: "Согласовано" });
-    expect(pendingLane).toHaveTextContent(/100\s*UZS/);
+    await waitFor(() => expect(pendingLane).toHaveTextContent(/100\s*UZS/));
     expect(pendingLane).toHaveTextContent(/2,50\s*USD/);
     expect(pendingLane).not.toHaveTextContent(/300\s*UZS/);
     expect(approvedLane).toHaveTextContent(/300\s*UZS/);
@@ -252,19 +417,14 @@ describe("standalone project hub", () => {
     expect(within(detail).getByText("Печать баннеров")).toBeInTheDocument();
   });
 
-  it("requires a final approval date when creating a project request", async () => {
-    setup();
+  it("opens the ordinary payment form from a direction", async () => {
+    const onCreatePaymentRequest = vi.fn();
+    setup("projects", vi.fn(), onCreatePaymentRequest);
     const work = await screen.findByRole("region", { name: "Направления и работы проекта" });
     fireEvent.click(within(work).getByRole("button", { name: /Открыть направление/ }));
-    fireEvent.click(within(work).getByRole("button", { name: /Мероприятие.*Форум/ }));
-    fireEvent.click(within(work).getByRole("button", { name: "Новая проектная заявка" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("spinbutton", { name: /Сумма/ }), { target: { value: "100" } });
-    fireEvent.change(within(dialog).getByLabelText("Крайний срок согласования"), { target: { value: "2030-09-30T17:00" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Отправить на согласование" }));
-    await waitFor(() => expect(createProjectHubRequest).toHaveBeenCalledWith(
-      "test-token", project.id, expect.objectContaining({ approvalDueAt: expect.any(String) }),
-    ));
+    fireEvent.click(within(work).getByRole("button", { name: "Создать заявку" }));
+    expect(onCreatePaymentRequest).toHaveBeenCalledWith(project.id, "stream-1");
+    expect(createProjectHubRequest).not.toHaveBeenCalled();
   });
 
   it("creates a request from the funding section with project and direction selected", async () => {
@@ -315,6 +475,7 @@ describe("standalone project hub", () => {
     setup("funding");
     fireEvent.click(await screen.findByRole("button", { name: "Новая проектная заявка" }));
     const dialog = screen.getByRole("dialog");
+    within(dialog).getByRole("textbox", { name: "Название" }).focus();
     fireEvent.change(within(dialog).getByLabelText("Направление"), { target: { value: "stream-1" } });
     fireEvent.change(within(dialog).getByLabelText("Задача или мероприятие"), { target: { value: item.id } });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Название" }), { target: { value: "Смета" } });

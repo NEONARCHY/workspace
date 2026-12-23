@@ -24,6 +24,11 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture
 def modules(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "integrations/exat"))
+    monkeypatch.setitem(
+        sys.modules,
+        "src.app.gui_support",
+        SimpleNamespace(effective_outgoing_referent_recipients=lambda _: ()),
+    )
     return SimpleNamespace(
         **{
             name: importlib.import_module("workspace_integration." + name)
@@ -104,6 +109,7 @@ def test_worker_does_not_repeat_started_job_and_retains_rejected_ack(modules, tm
     api.configuration.return_value = {"revision": 7}
     api.request.return_value = {"job": job}
     service = Mock(archive_root=str(tmp_path))
+    service.database.list_outgoing_letters.return_value = []
     worker = modules.worker.DeliveryWorker(service, api, state)
     state.claim("started:" + job["id"], job)
     worker.tick()
@@ -151,6 +157,7 @@ def test_worker_verifies_pdf_and_lease_before_external_send(modules, tmp_path, m
 
     monkeypatch.setattr(modules.worker, "prepare_compose", prepare)
     service.database.get_outgoing_letter.side_effect = [
+        row,
         row,
         {"status": "webmail_dry_run_prepared"},
         {"status": "webmail_sent"},
@@ -272,7 +279,7 @@ def test_bot_uses_real_private_actor_and_server_revision(modules, tmp_path):
     assert "Stale revision" in telegram.send_message.call_args.args[1]
 
 
-def test_shared_bot_history_is_sent_only_and_archive_is_unavailable(modules, tmp_path):
+def test_shared_bot_history_includes_closed_letters_and_archive_is_unavailable(modules, tmp_path):
     api, telegram = Mock(), Mock()
     telegram.send_message.return_value = {"ok": True}
     api.request.return_value = {"letters": [{
@@ -283,7 +290,7 @@ def test_shared_bot_history_is_sent_only_and_archive_is_unavailable(modules, tmp
         telegram, api, modules.state.State(tmp_path / "state.sqlite")
     )
     bot.history("123", "sent", 0)
-    assert "sentOnly=true" in api.request.call_args.args[0]
+    assert "sentOnly=true" not in api.request.call_args.args[0]
     history_markup = telegram.send_message.call_args.kwargs["reply_markup"]
     assert history_markup["inline_keyboard"][0][0]["text"].startswith("✉️ ")
 
@@ -317,6 +324,8 @@ def test_administrator_pending_menu_shows_only_other_letter_stage(modules, tmp_p
     }
 
     def request(path, *args, **kwargs):
+        if path.endswith("/letters/" + letter_id):
+            raise modules.client.WorkspaceError("Operator has status-only access", 403)
         if "/letters/progress/" in path:
             return stage
         if "/letters/progress?" in path:

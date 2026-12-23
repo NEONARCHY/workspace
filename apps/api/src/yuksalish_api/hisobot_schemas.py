@@ -64,6 +64,19 @@ class HisobotUnit(ApiModel):
     member_count: int
 
 
+class HisobotActivityDraft(ApiModel):
+    report_date: date
+    generated_at: datetime
+    seen_at: datetime | None
+    content: str
+    activity_count: int
+    omitted_count: int = 0
+
+
+class HisobotDraftSeenInput(ApiModel):
+    report_date: date
+
+
 class HisobotProfile(ApiModel):
     telegram_id: str
     full_name: str
@@ -72,16 +85,35 @@ class HisobotProfile(ApiModel):
     region_name: str | None
     report_required: bool
     management_access: bool
+    day_required: bool = True
+    can_manage_reporting_days: bool = False
     absence_kind: Literal["vacation", "sick_leave", "personal_time"] | None
     today: date
     can_submit: bool
     can_submit_unit: bool = False
     window_opens_at: str = "12:00"
-    window_closes_at: str = "18:30"
+    window_closes_at: str = "21:00"
+    deadline_at: str = "18:30"
+    is_overdue: bool = False
     today_report: HisobotReport | None
     unit: HisobotUnit | None = None
     today_unit_report: HisobotUnitReport | None = None
     covered_by_report: bool = False
+    activity_draft: HisobotActivityDraft | None = None
+
+
+class HisobotReportingDay(ApiModel):
+    report_date: date
+    force_required: bool
+    required: bool
+
+
+class HisobotReportingDayInput(ApiModel):
+    force_required: bool
+
+
+class BridgeReportingDays(ApiModel):
+    days: list[date]
 
 
 class BridgeReport(ApiModel):

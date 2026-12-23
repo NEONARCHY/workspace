@@ -1,0 +1,50 @@
+{
+  "status": "opt_in_read_only",
+  "dataScopes": {
+    "workspace.identity.read": "Собственная идентификация подключения",
+    "workspace.tasks.read": "Доступные задачи: список и сокращённые карточки",
+    "workspace.decisions.read": "Личная очередь ожидающих решений, без выполнения",
+    "workspace.overview.read": "Разрешённая сводка задач и внимания",
+    "workspace.calendar.read": "Мероприятия, где пользователь организатор или участник"
+  },
+  "optionalSessionScope": "offline_access",
+  "resourceAudiences": {
+    "mcp": "https://workspace.example.invalid/mcp",
+    "rest": "https://workspace.example.invalid/api/v1/assistant"
+  },
+  "protectedResourceMetadata": {
+    "mcp": "https://workspace.example.invalid/.well-known/oauth-protected-resource/mcp",
+    "rest": "https://workspace.example.invalid/.well-known/oauth-protected-resource/api/v1/assistant"
+  },
+  "boundary": "Separate audiences; MCP calls the shared query layer, never forwards its bearer token to REST.",
+  "scopeGrantRule": "Explicit requested AND approved read scopes only; unknown/write/wildcard scopes rejected as invalid_scope.",
+  "pkce": "S256",
+  "grantTypes": [
+    "authorization_code",
+    "refresh_token"
+  ],
+  "proposalLifetimesSeconds": {
+    "authorizationCode": 60,
+    "accessToken": 600,
+    "connectionMaximum": 2592000
+  },
+  "refresh": {
+    "requiresSeparateConsent": true,
+    "rotate": true,
+    "revokeFamilyOnConfirmedReuse": true
+  },
+  "revocation": "Every request checks grant and active user; access denied without waiting for token expiry.",
+  "registration": "Constrained Claude public-client DCR; PKCE; per-user consent; no shared secret. Exact redirects; no arbitrary URLs or metadata fetches into private networks.",
+  "transport": "HTTPS; bearer headers only; validate issuer/resource/expiry/grant on every call.",
+  "mcpChallenge": "401 plus resource_metadata; offline_access is not a required protected-resource scope.",
+  "oauthErrors": "Standard OAuth JSON, not Assistant ErrorResponse. Authorization errors are not MCP tool success results.",
+  "excluded": [
+    "payments",
+    "grants",
+    "messenger",
+    "hr",
+    "attendance",
+    "attachments",
+    "correspondence"
+  ]
+}

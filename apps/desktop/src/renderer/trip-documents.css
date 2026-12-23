@@ -1,0 +1,190 @@
+.trip-dialog .trip-document-panel {
+  margin: 20px 0;
+  padding: 20px;
+  border: 1px solid var(--ws-line, #d8e5e7);
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--ws-surface, #fff), var(--ws-canvas, #f5faf9));
+}
+
+.trip-dialog .trip-order-registration,
+.trip-dialog .trip-order-registration .trip-hr-order-form {
+  border: 0;
+  box-shadow: none;
+}
+
+.trip-dialog .trip-document-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trip-dialog .trip-document-heading h3 {
+  margin: 0;
+  color: var(--ws-text, #293a55);
+  font-size: 17px;
+}
+
+.trip-dialog .trip-document-heading p,
+.trip-dialog .trip-signature-help,
+.trip-dialog .trip-document-reminder {
+  margin: 6px 0 0;
+  color: var(--ws-muted, #526b77);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.trip-dialog .trip-document-facts { margin: 16px 0; }
+.trip-dialog .trip-document-facts > div { padding: 12px 0; border-top: 1px solid var(--ws-line, #d8e5e7); }
+.trip-dialog .trip-document-facts dt { color: var(--ws-muted, #526b77); font-size: 12px; }
+.trip-dialog .trip-document-facts dd { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+
+.trip-dialog .trip-document-files,
+.trip-dialog .trip-signature-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trip-dialog .trip-document-files .fui-Button { max-width: 100%; overflow-wrap: anywhere; }
+.trip-dialog .trip-original-signature-choice {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--ws-line, #d8e5e7);
+  border-radius: 12px;
+  background: var(--ws-surface, #fff);
+}
+.trip-dialog .trip-original-signature-choice > p {
+  margin: 4px 0 0 28px;
+  color: var(--ws-muted, #526b77);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.trip-dialog .trip-composer-brief-file { display: grid; min-width: 0; gap: 8px; }
+.trip-dialog .trip-composer-brief-file > .fui-Button { justify-self: start; }
+.trip-dialog .trip-composer-brief-file > p { margin: 0; color: var(--ws-muted, #526b77); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.trip-dialog .trip-signature-pad { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--ws-line, #d8e5e7); }
+.trip-dialog .trip-signature-pad canvas {
+  display: block;
+  width: 100%;
+  height: 160px;
+  margin: 12px 0;
+  border: 1px solid var(--ws-line, #b7cdd0);
+  border-radius: 12px;
+  background: var(--ws-surface, #fff);
+  cursor: crosshair;
+  touch-action: none;
+}
+.trip-dialog .trip-signature-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ws-link, #006779);
+  font-size: 13px;
+  font-weight: 600;
+}
+.trip-dialog .trip-signature-file input { max-width: 170px; font-size: 12px; }
+.trip-dialog .trip-signature-pad [role="status"] { color: var(--ws-link, #006779); font-size: 12px; }
+.trip-dialog .trip-signature-error { color: #9b2434; font-size: 13px; }
+.trip-dialog .trip-document-approved {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  color: #165c3a;
+  background: #eaf8ef;
+  font-size: 13px;
+}
+
+.trip-dialog .trip-brief-paper {
+  max-width: 670px;
+  padding: 24px clamp(18px, 4vw, 36px);
+  border: 1px solid var(--ws-line, #d8e5e7);
+  border-radius: 14px;
+  background: var(--ws-surface, #fff);
+  box-shadow: 0 10px 28px rgb(41 58 85 / 7%);
+  color: var(--ws-text, #293a55);
+}
+.trip-dialog .trip-brief-paper-kicker,
+.trip-dialog .trip-brief-paper-foot {
+  display: block;
+  color: var(--ws-muted, #526b77);
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+.trip-dialog .trip-brief-paper-kicker { padding-bottom: 12px; border-bottom: 1px solid var(--ws-line, #d8e5e7); font-weight: 700; }
+.trip-dialog .trip-brief-paper p { margin: 20px 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; }
+.trip-dialog .trip-brief-paper-editor { width: 100%; margin: 18px 0; }
+.trip-dialog .trip-brief-paper-editor textarea { font: inherit; line-height: 1.7; }
+.trip-dialog .trip-brief-paper-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; border-top: 1px solid var(--ws-line, #d8e5e7); }
+.trip-dialog .trip-brief-paper-foot { min-width: 0; }
+.trip-dialog .trip-brief-example { margin: 0 0 18px; }
+.trip-dialog .trip-brief-example > summary { width: fit-content; padding: 8px 12px; border: 1px solid var(--ws-line); border-radius: 10px; color: var(--ws-link); background: var(--ws-surface); font-size: 13px; font-weight: 650; cursor: pointer; }
+.trip-dialog .trip-brief-example > summary:hover { border-color: var(--ws-turquoise); }
+.trip-dialog .trip-brief-example > summary:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
+.trip-dialog .trip-brief-example-content { display: grid; gap: 14px; max-width: 670px; padding: 16px 0 0; }
+.trip-dialog .trip-brief-example-content > p { margin: 0; color: var(--ws-muted); font-size: 12px; }
+.trip-dialog .trip-brief-example-content dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.trip-dialog .trip-brief-example-content dl > div { min-width: 0; }
+.trip-dialog .trip-brief-example-content dt { color: var(--ws-muted); font-size: 11px; }
+.trip-dialog .trip-brief-example-content dd { margin: 3px 0 0; overflow-wrap: anywhere; color: var(--ws-text); font-size: 13px; }
+.trip-dialog .trip-brief-example-content .trip-brief-paper { box-shadow: none; }
+
+@media (max-width: 640px) {
+  .trip-dialog .trip-brief-example-content dl { grid-template-columns: 1fr; }
+  .trip-dialog .trip-document-panel { padding: 14px; }
+  .trip-dialog .trip-brief-paper-actions { align-items: stretch; flex-direction: column; }
+  .trip-dialog .trip-document-files > .fui-Button { width: 100%; justify-content: flex-start; }
+  .trip-dialog .trip-signature-controls > .fui-Button { flex: 1 1 130px; }
+}
+
+@media (forced-colors: active) {
+  .trip-dialog .trip-document-panel,
+  .trip-dialog .trip-original-signature-choice,
+  .trip-dialog .trip-signature-pad canvas,
+  .trip-dialog .trip-document-approved,
+  .trip-dialog .trip-brief-paper { background: Canvas; border: 1px solid CanvasText; color: CanvasText; }
+}
+.trip-hr-order-form { display: grid; gap: 14px; margin-block: 18px; padding: 16px; border: 1px solid var(--ws-line); border-radius: 16px; background: var(--ws-surface); }
+.trip-hr-order-form h3, .trip-hr-order-form p { margin: 0; }
+.trip-hr-order-form p { color: var(--ws-muted); font-size: 12px; line-height: 1.5; }
+.trip-hr-order-form label { display: grid; gap: 6px; min-width: 0; font-size: 14px; }
+.trip-hr-order-form > button { justify-self: start; }
+.trip-hr-order-numbers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 600px) { .trip-hr-order-numbers { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) {
+  .trip-dialog.context-record-dialog .context-record-workspace { grid-template-rows: max-content max-content; }
+  .trip-dialog.context-record-dialog .context-record-workspace > .trip-detail { overflow: visible; }
+}
+.trip-certificate-dialog.fui-DialogSurface {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+}
+
+.trip-certificate-dialog .fui-DialogBody {
+  max-height: calc(100dvh - 80px);
+  min-height: 0;
+}
+
+.trip-certificate-dialog .fui-DialogContent { overflow: auto; }
+.trip-certificate-dialog .fui-DialogActions { flex-wrap: wrap; }
+
+.trip-certificate-form {
+  display: grid;
+  gap: 16px;
+  padding-block: 8px;
+}
+
+.trip-certificate-form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ws-muted-surface);
+}
+
+.trip-certificate-form legend { font-weight: 600; }
+
+@media (max-width: 550px) {
+  .trip-certificate-form fieldset { grid-template-columns: minmax(0, 1fr); }
+}

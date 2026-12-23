@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api.auth import load_authenticated_user
@@ -106,7 +106,16 @@ from yuksalish_api.repository import (
     update_trip_request,
 )
 from yuksalish_api.seed import seed_demo_data
-from yuksalish_api.tables import audit_events, chat_members, chats, task_cycles, tasks
+from yuksalish_api.tables import (
+    audit_events,
+    chat_members,
+    chats,
+    task_checklist_items,
+    task_cycles,
+    tasks,
+    trip_requests,
+    users,
+)
 from yuksalish_api.workspace_schemas import (
     ApprovalActionRequest,
     ChangeProjectStageRequest,
@@ -176,12 +185,13 @@ async def _exercise_live_workspace(database_url: str) -> None:
                 ),
             )
             manager_workspace = await load_workspace(connection, aziza)
-            assert admin_only_task.id in {task.id for task in manager_workspace.tasks}
+            assert admin_only_task.id not in {task.id for task in manager_workspace.tasks}
             admin_workspace = await load_workspace(connection, admin)
             assert admin_only_task.id in {task.id for task in admin_workspace.tasks}
             employee_workspace = await load_workspace(connection, employee)
-            assert admin_only_task.id not in {task.id for task in employee_workspace.tasks}
-            with pytest.raises(WorkspaceRepositoryError, match="Task was not found"):
+            # The seeded employee is a central deputy: global read, no blanket editing.
+            assert admin_only_task.id in {task.id for task in employee_workspace.tasks}
+            with pytest.raises(WorkspaceRepositoryError, match="Task cannot be changed"):
                 await change_task_status(
                     connection,
                     employee,
@@ -257,6 +267,12 @@ async def _exercise_live_workspace(database_url: str) -> None:
                 "Отмена",
             }
 
+            avatar_stamp = datetime(2026, 10, 9, tzinfo=UTC)
+            await connection.execute(
+                update(users).where(users.c.id == employee.id).values(
+                    avatar_updated_at=avatar_stamp
+                )
+            )
             directory = await load_directory(connection)
             assert len(directory.positions) >= 20
             audit_event_count = await connection.scalar(
@@ -271,6 +287,7 @@ async def _exercise_live_workspace(database_url: str) -> None:
             dilshod = next(
                 employee for employee in directory.employees if employee.username == "dilshod"
             )
+            assert dilshod.avatar_version == avatar_stamp.isoformat()
             updated_employee = await update_employee_access(
                 connection,
                 admin,
@@ -282,6 +299,7 @@ async def _exercise_live_workspace(database_url: str) -> None:
             )
             assert updated_employee.role == "employee"
             assert updated_employee.job_title == "Integration Position"
+            assert updated_employee.avatar_version == avatar_stamp.isoformat()
             renamed_position = await update_position(
                 connection,
                 admin,
@@ -426,6 +444,12 @@ async def _exercise_live_workspace(database_url: str) -> None:
                 ),
             )
             assert linked_task.calendar_event_id == calendar_event.id
+            with pytest.raises(ValueError, match="calendar meeting or event"):
+                CreateApprovalRequest(
+                    title="Event payment without calendar link",
+                    amount=200_000,
+                    payment_purpose="Мероприятия",
+                )
             linked_payment = await create_approval_request(
                 connection,
                 aziza,
@@ -433,9 +457,11 @@ async def _exercise_live_workspace(database_url: str) -> None:
                     title="Calendar venue payment",
                     amount=200_000,
                     calendar_event_id=calendar_event.id,
+                    payment_purpose="Мероприятия",
                 ),
             )
             assert linked_payment.calendar_event_id == calendar_event.id
+            assert linked_payment.details.calendar_event_id == calendar_event.id
             calendar_event = await update_calendar_event(
                 connection,
                 aziza,
@@ -574,6 +600,19 @@ async def _exercise_live_workspace(database_url: str) -> None:
                 UpdateChecklistItemRequest(is_completed=True),
             )
             assert task.checklist_done == 1
+            completion = (await connection.execute(select(task_checklist_items).where(
+                task_checklist_items.c.id == checklist_id,
+            ))).mappings().one()
+            # A retry by another authorized editor must retain the real actor and day.
+            await update_task_checklist_item(
+                connection, aziza, UUID(task.id), checklist_id,
+                UpdateChecklistItemRequest(is_completed=True),
+            )
+            repeated = (await connection.execute(select(task_checklist_items).where(
+                task_checklist_items.c.id == checklist_id,
+            ))).mappings().one()
+            assert repeated["completed_at"] == completion["completed_at"]
+            assert repeated["completed_by_user_id"] == dilshod_auth.id
             disposable = await add_task_checklist_item(
                 connection,
                 aziza,
@@ -936,13 +975,14 @@ async def _exercise_live_workspace(database_url: str) -> None:
                     UUID(approval.id),
                     ApprovalActionRequest(action="move", node_key="start"),
                 )
-            with pytest.raises(WorkspaceRepositoryError, match="cannot move"):
+            with pytest.raises(WorkspaceRepositoryError, match="Request was not found") as hidden:
                 await act_on_request(
                     connection,
                     dilshod_auth,
                     UUID(approval.id),
                     ApprovalActionRequest(action="move", node_key="project_financier"),
                 )
+            assert hidden.value.status_code == 404
             approval = await act_on_request(
                 connection,
                 admin,
@@ -1100,6 +1140,12 @@ async def _exercise_live_workspace(database_url: str) -> None:
                     end_date=date(2026, 10, 7),
                     employee_ids=[str(dilshod_auth.id)],
                 ),
+            )
+            # Explicit historical-route fixture: current unfinished records are migrated
+            # to HR processing, while disabled historical routes retain compatibility.
+            await connection.execute(
+                update(trip_requests).where(trip_requests.c.id == UUID(trip.id))
+                .values(workflow_version=1, hr_processing_required=False)
             )
             assert trip.stage == "launch"
             assert trip.chat_id is not None
@@ -1575,6 +1621,10 @@ async def _exercise_payment_position_policy(database_url: str) -> None:
             for username in ("aziza", "baxtiyor", "dilshod", "malika"):
                 row = await find_active_user_by_username(connection, username)
                 assert row is not None
+                if username == "dilshod":
+                    await connection.execute(update(users).where(
+                        users.c.id == row["id"],
+                    ).values(username="umid_rajabov"))
                 actor = await load_authenticated_user(connection, row["id"])
                 assert actor is not None
                 assert actor.position_id is not None

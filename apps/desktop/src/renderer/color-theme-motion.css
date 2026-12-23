@@ -1,0 +1,6 @@
+/* A theme switch should paint once, not start a color transition on every row. */
+html[data-theme-transition] *,
+html[data-theme-transition] *::before,
+html[data-theme-transition] *::after {
+  transition: none !important;
+}

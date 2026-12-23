@@ -1,5 +1,8 @@
 interface Window {
   yuksalish?: {
+    readonly openExternalLink?: (url: string) => Promise<boolean>;
+    readonly openMailAuthorization?: (url: string) => Promise<boolean>;
+    readonly openZoomMeeting?: (url: string) => Promise<boolean>;
     readonly platform: string;
     readonly version: string;
     readonly reportDiagnostic?: (payload: { category: string; name: string; frames: string }) => Promise<void>;

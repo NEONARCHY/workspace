@@ -14,6 +14,7 @@ const addWindow = (className: string) => {
 };
 it("ignores the assistant's own panel and pauses until all foreign windows close", async () => {
   const assistant = addWindow("assistant-panel");
+  const messenger = addWindow("floating-messenger-panel");
   render(<WindowState />);
   expect(screen.getByText("running")).toBeInTheDocument();
   const first = addWindow("fui-DialogSurface");
@@ -24,6 +25,7 @@ it("ignores the assistant's own panel and pauses until all foreign windows close
   second.remove();
   await screen.findByText("running");
   assistant.remove();
+  messenger.remove();
 });
 it("reacts to hidden state and custom composer backdrops", async () => {
   render(<WindowState />);
@@ -45,4 +47,15 @@ it("pauses for confirmation alert dialogs as well", async () => {
   await screen.findByText("paused");
   confirmation.remove();
   await screen.findByText("running");
+});
+it("keeps the assistant visible behind its own confirmation but still blocks for foreign dialogs", async () => {
+  const own = addWindow("fui-DialogSurface assistant-owned-dialog");
+  const backdrop = addWindow("fui-DialogSurface__backdrop assistant-owned-dialog");
+  render(<WindowState />);
+  expect(screen.getByText("running")).toBeInTheDocument();
+  const foreign = addWindow("account-dialog");
+  await screen.findByText("paused");
+  foreign.remove();
+  await screen.findByText("running");
+  own.remove(); backdrop.remove();
 });

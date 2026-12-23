@@ -50,6 +50,16 @@ async def get_preferences(
         if chat_id in accessible and chat_id not in archived
     ]
     navigation = [key for key in row["navigation_order"] if key in DEFAULT_NAVIGATION]
+    if "mail" not in navigation and "messenger" in navigation:
+        navigation.insert(navigation.index("messenger") + 1, "mail")
+    if "grants" not in navigation and "tasks" in navigation:
+        navigation.insert(navigation.index("tasks") + 1, "grants")
+    if "home" not in navigation:
+        navigation.insert(0, "home")
+    if "incoming_letters" not in navigation and "ai_referent" in navigation:
+        navigation.insert(navigation.index("ai_referent") + 1, "incoming_letters")
+    if "leave_approvals" not in navigation and "trip_approvals" in navigation:
+        navigation.insert(navigation.index("trip_approvals") + 1, "leave_approvals")
     navigation += [key for key in DEFAULT_NAVIGATION if key not in navigation]
     return PersonalPreferencesResponse(
         pinned_chat_ids=pinned,

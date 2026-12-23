@@ -18,6 +18,53 @@ class HubModel(BaseModel):
     )
 
 
+class BudgetCurrencyTotal(HubModel):
+    currency: Literal["UZS", "USD", "EUR"]
+    amount: str
+
+
+class BudgetArticleResponse(HubModel):
+    id: str
+    project_id: str
+    title: str
+    amount: str
+    currency: Literal["UZS", "USD", "EUR"]
+    funding: Literal["donor", "own", "unspecified"]
+    actual_amount: str = "0"
+    remaining_amount: str = "0"
+    actual_by_currency: list[BudgetCurrencyTotal] = Field(default_factory=list)
+
+
+class PaymentProjectOption(HubModel):
+    id: str
+    code: str
+    title: str
+    access_status: Literal["open", "closed"] = "open"
+    lifecycle_status: Literal["active", "completed"] = "active"
+    payment_approver_user_ids: list[str] | None = None
+
+
+class PaymentWorkstreamOption(HubModel):
+    id: str
+    project_id: str
+    title: str
+
+
+class PaymentItemOption(HubModel):
+    id: str
+    project_id: str
+    workstream_id: str
+    kind: Literal["task", "event"]
+    title: str
+
+
+class PaymentProjectTargets(HubModel):
+    projects: list[PaymentProjectOption]
+    workstreams: list[PaymentWorkstreamOption]
+    items: list[PaymentItemOption]
+    budget_articles: list["BudgetArticleResponse"] = Field(default_factory=list)
+
+
 class ProjectHubWrite(HubModel):
     chat_icon_key: ChatAvatarIconKey | None = None
     code: str = Field(min_length=1, max_length=48)
@@ -26,6 +73,7 @@ class ProjectHubWrite(HubModel):
     manager_user_id: str
     responsible_user_ids: list[str] = Field(default_factory=list, max_length=100)
     approver_user_ids: list[str] = Field(default_factory=list, max_length=20)
+    payment_approver_user_ids: list[str] | None = Field(default=None, max_length=20)
     start_date: date | None = None
     end_date: date | None = None
     budget: int = Field(default=0, ge=0, le=9_007_199_254_740_991)
@@ -43,6 +91,10 @@ class ProjectHubWrite(HubModel):
             raise ValueError("Project end date must not precede start date")
         if len(set(self.approver_user_ids)) != len(self.approver_user_ids):
             raise ValueError("Approvers must be unique")
+        if self.payment_approver_user_ids is not None and (
+            len(set(self.payment_approver_user_ids)) != len(self.payment_approver_user_ids)
+        ):
+            raise ValueError("Payment approvers must be unique")
         if len(set(self.responsible_user_ids)) != len(self.responsible_user_ids):
             raise ValueError("Responsible people must be unique")
         return self
@@ -83,6 +135,7 @@ class ProjectWorkstreamResponse(ProjectWorkstreamWrite):
 
 
 class ProjectWorkItemWrite(HubModel):
+    schedule_pending: bool = False
     workstream_id: str | None = None
     kind: Literal["task", "event"]
     title: str = Field(min_length=1, max_length=240)
@@ -97,7 +150,13 @@ class ProjectWorkItemWrite(HubModel):
         self.title = self.title.strip()
         if not self.title:
             raise ValueError("Work item title is required")
-        if self.kind == "event" and (self.starts_at is None or self.due_at is None):
+        if self.schedule_pending and (
+            self.kind != "event" or self.starts_at is not None or self.due_at is not None
+        ):
+            raise ValueError("Only an undated planned event can await scheduling")
+        if self.kind == "event" and not self.schedule_pending and (
+            self.starts_at is None or self.due_at is None
+        ):
             raise ValueError("An event requires start and end times")
         if self.starts_at and self.due_at and self.due_at <= self.starts_at:
             raise ValueError("End time must follow start time")

@@ -19,6 +19,7 @@ from .state import State
 
 MAX_ARCHIVE_FILE_BYTES = 200 * 1024 * 1024
 ROBOT_METADATA_FILES = frozenset({"metadata.json", "hashes.json", "ai_result.json"})
+AGENT_NAME = "ПК референта · Exat"
 
 
 def is_document_file(path: Path) -> bool:
@@ -167,7 +168,7 @@ class ArchiveSync:
                 "/ai-referent/agent/incoming:sync",
                 {
                     "agentId": self.client.agent_id,
-                    "agentName": "ПК референта · Exat",
+                    "agentName": AGENT_NAME,
                     "letters": [incoming_payload(row) for row in rows[start : start + 500]],
                 },
                 method="POST",
@@ -242,7 +243,13 @@ class ArchiveSync:
             content = incoming.read_bytes()
             digest = hashlib.sha256(content).hexdigest()
             if self.state.get("latest-incoming-journal") != digest:
-                query = urlencode({"agentId": self.client.agent_id, "fileName": "register.xlsx"})
+                query = urlencode(
+                    {
+                        "agentId": self.client.agent_id,
+                        "agentName": AGENT_NAME,
+                        "fileName": "register.xlsx",
+                    }
+                )
                 self.client.transfer(
                     "/ai-referent/agent/journal?" + query,
                     content,

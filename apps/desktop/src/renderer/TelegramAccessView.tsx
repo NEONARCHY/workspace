@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
+import { Input } from "./WorkspaceInput";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { WorkspaceSelect } from "./WorkspaceSelect";
+import { employeeDisplayName, employeeInitials } from "./employee-display-name";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   TelegramAccessPerson,
@@ -23,7 +29,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : "Не удалось выполнить действие. Попробуйте ещё раз.";
 }
 
-function PersonAccessRow({
+const PersonAccessRow = memo(function PersonAccessRow({
   person, bots, token, departments, onSaved,
 }: {
   readonly person: TelegramAccessPerson;
@@ -96,13 +102,13 @@ function PersonAccessRow({
     }
   };
 
-  const initials = person.fullName.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+  const initials = employeeInitials(person.fullName);
   return (
-    <article className="telegram-access-row" aria-label={`${person.fullName}, @${person.username}`}>
+    <article className="telegram-access-row" aria-label={`${employeeDisplayName(person.fullName)}, @${person.username}`}>
       <div className="telegram-access-person">
         <span className="telegram-access-avatar" aria-hidden="true">{initials}</span>
         <div className="telegram-access-person-copy">
-          <strong>{person.fullName}</strong>
+          <strong>{employeeDisplayName(person.fullName)}</strong>
           <span>@{person.username}{person.jobTitle ? ` · ${person.jobTitle}` : ""}</span>
         </div>
       </div>
@@ -139,23 +145,24 @@ function PersonAccessRow({
                 aria-label={`${bot.label}${bot.connected ? "" : ", интеграция ещё не подключена"}`}
               />
               <span className="telegram-access-bot-mark" aria-hidden="true">✓</span>
-              <span>{bot.label}<small>{bot.connected ? "Подключён" : "Ожидает интеграции"}</small></span>
+              <span>{bot.label}<small>{bot.key === "workspace_notifications" ? "Отдельное разрешение · ЦА и регионы" : bot.connected ? "Подключён" : "Ожидает интеграции"}</small></span>
             </label>
           ))}
         </div>
       </fieldset>
+      {selected.includes("workspace_notifications") ? <p>Уведомления Workspace, включая текст личных сообщений, приходят через AI Hisobot со ссылкой на нужный раздел. Рабочая отправка включается отдельно; разрешение не обязывает сдавать отчёты. Сотруднику нужно нажать «Старт» в боте.</p> : null}
       {selected.includes("hisobot") ? <div className="telegram-access-hisobot" aria-label="Настройки AI Hisobot">
         <label>Контур отчётности
-          <select value={hisobotScope} onChange={(event) => setHisobotScope(event.target.value as "central" | "hudud")} disabled={busy || Boolean(managedDepartment)}>
+          <WorkspaceSelect value={hisobotScope} onChange={(event) => setHisobotScope(event.target.value as "central" | "hudud")} disabled={busy || Boolean(managedDepartment)}>
             <option value="central">Центральный аппарат</option>
             <option value="hudud">Территориальное подразделение</option>
-          </select>
+          </WorkspaceSelect>
         </label>
         {managedDepartment ? <p className="telegram-access-scope-note">Контур определяется подразделением «{managedDepartment.name}» и обновляется автоматически. Для региона без узнаваемого названия выберите регион ниже.</p> : null}
         {hisobotScope === "hudud" ? <label>Регион
-          <select value={hisobotRegion} onChange={(event) => setHisobotRegion(event.target.value)} disabled={busy}>
+          <WorkspaceSelect value={hisobotRegion} onChange={(event) => setHisobotRegion(event.target.value)} disabled={busy}>
             {regions.map((region) => <option key={region} value={region}>{region}</option>)}
-          </select>
+          </WorkspaceSelect>
         </label> : null}
         <label className="telegram-access-hisobot-check"><input type="checkbox" checked={reportRequired} onChange={(event) => setReportRequired(event.target.checked)} disabled={busy} /> Сдаёт ежедневный отчёт</label>
         <label className="telegram-access-hisobot-check"><input type="checkbox" checked={managementAccess} onChange={(event) => setManagementAccess(event.target.checked)} disabled={busy} /> Видит все отчёты</label>
@@ -173,7 +180,7 @@ function PersonAccessRow({
       </div>
     </article>
   );
-}
+});
 
 export function TelegramAccessView({ token, departments }: { readonly token: string; readonly departments?: readonly WorkspaceDepartment[] }) {
   const [registry, setRegistry] = useState<TelegramAccessRegistry>();
@@ -182,60 +189,77 @@ export function TelegramAccessView({ token, departments }: { readonly token: str
   const [scope, setScope] = useState<EmployeeScope>("central");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const refresh = async () => {
+  const request = useRef<AbortController | null>(null);
+  const refresh = useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController(); request.current = controller;
     setLoading(true);
     setError("");
     try {
-      setRegistry(await loadTelegramAccess(token));
+      const next = await loadTelegramAccess(token, controller.signal);
+      if (controller.signal.aborted) return;
+      setRegistry(next);
       setRefreshEpoch((current) => current + 1);
     } catch (caught) {
-      setError(errorText(caught));
+      if (!controller.signal.aborted) setError(errorText(caught));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  };
+  }, [token]);
   useEffect(() => {
     let active = true;
-    void loadTelegramAccess(token).then((result) => {
-      if (active) { setRegistry(result); setLoading(false); }
-    }).catch((caught: unknown) => {
-      if (active) { setError(errorText(caught)); setLoading(false); }
-    });
-    return () => { active = false; };
-  }, [token]);
-  const people = useMemo(() => (registry?.people ?? []).filter((person) =>
-    (!departments || employeeScope(person.departmentId, departments) === scope)
-      && `${person.fullName} ${person.username} ${person.jobTitle ?? ""}`
-        .toLocaleLowerCase("ru-RU").includes(query.trim().toLocaleLowerCase("ru-RU"))), [registry, query, departments, scope]);
-  const verified = registry?.people.filter((person) => person.verified).length ?? 0;
-  const referentAccess = registry?.people.filter((person) => person.verified && person.botKeys.includes("ai_referent")).length ?? 0;
-  return <section className="telegram-access-view" aria-labelledby="telegram-access-title">
-    <div className="telegram-access-header">
+    queueMicrotask(() => { if (active) void refresh(); });
+    return () => { active = false; request.current?.abort(); };
+  }, [refresh]);
+  const index = useMemo(() => (registry?.people ?? []).map(person => ({ person,
+    scope: departments ? employeeScope(person.departmentId, departments) : undefined,
+    text: `${person.fullName} ${person.username} ${person.jobTitle ?? ""}`.toLocaleLowerCase("ru-RU"),
+  })), [registry?.people, departments]);
+  const people = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase("ru-RU");
+    return index.filter(item => (!departments || item.scope === scope) && item.text.includes(needle)).map(item => item.person);
+  }, [index, query, departments, scope]);
+  const { verified, referentAccess } = useMemo(() => (registry?.people ?? []).reduce((counts, person) => ({
+    verified: counts.verified + Number(person.verified),
+    referentAccess: counts.referentAccess + Number(person.verified && person.botKeys.includes("ai_referent")),
+  }), { verified: 0, referentAccess: 0 }), [registry?.people]);
+  const onSaved = useCallback((saved: TelegramAccessPerson) => setRegistry(current => current ? {
+    ...current, people: current.people.map(item => item.userId === saved.userId ? saved : item),
+  } : current), []);
+  return <section className="workspace-view workspace-queue telegram-access-view" aria-labelledby="telegram-access-title">
+    <WorkspaceSectionHeader motif="telegram" className="telegram-access-header">
       <div>
-        <p className="telegram-access-eyebrow">Управление интеграциями</p>
         <h1 id="telegram-access-title">Доступ к Telegram-ботам</h1>
         <p>Один Telegram ID сотрудника, отдельное разрешение для каждого бота.</p>
       </div>
       <button type="button" className="telegram-access-secondary" onClick={() => void refresh()} disabled={loading}>
         Обновить список
       </button>
-    </div>
+    </WorkspaceSectionHeader>
     {registry ? <div className="telegram-access-overview" aria-label="Состояние привязок">
       <span><strong>{registry.people.length}</strong> действующих сотрудников</span>
       <span><strong>{verified}</strong> с действующим ID</span>
       <span><strong>{referentAccess}</strong> с доступом к AI Referent</span>
     </div> : null}
-    <div className="telegram-access-guide">
-      <span className="telegram-access-guide-icon" aria-hidden="true">↗</span>
+    <details className="telegram-access-guide"><summary>Как настроить доступ к ботам</summary>
       <p>Укажите Telegram ID и доступ к ботам. Контур AI Hisobot наследуется из подразделения; для сотрудника без подразделения выберите его вручную. Для руководства снимите обязанность сдавать отчёт. Чтобы получать сообщения, сотруднику нужно открыть чат с ботом и нажать «Старт».</p>
-    </div>
+    </details>
+    <div className="telegram-access-controls">
     <label className="telegram-access-search">
       <span>Найти сотрудника</span>
-      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, логин или должность" />
+      <Input aria-label="Поиск сотрудников для Telegram" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Имя, логин или должность" />
     </label>
     {departments ? <EmployeeScopeSwitch value={scope} onChange={setScope} label="Сотрудники с доступом к Telegram-ботам" /> : null}
-    {error ? <div className="telegram-access-page-error" role="alert">{error} <button type="button" onClick={() => void refresh()}>Повторить</button></div> : null}
-    {loading && !registry ? <p className="telegram-access-loading" role="status">Загружаем сотрудников…</p> : null}
+    </div>
+    {error ? <WorkspaceNotice tone="error" className="telegram-access-page-error" role="alert" actions={<><button type="button" onClick={() => void refresh()}>Повторить</button></>}>{error} </WorkspaceNotice> : null}
+    {loading && !registry ? <LoadingSkeleton layout="custom" label="Загружаем сотрудников…"><div className="telegram-access-list">
+      {Array.from({ length: 4 }, (_, index) => <article className="telegram-access-row" key={index}>
+        <div className="telegram-access-person"><SkeletonBlock width="42px" height="42px" circle /><div className="telegram-access-person-copy ws-skeleton-copy"><SkeletonBlock width="85%" /><SkeletonBlock width="65%" height="12px" /></div></div>
+        <div className="telegram-access-editor ws-skeleton-copy"><SkeletonBlock width="90px" /><SkeletonBlock height="38px" /><SkeletonBlock width="80px" height="20px" /></div>
+        <div className="telegram-access-bots"><SkeletonBlock width="110px" /><div className="telegram-access-bot-grid">{Array.from({ length: 2 }, (_, bot) => <div className="telegram-access-bot" key={bot}><SkeletonBlock width="24px" height="24px" /><div className="ws-skeleton-copy"><SkeletonBlock width="90%" /><SkeletonBlock width="60%" height="12px" /></div></div>)}</div></div>
+        <div className="telegram-access-row-footer"><span /><SkeletonBlock width="110px" height="34px" /></div>
+      </article>)}
+    </div></LoadingSkeleton> : null}
     {registry ? <div className="telegram-access-list" aria-label="Сотрудники и доступ к ботам">
       {people.length ? people.map((person) => <PersonAccessRow
         key={`${person.userId}:${refreshEpoch}`}
@@ -243,9 +267,7 @@ export function TelegramAccessView({ token, departments }: { readonly token: str
         bots={registry.bots}
         token={token}
         departments={departments}
-        onSaved={(saved) => setRegistry((current) => current ? {
-          ...current, people: current.people.map((item) => item.userId === saved.userId ? saved : item),
-        } : current)}
+        onSaved={onSaved}
       />) : <p className="telegram-access-empty">По этому запросу сотрудников нет.</p>}
     </div> : null}
   </section>;

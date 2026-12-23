@@ -48,6 +48,27 @@ afterEach(() => {
   api.createPasswordReset.mockReset();
   api.setupTotp.mockReset();
   api.confirmTotp.mockReset();
+  vi.restoreAllMocks();
+});
+
+it("loads directory and update tools only when opened, preserving visited pages", async () => {
+  api.loadDirectory.mockClear(); api.loadDesktopReleases.mockClear();
+  render(<FluentProvider theme={webLightTheme}><AccountPanel token="lazy-token"
+    user={{ id: "admin-1", username: "admin", name: "Администратор", initials: "А", role: "admin", color: "#0091a8" }}
+    onClose={vi.fn()} onLogout={vi.fn()} /></FluentProvider>);
+  await waitFor(() => expect(screen.queryByText("Проверяем защиту…")).not.toBeInTheDocument());
+  expect(api.loadDirectory).not.toHaveBeenCalled();
+  expect(api.loadDesktopReleases).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Пароли сотрудников" }));
+  await waitFor(() => expect(api.loadDirectory).toHaveBeenCalledExactlyOnceWith("lazy-token"));
+  fireEvent.click(screen.getByRole("button", { name: "Личные данные" }));
+  fireEvent.click(screen.getByRole("button", { name: "Пароли сотрудников" }));
+  expect(api.loadDirectory).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Обновления" }));
+  await waitFor(() => expect(api.loadDesktopReleases).toHaveBeenCalledTimes(1));
+  fireEvent.click(screen.getByRole("button", { name: "Личные данные" }));
+  fireEvent.click(screen.getByRole("button", { name: "Обновления" }));
+  expect(api.loadDesktopReleases).toHaveBeenCalledTimes(1);
 });
 
 it("opens settings as a full profile-sized dialog and closes without a transition", () => {
@@ -83,6 +104,9 @@ it("shows only the selected section, without scrolling anchors or duplicate titl
 
 it("uploads a profile avatar and reports the new server version", async () => {
   api.uploadProfileAvatar.mockResolvedValue({ avatarVersion: "2026-09-19T12:00:00Z" });
+  api.loadProfileAvatar.mockResolvedValue(new Blob(["photo"], { type: "image/png" }));
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:account-updated-avatar");
+  const dispatch = vi.spyOn(window, "dispatchEvent");
   const onAvatarChanged = vi.fn();
   render(
     <FluentProvider theme={webLightTheme}>
@@ -97,6 +121,28 @@ it("uploads a profile avatar and reports the new server version", async () => {
   fireEvent.change(input, { target: { files: [file] } });
   await waitFor(() => expect(api.uploadProfileAvatar).toHaveBeenCalledWith("test-token", file));
   expect(onAvatarChanged).toHaveBeenCalledWith("2026-09-19T12:00:00Z");
+  expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
+    type: "yuksalish:profile-avatar-changed",
+    detail: { userId: "admin-1", avatarVersion: "2026-09-19T12:00:00Z" },
+  }));
+  await waitFor(() => expect(document.querySelector(".account-profile .fui-Avatar__image")).toHaveAttribute("src", "blob:account-updated-avatar"));
+});
+
+it("offers appearance settings to ordinary employees and persists their sidebar choice", () => {
+  render(<FluentProvider theme={webLightTheme}>
+    <AccountPanel token="test-token"
+      user={{ id: "appearance-employee", username: "employee", name: "Сотрудник", initials: "С", role: "employee", color: "#0091a8" }}
+      onClose={vi.fn()} onLogout={vi.fn()} />
+  </FluentProvider>);
+  const navigation = screen.getByRole("navigation", { name: "Разделы настроек" });
+  fireEvent.click(within(navigation).getByRole("button", { name: "Оформление" }));
+  expect(document.getElementById("account-page-appearance")).not.toHaveAttribute("hidden");
+  fireEvent.click(screen.getByRole("button", { name: "Светлый" }));
+  expect(localStorage.getItem("yuksalish:sidebar-theme:appearance-employee")).toBe("light");
+  fireEvent.click(within(navigation).getByRole("button", { name: "Личные данные" }));
+  fireEvent.click(within(navigation).getByRole("button", { name: "Оформление" }));
+  expect(screen.getByRole("button", { name: "Светлый" })).toHaveAttribute("aria-pressed", "true");
+  localStorage.removeItem("yuksalish:sidebar-theme:appearance-employee");
 });
 
 function renderPanel(onLogout = vi.fn()) {
@@ -273,7 +319,7 @@ it("retains explicit recovery and second-factor reset options", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "Также сбросить двухфакторную защиту" }));
   fireEvent.click(screen.getByRole("button", { name: "Создать код сброса" }));
   await waitFor(() => expect(api.createPasswordReset).toHaveBeenCalledWith("test-token", "employee", true));
-  expect(screen.getByText("QA-RESET-ONLY")).toBeInTheDocument();
+  expect(await screen.findByText("QA-RESET-ONLY")).toBeInTheDocument();
 });
 
 it("does not sign out of the current session until confirmed and successfully revoked", async () => {

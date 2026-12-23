@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FluentProvider } from "@fluentui/react-components";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DirectoryEmployee } from "@yuksalish/contracts";
+import type { DirectoryEmployee, TaskPlan } from "@yuksalish/contracts";
 import { TaskRecords } from "./TaskRecords";
 import { EmployeeRecords } from "./EmployeeRecords";
 import { EmployeeProfileProvider } from "./EmployeeProfileLink";
 import { workspaceTheme } from "./workspace-theme";
 import { initialTasks, people } from "./test-fixtures/demo-data";
+import * as api from "./workspace-api";
+import { readFileSync } from "node:fs";
 
 const employees: DirectoryEmployee[] = Array.from({ length: 31 }, (_, i) => ({
   id: `e-${i}`, name: `Сотрудник ${i + 1}`, username: `employee-${i + 1}`, role: "employee", status: i === 30 ? "pending" : "active", jobTitle: "Mutaxassis",
@@ -14,11 +16,48 @@ const employees: DirectoryEmployee[] = Array.from({ length: 31 }, (_, i) => ({
 const tasks = Array.from({ length: 31 }, (_, i) => ({ ...initialTasks[0]!, id: `t-${i}`, title: `Задача ${i + 1}`, dueAt: i === 30 ? null : new Date(2026, 8, i + 1).toISOString() }));
 const wrap = (node: React.ReactNode, onOpenProfile = vi.fn()) => <FluentProvider theme={workspaceTheme}><EmployeeProfileProvider onOpenProfile={onOpenProfile}>{node}</EmployeeProfileProvider></FluentProvider>;
 const employeeRecordProps = (onOpen = vi.fn(), onToggle = vi.fn()) => ({
+  token: "test-token",
   departments: [], selectedIds: new Set<string>(), onOpen, onToggle, onTogglePage: vi.fn(),
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Corporate record tables", () => {
+  it("keeps compact sorting and page selection synchronized with employee records", () => {
+    const onTogglePage = vi.fn();
+    render(wrap(<EmployeeRecords employees={employees} filterKey="compact" {...employeeRecordProps()} onTogglePage={onTogglePage} />));
+    fireEvent.click(screen.getByRole("button", { name: "Сортировка: сотрудники" }));
+    expect(screen.getAllByRole("menuitem")).toHaveLength(6);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Логин" }));
+    expect(screen.getByRole("columnheader", { name: /Логин/ })).toHaveAttribute("aria-sort", "ascending");
+    fireEvent.click(screen.getByRole("button", { name: "Сортировка: сотрудники" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Логин/ }));
+    expect(screen.getByRole("columnheader", { name: /Логин/ })).toHaveAttribute("aria-sort", "descending");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Выбрать видимую страницу сотрудников" }));
+    expect(onTogglePage).toHaveBeenCalledWith(expect.arrayContaining(["e-30", "e-6"]), true);
+    expect(onTogglePage.mock.calls[0]![0]).toHaveLength(25);
+  });
+  it("offers every task column through compact sorting without opening a task", () => {
+    const onSelect = vi.fn();
+    render(wrap(<TaskRecords tasks={tasks} people={people} filterKey="compact" onSelect={onSelect} />));
+    fireEvent.click(screen.getByRole("button", { name: "Сортировка: задачи" }));
+    expect(screen.getAllByRole("menuitem")).toHaveLength(7);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Крайний срок" }));
+    expect(screen.getByRole("columnheader", { name: /Крайний срок/ })).toHaveAttribute("aria-sort", "ascending");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+  it("shows saved employee photos without changing profile and management actions", async () => {
+    const load = vi.spyOn(api, "loadProfileAvatar").mockResolvedValue(new Blob(["photo"], { type: "image/png" }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:employee-avatar");
+    const onOpenProfile = vi.fn(), onOpen = vi.fn();
+    const employee = { ...employees[0]!, id: "employee-photo", avatarVersion: "photo-v1" };
+    const view = render(wrap(<EmployeeRecords employees={[employee]} filterKey="photo" {...employeeRecordProps(onOpen)} />, onOpenProfile));
+    await waitFor(() => expect(view.container.querySelector(".employee-record-profile .fui-Avatar__image")).toHaveAttribute("src", "blob:employee-avatar"));
+    expect(load).toHaveBeenCalledWith("test-token", employee.id, "photo-v1");
+    fireEvent.click(screen.getByRole("button", { name: `Открыть профиль: ${employee.name}` }));
+    expect(onOpenProfile).toHaveBeenCalledWith(employee.id);
+    fireEvent.click(screen.getByRole("button", { name: `Управление сотрудником: ${employee.name}` }));
+    expect(onOpen).toHaveBeenCalledWith(employee);
+  });
   it("keeps each hover layer decorative and inside an existing cell", () => {
     render(wrap(<>
       <TaskRecords tasks={tasks.slice(0, 2)} people={people} filterKey="all" onSelect={vi.fn()} />
@@ -33,16 +72,56 @@ describe("Corporate record tables", () => {
     });
     const taskRows = within(screen.getByRole("table", { name: "Задачи" })).getAllByRole("row").slice(1);
     const employeeRows = within(screen.getByRole("table", { name: "Сотрудники" })).getAllByRole("row").slice(1);
-    taskRows.forEach(row => expect(within(row).getAllByRole("cell")).toHaveLength(6));
+    taskRows.forEach(row => expect(within(row).getAllByRole("cell")).toHaveLength(7));
     employeeRows.forEach(row => expect(within(row).getAllByRole("cell")).toHaveLength(7));
   });
   it("shows a semantic task table with real participants and no fictitious activity dates", () => {
     render(wrap(<TaskRecords tasks={tasks} people={people} filterKey="all" onSelect={vi.fn()} />));
     const table = screen.getByRole("table", { name: "Задачи" });
-    expect(within(table).getAllByRole("columnheader")).toHaveLength(6);
+    expect(within(table).getAllByRole("columnheader")).toHaveLength(7);
     expect(within(table).getAllByRole("row")).toHaveLength(26);
     expect(within(table).getByRole("columnheader", { name: /Постановщик/ })).toBeInTheDocument();
     expect(screen.queryByText("Активность")).not.toBeInTheDocument();
+  });
+  it("keeps each priority glyph and label on a block row below the status", () => {
+    // More specific than the shared inline-flex indicator, loaded later for other views.
+    expect(readFileSync("src/renderer/record-lists.css", "utf8")).toMatch(/\.task-record-table \.record-priority-indicator\s*\{\s*display:\s*flex;/);
+    const priorities = ["low", "normal", "high", "urgent"] as const;
+    const priorityTasks = priorities.map((priority) => ({ ...initialTasks[0]!, id: `priority-${priority}`, priority }));
+    render(wrap(<TaskRecords tasks={priorityTasks} people={people} filterKey="all" onSelect={vi.fn()} />));
+
+    for (const [priority, label] of [["low", "Низкий"], ["normal", "Обычный"], ["high", "Высокий"], ["urgent", "Срочный"]] as const) {
+      expect(screen.getByRole("img", { name: `Приоритет: ${label}` })).toBeInTheDocument();
+      expect(document.querySelector(`.record-priority-indicator.priority-${priority} .task-priority-icon`)).not.toBeNull();
+      expect(document.querySelector(`.record-priority-indicator.priority-${priority}`)?.previousElementSibling).toHaveClass("record-status-badge");
+    }
+  });
+  it("shows all linked plans before the project and sorts by plan name", () => {
+    const plans: TaskPlan[] = [
+      { id: "beta", title: "Бета", kind: "work", periodStart: null, periodEnd: null,
+        ownerUserId: "author", status: "active", createdByUserId: "author", createdAt: "2026-10-14T00:00:00Z", updatedAt: "2026-10-14T00:00:00Z", taskIds: ["t-0"] },
+      { id: "alpha", title: "Альфа", kind: "work", periodStart: null, periodEnd: null,
+        ownerUserId: "author", status: "active", createdByUserId: "author", createdAt: "2026-10-14T00:00:00Z", updatedAt: "2026-10-14T00:00:00Z", taskIds: ["t-0", "t-1"] },
+    ];
+    render(wrap(<TaskRecords tasks={tasks.slice(0, 3)} plans={plans} people={people} filterKey="all" onSelect={vi.fn()} />));
+    const table = screen.getByRole("table", { name: "Задачи" });
+    const headings = within(table).getAllByRole("columnheader");
+    expect(within(headings[5]!).getByRole("button", { name: "План" })).toBeInTheDocument();
+    expect(within(headings[6]!).getByRole("button", { name: "Проект" })).toBeInTheDocument();
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(rows[0]!).getAllByRole("cell")[5]).toHaveTextContent("Бета, Альфа");
+    expect(within(rows[1]!).getAllByRole("cell")[5]).toHaveTextContent("Альфа");
+    expect(within(rows[2]!).getAllByRole("cell")[5]).toHaveTextContent("Без плана");
+    fireEvent.click(within(table).getByRole("button", { name: /План/ }));
+    expect(within(table).getAllByRole("button", { name: /^Открыть задачу:/ })[0]).toHaveTextContent("Задача 2");
+  });
+  it("does not report a task as unplanned while its plans are loading or unavailable", () => {
+    const onSelect = vi.fn();
+    const view = render(wrap(<TaskRecords tasks={tasks.slice(0, 1)} plansLoading people={people} filterKey="all" onSelect={onSelect} />));
+    expect(screen.getByRole("cell", { name: /Загружаем/ })).toBeInTheDocument();
+    view.rerender(wrap(<TaskRecords tasks={tasks.slice(0, 1)} plansError="Не удалось загрузить планы." people={people} filterKey="all" onSelect={onSelect} />));
+    expect(screen.getByRole("cell", { name: /Не удалось загрузить/ })).toBeInTheDocument();
+    expect(screen.queryByText("Без плана")).not.toBeInTheDocument();
   });
   it("shows every task role as an avatar and opens profiles from avatars and their popovers", async () => {
     const onSelect = vi.fn(); const onOpenProfile = vi.fn();

@@ -2,7 +2,182 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 metadata = sa.MetaData()
+
+workspace_branding = sa.Table(
+    "workspace_branding", metadata,
+    sa.Column("id", sa.SmallInteger(), primary_key=True),
+    sa.Column("company_name", sa.String(160)),
+    sa.Column("logo_storage_key", sa.String(240)),
+    sa.Column("revision", sa.Integer(), nullable=False),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
+reference_profile = sa.Table(
+    "reference_profile", metadata,
+    sa.Column("id", sa.SmallInteger(), primary_key=True),
+    sa.Column("legal_name", sa.String(240)), sa.Column("short_name", sa.String(160)),
+    sa.Column("tin", sa.String(24)), sa.Column("registered_address", sa.Text()),
+    sa.Column("postal_address", sa.Text()), sa.Column("bank_name", sa.String(240)),
+    sa.Column("bank_code", sa.String(40)), sa.Column("bank_account", sa.String(64)),
+    sa.Column("phone", sa.String(80)), sa.Column("email", sa.String(240)),
+    sa.Column("website", sa.String(240)), sa.Column("revision", sa.Integer()),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+reference_partners = sa.Table(
+    "reference_partners", metadata,
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("name", sa.String(240)), sa.Column("kind", sa.String(32)),
+    sa.Column("tin", sa.String(24)), sa.Column("address", sa.Text()),
+    sa.Column("contact_person", sa.String(160)), sa.Column("phone", sa.String(80)),
+    sa.Column("email", sa.String(240)), sa.Column("website", sa.String(240)),
+    sa.Column("notes", sa.Text()), sa.Column("archived", sa.Boolean()),
+    sa.Column("revision", sa.Integer()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True)),
+)
+reference_experts = sa.Table(
+    "reference_experts", metadata,
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("name", sa.String(160)), sa.Column("specialization", sa.String(240)),
+    sa.Column("partner_id", postgresql.UUID(as_uuid=True)),
+    sa.Column("phone", sa.String(80)), sa.Column("email", sa.String(240)),
+    sa.Column("notes", sa.Text()), sa.Column("archived", sa.Boolean()),
+    sa.Column("revision", sa.Integer()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True)),
+)
+reference_templates = sa.Table(
+    "reference_templates", metadata,
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("title", sa.String(240)), sa.Column("kind", sa.String(32)),
+    sa.Column("locale", sa.String(16)), sa.Column("description", sa.Text()),
+    sa.Column("archived", sa.Boolean()), sa.Column("revision", sa.Integer()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True)),
+)
+reference_template_versions = sa.Table(
+    "reference_template_versions", metadata,
+    sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("template_id", postgresql.UUID(as_uuid=True)),
+    sa.Column("version", sa.Integer()), sa.Column("file_name", sa.String(240)),
+    sa.Column("content_type", sa.String(160)), sa.Column("storage_key", sa.String(240)),
+    sa.Column("byte_size", sa.Integer()),
+    sa.Column("uploaded_by_user_id", postgresql.UUID(as_uuid=True)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+edo_incoming_access = sa.Table(
+    "edo_incoming_access", metadata,
+    sa.Column("user_id", postgresql.UUID(as_uuid=True), primary_key=True),
+    sa.Column("mode", sa.String(16)),
+    sa.Column("department_ids", postgresql.JSONB()),
+    sa.Column("revision", sa.Integer()),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
 uuid_type = postgresql.UUID(as_uuid=True)
+
+task_proposal_import_batches = sa.Table(
+    "task_proposal_import_batches", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("creator_user_id", uuid_type),
+    sa.Column("author_user_id", uuid_type),
+    sa.Column("content_hash", sa.String(64)),
+    sa.Column("source_name", sa.String(240)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+task_proposals = sa.Table(
+    "task_proposals", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("creator_user_id", uuid_type),
+    sa.Column("author_user_id", uuid_type),
+    sa.Column("status", sa.String(16)),
+    sa.Column("payload", postgresql.JSONB()),
+    sa.Column("task_id", uuid_type),
+    sa.Column("reason", sa.Text()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("decided_at", sa.DateTime(timezone=True)),
+    sa.Column("import_batch_id", uuid_type),
+    sa.Column("import_source_key", sa.String(300)),
+)
+
+survey_analyses = sa.Table(
+    "survey_analyses", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("owner_user_id", uuid_type), sa.Column("request_id", uuid_type),
+    sa.Column("content_hash", sa.String(64)), sa.Column("title", sa.String(240)),
+    sa.Column("file_name", sa.String(240)), sa.Column("original_key", sa.String(200)),
+    sa.Column("parsed_key", sa.String(200)), sa.Column("configuration", postgresql.JSONB()),
+    sa.Column("revision", sa.Integer()), sa.Column("archived", sa.Boolean()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+project_document_imports = sa.Table(
+    "project_document_imports", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("created_by_user_id", uuid_type),
+    sa.Column("project_id", uuid_type),
+    sa.Column("state", sa.String(16)),
+    sa.Column("revision", sa.Integer()),
+    sa.Column("documents", postgresql.JSONB()),
+    sa.Column("content", postgresql.JSONB()),
+    sa.Column("error", sa.Text()),
+    sa.Column("published_request", postgresql.JSONB()),
+    sa.Column("lease_id", uuid_type),
+    sa.Column("lease_until", sa.DateTime(timezone=True)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+project_budget_articles = sa.Table(
+    "project_budget_articles", metadata,
+    sa.Column("id", uuid_type), sa.Column("project_id", uuid_type),
+    sa.Column("title", sa.String(500)), sa.Column("planned_amount", sa.String(30)),
+    sa.Column("currency", sa.String(3)), sa.Column("funding", sa.String(16)),
+    sa.Column("import_id", uuid_type), sa.Column("created_by_user_id", uuid_type),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+project_payment_expenses = sa.Table(
+    "project_payment_expenses", metadata,
+    sa.Column("id", uuid_type), sa.Column("request_id", uuid_type),
+    sa.Column("project_id", uuid_type), sa.Column("article_id", uuid_type),
+    sa.Column("amount", sa.Numeric(30, 0)), sa.Column("currency", sa.String(3)),
+    sa.Column("request_version", sa.Integer()), sa.Column("snapshot", postgresql.JSONB()),
+    sa.Column("actor_user_id", uuid_type), sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+edo_employee_sync = sa.Table(
+    "edo_employee_sync",
+    metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("payload", postgresql.JSONB()),
+    sa.Column("payload_hash", sa.String(64)),
+    sa.Column("revision", sa.BigInteger()),
+    sa.Column("delivered_revision", sa.BigInteger()),
+    sa.Column("edo_user_id", sa.BigInteger()),
+    sa.Column("state", sa.String(16)),
+    sa.Column("attempts", sa.Integer()),
+    sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
+    sa.Column("lease_token", uuid_type),
+    sa.Column("lease_until", sa.DateTime(timezone=True)),
+    sa.Column("last_error_code", sa.String(48)),
+    sa.Column("last_synced_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+release_read_entries = sa.Table(
+    "workspace_release_read_entries", metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("entry_id", sa.String(220), primary_key=True),
+    sa.Column("acknowledged_at", sa.DateTime(timezone=True)),
+)
 
 personal_preferences = sa.Table(
     "workspace_personal_preferences", metadata,
@@ -55,6 +230,9 @@ positions = sa.Table(
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("name", sa.String(160)),
     sa.Column("is_active", sa.Boolean()),
+    sa.Column(
+        "can_reopen_completed_tasks", sa.Boolean(), nullable=False, server_default=sa.false(),
+    ),
     sa.Column("sort_order", sa.Integer()),
     sa.Column("source", sa.String(32)),
     sa.Column("aliases", postgresql.JSONB()),
@@ -93,6 +271,7 @@ assistant_chats = sa.Table(
     sa.Column("user_id", uuid_type),
     sa.Column("title", sa.String(100)),
     sa.Column("is_default", sa.Boolean()),
+    sa.Column("is_pinned", sa.Boolean()),
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
@@ -200,8 +379,10 @@ auth_sessions = sa.Table(
     metadata,
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("user_id", uuid_type),
+    sa.Column("parent_session_id", uuid_type, nullable=True),
     sa.Column("refresh_token_hash", sa.String(64)),
     sa.Column("client_kind", sa.String(16), nullable=False, server_default="desktop"),
+    sa.Column("admin_mode_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
     sa.Column("csrf_token_hash", sa.String(64), nullable=True),
     sa.Column("device_label", sa.String(160)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
@@ -274,6 +455,10 @@ messages = sa.Table(
     sa.Column("revision", sa.Integer()),
     sa.Column("mention_user_ids", postgresql.JSONB()),
     sa.Column("body", sa.Text()),
+    sa.Column("entities", postgresql.JSONB(), server_default="[]"),
+    sa.Column("reply_quote", postgresql.JSONB()),
+    sa.Column("forwarded", postgresql.JSONB()),
+    sa.Column("zoom_meeting_id", uuid_type),
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("edited_at", sa.DateTime(timezone=True)),
     sa.Column("deleted_at", sa.DateTime(timezone=True)),
@@ -306,6 +491,14 @@ pinned_messages = sa.Table(
     sa.Column("chat_id", uuid_type),
     sa.Column("pinned_by_user_id", uuid_type),
     sa.Column("pinned_at", sa.DateTime(timezone=True)),
+    sa.Column("protected", sa.Boolean(), server_default=sa.false()),
+)
+
+pin_dismissals = sa.Table(
+    "messenger_pin_dismissals", metadata,
+    sa.Column("message_id", uuid_type, primary_key=True),
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("pinned_at", sa.DateTime(timezone=True), nullable=False),
 )
 
 attachments = sa.Table(
@@ -323,6 +516,8 @@ attachments = sa.Table(
     sa.Column("document_role", sa.String(24)),
     sa.Column("media_kind", sa.String(16)),
     sa.Column("media_duration_ms", sa.Integer()),
+    sa.Column("image_width", sa.Integer()),
+    sa.Column("image_height", sa.Integer()),
     sa.Column("media_codec", sa.String(32)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
 )
@@ -333,6 +528,7 @@ message_versions = sa.Table(
     sa.Column("id", sa.BigInteger(), primary_key=True),
     sa.Column("message_id", uuid_type),
     sa.Column("body", sa.Text()),
+    sa.Column("entities", postgresql.JSONB(), server_default="[]"),
     sa.Column("mention_user_ids", postgresql.JSONB()),
     sa.Column("actor_user_id", uuid_type),
     sa.Column("change_reason", sa.Text()),
@@ -352,7 +548,8 @@ tasks = sa.Table(
     sa.Column("parent_task_id", uuid_type),
     sa.Column("cycle_id", uuid_type),
     sa.Column("cycle_occurrence_key", sa.String(96)),
-    sa.Column("project_key", sa.String(96)),
+    sa.Column("project_key", sa.String(240)),
+    sa.Column("project_hub_project_id", uuid_type),
     sa.Column("starts_at", sa.DateTime(timezone=True)),
     sa.Column("due_at", sa.DateTime(timezone=True)),
     sa.Column("result_text", sa.Text()),
@@ -360,6 +557,28 @@ tasks = sa.Table(
     sa.Column("calendar_event_id", uuid_type),
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+task_plans = sa.Table(
+    "task_plans", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("title", sa.String(240)),
+    sa.Column("kind", sa.String(24)),
+    sa.Column("period_start", sa.Date()),
+    sa.Column("period_end", sa.Date()),
+    sa.Column("owner_user_id", uuid_type),
+    sa.Column("status", sa.String(16)),
+    sa.Column("created_by_user_id", uuid_type),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+task_plan_links = sa.Table(
+    "task_plan_links", metadata,
+    sa.Column("plan_id", uuid_type, primary_key=True),
+    sa.Column("task_id", uuid_type, primary_key=True),
+    sa.Column("linked_by_user_id", uuid_type),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
 employee_efficiency_methodologies = sa.Table(
@@ -619,6 +838,7 @@ project_hub_projects = sa.Table(
     sa.Column("code", sa.String(48)),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
+    sa.Column("payment_approver_user_ids", postgresql.JSONB()),
     sa.Column("manager_user_id", uuid_type),
     sa.Column("start_date", sa.Date()),
     sa.Column("end_date", sa.Date()),
@@ -659,6 +879,7 @@ project_hub_items = sa.Table(
     sa.Column("project_id", uuid_type),
     sa.Column("workstream_id", uuid_type),
     sa.Column("kind", sa.String(16)),
+    sa.Column("schedule_pending", sa.Boolean()),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
     sa.Column("starts_at", sa.DateTime(timezone=True)),
@@ -736,15 +957,81 @@ trip_requests = sa.Table(
     metadata,
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("requester_user_id", uuid_type),
+    sa.Column("workflow_version", sa.Integer()),
+    sa.Column("hr_processing_required", sa.Boolean()),
+    sa.Column("hr_processor_user_id", uuid_type),
+    sa.Column("resolution_actor_user_id", uuid_type),
+    sa.Column("resolution_at", sa.DateTime(timezone=True)),
+    sa.Column("resolution_snapshot", postgresql.JSONB()),
+    sa.Column("resolved_brief_key", sa.String(300)),
+    sa.Column("resolved_brief_sha256", sa.String(64)),
+    sa.Column("order_series", sa.String(24)),
+    sa.Column("order_purpose", sa.Text()),
+    sa.Column("order_manually_registered", sa.Boolean()),
+    sa.Column("order_revision_stage", sa.String(16)),
+    sa.Column("order_revision_snapshot", postgresql.JSONB()),
+    sa.Column("deputy_approver_user_id", uuid_type),
+    sa.Column("deleted_at", sa.DateTime(timezone=True)),
     sa.Column("purpose", sa.Text()),
     sa.Column("destination", sa.String(240)),
     sa.Column("start_date", sa.Date()),
     sa.Column("end_date", sa.Date()),
+    sa.Column("brief_text", sa.Text()),
+    sa.Column("brief_format", sa.String(16)),
+    sa.Column("brief_font_size", sa.Integer()),
+    sa.Column("brief_font_weight", sa.String(8)),
+    sa.Column("expense_source", sa.String(300)),
+    sa.Column("brief_attachment_key", sa.String(300)),
+    sa.Column("brief_attachment_name", sa.String(240)),
+    sa.Column("brief_attachment_type", sa.String(100)),
+    sa.Column("brief_attachment_size", sa.Integer()),
+    sa.Column("brief_attachment_sha256", sa.String(64)),
+    sa.Column("original_signature_confirmed_at", sa.DateTime(timezone=True)),
+    sa.Column("employee_signature_key", sa.String(300)),
+    sa.Column("employee_signature_sha256", sa.String(64)),
+    sa.Column("signed_brief_key", sa.String(300)),
+    sa.Column("signed_brief_sha256", sa.String(64)),
+    sa.Column("order_pdf_key", sa.String(300)),
+    sa.Column("order_pdf_sha256", sa.String(64)),
+    sa.Column("order_number", sa.String(40)),
+    sa.Column("order_year", sa.Integer()),
+    sa.Column("order_sequence", sa.Integer()),
+    sa.Column("order_signer_user_id", uuid_type),
+    sa.Column("order_issued_at", sa.DateTime(timezone=True)),
     sa.Column("stage", sa.String(32)),
     sa.Column("status", sa.String(24)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
     sa.Column("finished_at", sa.DateTime(timezone=True)),
+)
+
+trip_order_counters = sa.Table(
+    "trip_order_counters",
+    metadata,
+    sa.Column("year", sa.Integer(), primary_key=True),
+    sa.Column("last_sequence", sa.Integer()),
+)
+
+trip_order_registrations = sa.Table(
+    "trip_order_registrations", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("request_id", uuid_type),
+    sa.Column("order_year", sa.Integer()),
+    sa.Column("order_number", sa.String(40)),
+    sa.Column("order_series", sa.String(24)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+trip_document_revisions = sa.Table(
+    "trip_document_revisions", metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("request_id", uuid_type),
+    sa.Column("actor_user_id", uuid_type),
+    sa.Column("kind", sa.String(16)),
+    sa.Column("storage_key", sa.String(300)),
+    sa.Column("sha256", sa.String(64)),
+    sa.Column("facts", postgresql.JSONB()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
 trip_request_employees = sa.Table(
@@ -793,6 +1080,56 @@ absence_request_actions = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
+leave_requests = sa.Table(
+    "leave_requests",
+    metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("requester_user_id", uuid_type),
+    sa.Column("application_text", sa.Text()),
+    sa.Column("application_key", sa.String(240)),
+    sa.Column("application_sha256", sa.String(64)),
+    sa.Column("requested_starts_on", sa.Date()),
+    sa.Column("requested_ends_on", sa.Date()),
+    sa.Column("starts_on", sa.Date()),
+    sa.Column("ends_on", sa.Date()),
+    sa.Column("work_year_starts_on", sa.Date()),
+    sa.Column("work_year_ends_on", sa.Date()),
+    sa.Column("calendar_days", sa.SmallInteger()),
+    sa.Column("paid_days", sa.SmallInteger()),
+    sa.Column("tenure_additional_days", sa.SmallInteger()),
+    sa.Column("organization_employment_date", sa.Date()),
+    sa.Column("order_clause_1", sa.Text()),
+    sa.Column("order_clause_2", sa.Text()),
+    sa.Column("order_clause_3", sa.Text()),
+    sa.Column("return_on", sa.Date()),
+    sa.Column("accounting_officer", sa.String(200)),
+    sa.Column("order_employee_name", sa.String(200)),
+    sa.Column("order_job_title", sa.String(240)),
+    sa.Column("order_signer_name", sa.String(200)),
+    sa.Column("status", sa.String(24)),
+    sa.Column("order_number", sa.String(40)),
+    sa.Column("order_year", sa.Integer()),
+    sa.Column("order_key", sa.String(240)),
+    sa.Column("order_sha256", sa.String(64)),
+    sa.Column("signed_by_user_id", uuid_type),
+    sa.Column("approved_at", sa.DateTime(timezone=True)),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+leave_request_actions = sa.Table(
+    "leave_request_actions",
+    metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("request_id", uuid_type),
+    sa.Column("actor_user_id", uuid_type),
+    sa.Column("from_status", sa.String(24)),
+    sa.Column("to_status", sa.String(24)),
+    sa.Column("action", sa.String(24)),
+    sa.Column("comment", sa.Text()),
+    sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
 feed_posts = sa.Table(
     "feed_posts",
     metadata,
@@ -806,6 +1143,8 @@ feed_posts = sa.Table(
     sa.Column("system_kind", sa.String(32)),
     sa.Column("birthday_user_id", uuid_type),
     sa.Column("birthday_year", sa.SmallInteger()),
+    sa.Column("deleted_at", sa.DateTime(timezone=True)),
+    sa.Column("deleted_by_user_id", uuid_type),
 )
 
 feed_comments = sa.Table(
@@ -840,8 +1179,14 @@ feed_reactions = sa.Table(
 calendar_events = sa.Table(
     "calendar_events",
     metadata,
+    sa.Column("color", sa.String(7)),
+    sa.Column("icon_key", sa.String(24)),
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("organizer_user_id", uuid_type),
+    sa.Column("trip_request_id", uuid_type),
+    sa.Column("project_id", uuid_type),
+    sa.Column("workstream_id", uuid_type),
+    sa.Column("project_item_id", uuid_type),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
     sa.Column("event_type", sa.String(24)),
@@ -863,6 +1208,13 @@ calendar_event_attendees = sa.Table(
     sa.Column("responded_at", sa.DateTime(timezone=True)),
 )
 
+chat_dismissals = sa.Table(
+    "messenger_chat_dismissals", metadata,
+    sa.Column("chat_id", uuid_type, primary_key=True),
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("dismissed_at", sa.DateTime(timezone=True)),
+)
+
 workspace_notifications = sa.Table(
     "workspace_notifications",
     metadata,
@@ -881,12 +1233,16 @@ workspace_notifications = sa.Table(
     sa.Column("read_at", sa.DateTime(timezone=True)),
     sa.Column("resolved_at", sa.DateTime(timezone=True)),
     sa.Column("desktop_delivered_at", sa.DateTime(timezone=True)),
+    sa.Column("dismissed_at", sa.DateTime(timezone=True)),
 )
 
 workspace_notification_preferences = sa.Table(
     "workspace_notification_preferences",
     metadata,
     sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("feed_enabled", sa.Boolean()),
+    sa.Column("sound_enabled", sa.Boolean()),
+    sa.Column("sound_volume", sa.SmallInteger()),
     sa.Column("desktop_enabled", sa.Boolean()),
     sa.Column("messages_enabled", sa.Boolean()),
     sa.Column("tasks_enabled", sa.Boolean()),
@@ -937,6 +1293,7 @@ hr_settings = sa.Table(
     sa.Column("accountant_user_id", uuid_type),
     sa.Column("updated_by_user_id", uuid_type),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
+    sa.Column("leave_tenure_rules", sa.JSON()),
 )
 
 hr_employee_profiles = sa.Table(
@@ -1040,6 +1397,7 @@ zoom_meetings = sa.Table(
     sa.Column("status", sa.String(24)),
     sa.Column("source", sa.String(16)),
     sa.Column("reminders_enabled", sa.Boolean()),
+    sa.Column("messenger_invitations_enabled", sa.Boolean()),
     sa.Column("technical_error", sa.String(120)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
@@ -1050,11 +1408,14 @@ zoom_meeting_participants = sa.Table(
     metadata,
     sa.Column("meeting_id", uuid_type, primary_key=True),
     sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("response", sa.String(16)),
+    sa.Column("invitation_message_id", uuid_type),
 )
 
 ai_referent_letters = sa.Table(
     "ai_referent_letters",
     metadata,
+    sa.Column("is_mailing", sa.Boolean(), nullable=False, server_default=sa.false()),
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("outgoing_number", sa.Integer()),
     sa.Column("year_suffix", sa.String(2)),
@@ -1206,9 +1567,28 @@ ai_referent_events = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
+ai_referent_mailing_recipients = sa.Table(
+    "ai_referent_mailing_recipients",
+    metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("letter_id", uuid_type),
+    sa.Column("position", sa.Integer()),
+    sa.Column("organization", sa.String(500)),
+    sa.Column("address", sa.String(500)),
+    sa.Column("address_key", sa.String(500)),
+    sa.Column("directory_id", sa.String(128)),
+    sa.Column("route", sa.String(16)),
+    sa.Column("status", sa.String(16)),
+    sa.Column("detail", sa.Text()),
+    sa.Column("attempts", sa.Integer()),
+)
+
 ai_referent_delivery_commands = sa.Table(
     "ai_referent_delivery_commands",
     metadata,
+    sa.Column("recipient_id", uuid_type),
+    sa.Column("requested_by", uuid_type),
+    sa.Column("approved_pdf_id", uuid_type),
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("letter_id", uuid_type),
     sa.Column("route", sa.String(16)),
@@ -1224,6 +1604,13 @@ ai_referent_delivery_commands = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
     sa.Column("completed_at", sa.DateTime(timezone=True)),
+)
+
+ai_referent_delivery_command_recipients = sa.Table(
+    "ai_referent_delivery_command_recipients",
+    metadata,
+    sa.Column("command_id", uuid_type, primary_key=True),
+    sa.Column("recipient_id", uuid_type, primary_key=True),
 )
 
 ai_referent_agents = sa.Table(
@@ -1277,6 +1664,16 @@ ai_referent_incoming_letters = sa.Table(
     sa.Column("payload_sha256", sa.String(64)),
     sa.Column("revision", sa.Integer()),
     sa.Column("created_at", sa.DateTime(timezone=True)),
+    sa.Column("updated_at", sa.DateTime(timezone=True)),
+)
+
+ai_referent_incoming_access = sa.Table(
+    "ai_referent_incoming_access", metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("mode", sa.String(16)),
+    sa.Column("responsibles", postgresql.JSONB()),
+    sa.Column("revision", sa.Integer()),
+    sa.Column("updated_by_user_id", uuid_type),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
@@ -1352,6 +1749,15 @@ telegram_bot_grants = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
+hisobot_activity_drafts = sa.Table(
+    "hisobot_activity_drafts", metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("report_date", sa.Date(), primary_key=True),
+    sa.Column("generated_at", sa.DateTime(timezone=True)),
+    sa.Column("facts", postgresql.JSONB()),
+    sa.Column("seen_at", sa.DateTime(timezone=True)),
+)
+
 hisobot_live_reports = sa.Table(
     "hisobot_live_reports", metadata,
     sa.Column("id", uuid_type, primary_key=True),
@@ -1401,6 +1807,13 @@ hisobot_live_vacations = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
+hisobot_reporting_days = sa.Table(
+    "hisobot_reporting_days", metadata,
+    sa.Column("report_date", sa.Date(), primary_key=True),
+    sa.Column("updated_by_user_id", uuid_type, nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
 ai_referent_operations = sa.Table(
     "ai_referent_operations", metadata,
     sa.Column("operation_id", uuid_type, primary_key=True),
@@ -1445,4 +1858,19 @@ ai_referent_files = sa.Table(
     sa.Column("byte_size", sa.BigInteger()),
     sa.Column("content_type", sa.String(160)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+saas_storage_usage = sa.Table(
+    "saas_storage_usage", metadata,
+    sa.Column("id", sa.Integer(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.CheckConstraint("id = 1 AND charged_bytes >= 0", name="ck_saas_storage_usage_singleton"),
+)
+
+saas_storage_charges = sa.Table(
+    "saas_storage_charges", metadata,
+    sa.Column("storage_key", sa.Text(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.Column("unsettled", sa.Boolean(), nullable=False),
+    sa.CheckConstraint("charged_bytes >= 0", name="ck_saas_storage_charge_nonnegative"),
 )

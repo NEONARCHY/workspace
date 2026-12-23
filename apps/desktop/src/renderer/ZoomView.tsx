@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { russianDateTimeFormatter } from "./date-time-format";
+import { WorkspaceNotice } from "./WorkspaceNotice";
+import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { workspacePlatform } from "./platform-adapter";
+import { validatedZoomLink } from "../shared/zoom-link";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   WorkspaceDepartment,
@@ -8,7 +14,9 @@ import type {
   ZoomMeetingInput,
   ZoomMeetingsRegistry,
 } from "@yuksalish/contracts";
-import { Avatar, Button, Checkbox, Input, Spinner, Textarea } from "@fluentui/react-components";
+import { Button, Checkbox, Input, Textarea } from "@fluentui/react-components";
+import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
+import { employeeDisplayName } from "./employee-display-name";
 import {
   Add24Regular,
   ArrowClockwise20Regular,
@@ -109,12 +117,12 @@ function wallParts(value: string, timeZone: string): { date: string; time: strin
 }
 
 function timeText(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("ru-RU", { timeZone, hour: "2-digit", minute: "2-digit" })
+  return russianDateTimeFormatter({ timeZone, hour: "2-digit", minute: "2-digit" })
     .format(new Date(value));
 }
 
 function dayText(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat("ru-RU", { timeZone, day: "numeric", month: "long", weekday: "long" })
+  return russianDateTimeFormatter({ timeZone, day: "numeric", month: "long", weekday: "long" })
     .format(new Date(value));
 }
 
@@ -128,7 +136,7 @@ export function formatMeetingId(value?: string | null): string {
 }
 
 export function invitationText(meeting: ZoomMeeting, timeZone: string): string {
-  const when = new Intl.DateTimeFormat("ru-RU", {
+  const when = russianDateTimeFormatter({
     timeZone, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
   }).format(new Date(meeting.startsAt));
   return [
@@ -229,13 +237,63 @@ function BusyStrip({ availability, day, timeZone }: {
         ))}
       </ul>
       {availability && !availability.hostCalendarSynced ? (
-        <p className="zoom-strip-warning" role="status">
+        <WorkspaceNotice tone="warning" className="zoom-strip-warning" role="status">
           Календарь Zoom сейчас недоступен — показаны только конференции Workspace.
-        </p>
+        </WorkspaceNotice>
       ) : null}
     </div>
   );
 }
+
+const ZoomSchedule = memo(function ZoomSchedule({ visible, selectedId, bucket, initialLoading, timeZone, onSelect }: {
+  visible: readonly ZoomMeeting[]; selectedId?: string; bucket: "upcoming" | "past";
+  initialLoading: boolean; timeZone: string; onSelect: (id: string) => void;
+}) {
+  return (
+        <section className="zoom-list" aria-label="Расписание конференций">
+
+          {initialLoading ? <LoadingSkeleton layout="custom" label="Загружаем расписание конференций"><ul className="zoom-rows">
+            {Array.from({ length: 5 }, (_, index) => <li key={index}><div className="zoom-row">
+              <span className="zoom-row-time ws-skeleton-copy"><SkeletonBlock width="55px" /><SkeletonBlock width="75px" height="12px" /></span>
+              <span className="zoom-row-body ws-skeleton-copy"><SkeletonBlock width="70%" /><SkeletonBlock width="50%" height="12px" /></span>
+              <SkeletonBlock width="75px" height="24px" />
+            </div></li>)}
+          </ul></LoadingSkeleton> : visible.length === 0 ? (
+            <p className="zoom-empty">
+              {bucket === "upcoming"
+                ? "Запланированных конференций нет. Создайте первую."
+                : "Прошедших конференций пока нет."}
+            </p>
+          ) : (
+            <ul className="zoom-rows">
+              {visible.map((meeting) => (
+                <li key={meeting.id}>
+                  <button
+                    type="button"
+                    className={`zoom-row${meeting.id === selectedId ? " selected" : ""}`}
+                    aria-pressed={meeting.id === selectedId}
+                    onClick={() => onSelect(meeting.id)}
+                  >
+                    <span className="zoom-row-time">
+                      <b>{timeText(meeting.startsAt, timeZone)}</b>
+                      <small>{dayText(meeting.startsAt, timeZone)}</small>
+                    </span>
+                    <span className="zoom-row-body">
+                      <strong>{meeting.topic}</strong>
+                      <small><EmployeeProfileLink
+                        userId={meeting.organizerUserId ?? undefined}
+                        personName={employeeDisplayName(meeting.organizerName)}
+                      >{employeeDisplayName(meeting.organizerName)}</EmployeeProfileLink> · {meeting.durationMinutes} мин</small>
+                    </span>
+                    <span className={`zoom-status ${meeting.status}`}>{statusLabels[meeting.status]}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+  );
+});
 
 export function ZoomView({
   token, people, departments, currentUserId, registry, loading, error, onRefresh, focusMeetingId,
@@ -258,25 +316,34 @@ export function ZoomView({
 
   useEffect(() => {
     if (!draft?.date || registry?.configured !== true) return undefined;
-    let cancelled = false;
-    void loadZoomAvailability(token, draft.date)
-      .then((result) => { if (!cancelled) setAvailability(result); })
+    const controller = new AbortController();
+    void loadZoomAvailability(token, draft.date, controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setAvailability(result); })
       // A missing strip must not block booking; the server checks the slot anyway.
-      .catch(() => { if (!cancelled) setAvailability(undefined); });
-    return () => { cancelled = true; };
+      .catch(() => { if (!controller.signal.aborted) setAvailability(undefined); });
+    return () => controller.abort();
   }, [draft?.date, registry?.configured, token]);
 
-  const meetings = useMemo(() => registry?.meetings ?? [], [registry]);
-  const visible = useMemo(() => meetings
-    .filter((meeting) => meeting.status !== "failed")
-    .filter((meeting) => (bucket === "upcoming"
-      ? new Date(meeting.endsAt).getTime() >= openedAt && meeting.status !== "cancelled"
-      : new Date(meeting.endsAt).getTime() < openedAt || meeting.status === "cancelled"))
-    .sort((left, right) => (bucket === "upcoming"
-      ? new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime()
-      : new Date(right.startsAt).getTime() - new Date(left.startsAt).getTime())),
-  [bucket, meetings, openedAt]);
-  const selected = meetings.find((meeting) => meeting.id === selectedId);
+  const meetings = useMemo(() => registry?.meetings ?? [], [registry?.meetings]);
+  const chronology = useMemo(() => meetings.filter(meeting => meeting.status !== "failed")
+    .map(meeting => ({ meeting, starts: Date.parse(meeting.startsAt), ends: Date.parse(meeting.endsAt) })), [meetings]);
+  const visible = useMemo(() => chronology.filter(({ meeting, ends }) => bucket === "upcoming"
+    ? ends >= openedAt && meeting.status !== "cancelled" : ends < openedAt || meeting.status === "cancelled")
+    .sort((left, right) => bucket === "upcoming" ? left.starts - right.starts : right.starts - left.starts)
+    .map(item => item.meeting), [bucket, chronology, openedAt]);
+  const selected = useMemo(() => meetings.find(meeting => meeting.id === selectedId), [meetings, selectedId]);
+  const chooseMeeting = useCallback((id: string) => { setSelectedId(id); setDraft(undefined); setNotice(""); }, []);
+
+  const connect = () => {
+    const url = validatedZoomLink(selected?.joinUrl);
+    setActionError("");
+    if (!url) { setActionError("Ссылка Zoom недоступна. Обновите данные конференции."); return; }
+    if (workspacePlatform.kind !== "electron") { window.open(url, "_blank", "noopener,noreferrer"); return; }
+    if (!workspacePlatform.openZoomMeeting) { setActionError("Обновите приложение или откройте скопированную ссылку в браузере."); return; }
+    void workspacePlatform.openZoomMeeting(url).then(opened => {
+      if (!opened) setActionError("Не удалось открыть Zoom. Скопируйте ссылку и откройте её в браузере.");
+    }).catch(() => setActionError("Не удалось открыть Zoom. Попробуйте ещё раз."));
+  };
 
   const copy = async (text: string, confirmation: string) => {
     try {
@@ -346,20 +413,13 @@ export function ZoomView({
 
   const personName = (id: string) => people.find((person) => person.id === id)?.name ?? "Сотрудник";
 
-  if (loading && !registry) {
-    return (
-      <section className="workspace-view zoom-view" aria-label="Zoom-конференции">
-        <div className="zoom-placeholder"><Spinner label="Загружаем расписание конференций" /></div>
-      </section>
-    );
-  }
-
   if (registry && !registry.configured) {
     return (
-      <section className="workspace-view zoom-view" aria-label="Zoom-конференции">
+      <section className="workspace-view workspace-queue zoom-view" aria-label="Zoom-конференции">
+        <WorkspaceSectionHeader motif="zoom" className="zoom-header"><div><h1>Zoom-конференции</h1><p>Встречи и видеосвязь команды</p></div></WorkspaceSectionHeader>
         <div className="zoom-placeholder zoom-unconfigured">
           <Video24Regular aria-hidden="true" />
-          <h1>Zoom ещё не подключён</h1>
+          <h2>Zoom ещё не подключён</h2>
           <p>
             Раздел заработает, когда администратор сервера укажет данные приложения Zoom
             Server-to-Server OAuth. До этого конференции создаются прежним способом.
@@ -370,13 +430,12 @@ export function ZoomView({
   }
 
   return (
-    <section className="workspace-view zoom-view" aria-label="Zoom-конференции">
-      <header className="zoom-header">
+    <section className="workspace-view workspace-queue zoom-view" aria-label="Zoom-конференции">
+      <WorkspaceSectionHeader motif="zoom" className="zoom-header">
         <div>
           <h1>Zoom-конференции</h1>
           <p>
-            Общий корпоративный хост: одновременно идёт только одна конференция.
-            Напоминание придёт за {registry?.reminderMinutes ?? 30} минут до начала.
+            Одна конференция одновременно. Напомним за {registry?.reminderMinutes ?? 30} минут.
           </p>
         </div>
         <div className="zoom-header-actions">
@@ -389,22 +448,22 @@ export function ZoomView({
             Обновить
           </Button>
           <Button
+            className="ws-section-header-primary"
             appearance="primary"
             icon={<Add24Regular />}
+            disabled={loading && !registry}
             onClick={() => openComposer(emptyDraft(timeZone))}
           >
             Новая конференция
           </Button>
         </div>
-      </header>
+      </WorkspaceSectionHeader>
 
       {error || actionError ? (
-        <div className="auth-error zoom-error" role="alert">{actionError || error}</div>
+        <WorkspaceNotice tone="error" className="auth-error zoom-error" role="alert">{actionError || error}</WorkspaceNotice>
       ) : null}
       {notice ? <p className="zoom-notice" role="status">{notice}</p> : null}
 
-      <div className="zoom-split">
-        <section className="zoom-list" aria-label="Расписание конференций">
           <SlidingSegmented className="view-switch zoom-buckets" role="group" aria-label="Период">
             <button
               type="button"
@@ -423,40 +482,8 @@ export function ZoomView({
               Прошедшие
             </button>
           </SlidingSegmented>
-          {visible.length === 0 ? (
-            <p className="zoom-empty">
-              {bucket === "upcoming"
-                ? "Запланированных конференций нет. Создайте первую."
-                : "Прошедших конференций пока нет."}
-            </p>
-          ) : (
-            <ul className="zoom-rows">
-              {visible.map((meeting) => (
-                <li key={meeting.id}>
-                  <button
-                    type="button"
-                    className={`zoom-row${meeting.id === selectedId ? " selected" : ""}`}
-                    aria-pressed={meeting.id === selectedId}
-                    onClick={() => { setSelectedId(meeting.id); setDraft(undefined); setNotice(""); }}
-                  >
-                    <span className="zoom-row-time">
-                      <b>{timeText(meeting.startsAt, timeZone)}</b>
-                      <small>{dayText(meeting.startsAt, timeZone)}</small>
-                    </span>
-                    <span className="zoom-row-body">
-                      <strong>{meeting.topic}</strong>
-                      <small><EmployeeProfileLink
-                        userId={meeting.organizerUserId ?? undefined}
-                        personName={meeting.organizerName}
-                      >{meeting.organizerName}</EmployeeProfileLink> · {meeting.durationMinutes} мин</small>
-                    </span>
-                    <span className={`zoom-status ${meeting.status}`}>{statusLabels[meeting.status]}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      <div className="zoom-split">
+        <ZoomSchedule visible={visible} selectedId={selectedId} bucket={bucket} initialLoading={loading && !registry} timeZone={timeZone} onSelect={chooseMeeting} />
 
         <aside className="zoom-side" ref={sideRef} tabIndex={-1} aria-label="Конференция">
           {draft ? (
@@ -526,6 +553,7 @@ export function ZoomView({
               </label>
               <fieldset className="zoom-participants">
                 <legend>Кого пригласить · выбрано {draft.participantIds.length}</legend>
+                <p className="zoom-invite-hint">После сохранения каждому выбранному сотруднику придёт личное приглашение от организатора в мессенджере.</p>
                 {departments ? <EmployeeScopeSwitch value={participantScope} onChange={setParticipantScope} label="Группа участников Zoom" /> : null}
                 <div className="zoom-participant-list">
                   {people
@@ -547,7 +575,7 @@ export function ZoomView({
                     ))}
                 </div>
               </fieldset>
-              {formError ? <div className="auth-error" role="alert">{formError}</div> : null}
+              {formError ? <WorkspaceNotice tone="error" className="auth-error" role="alert">{formError}</WorkspaceNotice> : null}
               <div className="zoom-form-actions">
                 <Button appearance="primary" disabled={busy || !draft.topic.trim()} onClick={() => void save()}>
                   {draft.meetingId ? "Сохранить изменения" : "Создать конференцию"}
@@ -573,10 +601,10 @@ export function ZoomView({
                 {dayText(selected.startsAt, timeZone)}, {timeText(selected.startsAt, timeZone)}–
                 {timeText(selected.endsAt, timeZone)}
               </p>
-              <EmployeeProfileLink userId={selected.organizerUserId ?? undefined} personName={selected.organizerName} className="zoom-organizer">
-                <Avatar name={selected.organizerName} size={32} color="colorful" aria-hidden="true" />
+              <EmployeeProfileLink userId={selected.organizerUserId ?? undefined} personName={employeeDisplayName(selected.organizerName)} className="zoom-organizer">
+                <Avatar name={employeeDisplayName(selected.organizerName)} size={32} color="colorful" aria-hidden="true" />
                 <span>
-                  <strong>{selected.organizerName}</strong>
+                  <strong>{employeeDisplayName(selected.organizerName)}</strong>
                   <small>Организатор</small>
                 </span>
               </EmployeeProfileLink>
@@ -610,7 +638,7 @@ export function ZoomView({
                     <Button
                       appearance="primary"
                       icon={<Open20Regular />}
-                      onClick={() => window.open(selected.joinUrl ?? "", "_blank", "noopener,noreferrer")}
+                      onClick={connect}
                     >
                       Подключиться
                     </Button>

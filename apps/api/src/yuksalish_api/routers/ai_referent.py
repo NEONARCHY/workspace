@@ -1,12 +1,15 @@
+import asyncio
 import hashlib
 import secrets
 from datetime import UTC, datetime
 from io import BytesIO
-from typing import Annotated, cast
+from typing import Annotated, Literal, cast
 from urllib.parse import quote
 from uuid import UUID
 from zipfile import BadZipFile, ZipFile
 
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import ParseError
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -25,6 +28,16 @@ from yuksalish_api.ai_referent_configuration_service import (
     read_configuration,
     require_configuration_admin,
     save_configuration,
+)
+from yuksalish_api.ai_referent_files_service import read_limited_packet
+from yuksalish_api.ai_referent_incoming_access import (
+    IncomingAccessConfiguration,
+    IncomingAccessRule,
+    IncomingAccessUpdate,
+    IncomingVisibility,
+    incoming_visibility,
+    read_incoming_access,
+    save_incoming_access,
 )
 from yuksalish_api.ai_referent_incoming_service import (
     latest_journal,
@@ -56,18 +69,75 @@ from yuksalish_api.ai_referent_service import (
 )
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.file_preview import OfficePreview, preview_office
 from yuksalish_api.object_storage import ObjectStorage, ObjectStorageError
+from yuksalish_api.office_pdf_preview import render_word_pdf
 
 router = APIRouter(prefix="/ai-referent", tags=["ai-referent"])
+_local_preview_slots = asyncio.Semaphore(2)
+
+
+@router.post("/file-preview", response_model=OfficePreview)
+async def preview_local_file(
+    request: Request,
+    response: Response,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    file_name: Annotated[str, Query(alias="fileName", min_length=1, max_length=500)],
+    sheet: Annotated[int, Query(ge=0, le=1000)] = 0,
+    offset: Annotated[int, Query(ge=0, le=150000)] = 0,
+    render: bool = False,
+) -> OfficePreview | Response:
+    """Read an unsaved document without creating letters, files or robot jobs."""
+    await ensure_module_action(connection, current_user, "ai_referent", "view")
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        async with _local_preview_slots:
+            content = await read_limited_packet(request.stream(), 25 * 1024 * 1024)
+            if render and file_name.lower().endswith((".doc", ".docx")):
+                return await render_word_pdf(request.app.state.settings, file_name, content)
+            return await asyncio.to_thread(preview_office, file_name, content, sheet, offset)
+    except (ValueError, BadZipFile, ParseError, DefusedXmlException, KeyError) as error:
+        raise HTTPException(422, "Документ недоступен для просмотра. Скачайте оригинал.") from error
+
+
+@router.get("/visibility", response_model=IncomingVisibility)
+async def get_visibility(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> IncomingVisibility:
+    return await incoming_visibility(connection, current_user)
+
+
+@router.get("/incoming-access", response_model=IncomingAccessConfiguration)
+async def get_incoming_access(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> IncomingAccessConfiguration:
+    return await read_incoming_access(connection, current_user)
+
+
+@router.put("/incoming-access/{user_id}", response_model=IncomingAccessRule)
+async def put_incoming_access(
+    user_id: UUID,
+    payload: IncomingAccessUpdate,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> IncomingAccessRule:
+    # Workspace-only viewing preference: no robot reconfiguration or mail mutation.
+    return await save_incoming_access(connection, current_user, user_id, payload)
 
 
 @router.get("/authority", response_model=OfflineAuthorityStatus)
 async def get_authority_status(
+    request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> OfflineAuthorityStatus:
     await ensure_module_action(connection, current_user, "ai_referent", "view")
-    return await read_authority_status(connection)
+    result = await read_authority_status(connection)
+    result.mailing_enabled = request.app.state.settings.ai_referent_mailing_enabled
+    return result
 
 
 def _translate(error: AIReferentServiceError) -> HTTPException:
@@ -278,6 +348,19 @@ async def get_latest_journal(
     )
 
 
+@router.get("/signature-inbox", response_model=AIReferentRegistryResponse)
+async def get_signature_inbox(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    response: Response,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> AIReferentRegistryResponse:
+    response.headers["Cache-Control"] = "private, no-store"
+    return await load_letters(
+        connection, current_user, awaiting_my_signature=True, offset=offset, limit=20,
+    )
+
+
 @router.get("/letters", response_model=AIReferentRegistryResponse)
 async def get_letters(
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
@@ -285,12 +368,13 @@ async def get_letters(
     query: Annotated[str, Query(max_length=200)] = "",
     status: AIReferentStatus | None = None,
     workflow_kind: AIReferentWorkflowKind | None = None,
+    participation: Literal["all", "mine"] = "all",
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> AIReferentRegistryResponse:
     return await load_letters(
         connection, current_user, query=query, status=status,
-        workflow_kind=workflow_kind, offset=offset, limit=limit
+        workflow_kind=workflow_kind, participation=participation, offset=offset, limit=limit
     )
 
 
@@ -316,6 +400,9 @@ async def post_letter(
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> AIReferentLetterResponse:
+    if (payload.mailing_recipients is not None
+            and not request.app.state.settings.ai_referent_mailing_enabled):
+        raise HTTPException(409, "Рассылки пока отключены на сервере.")
     try:
         result = await create_letter(connection, current_user, payload)
     except AIReferentServiceError as error:
@@ -338,7 +425,10 @@ async def patch_letter(
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> AIReferentLetterResponse:
     try:
-        result = await update_letter(connection, current_user, letter_id, payload)
+        result = await update_letter(
+            connection, current_user, letter_id, payload,
+            mailing_enabled=request.app.state.settings.ai_referent_mailing_enabled,
+        )
     except AIReferentServiceError as error:
         raise _translate(error) from error
     await request.app.state.event_bus.publish(

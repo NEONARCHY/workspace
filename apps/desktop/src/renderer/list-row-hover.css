@@ -1,5 +1,34 @@
+/* Attention rows must remain distinct before hover, in either theme. */
+body .app-provider .team-dash-attention .team-dash-attention-list > .team-dash-task {
+  --attention-row-surface: color-mix(in srgb, var(--ws-link) 4%, var(--ws-muted-surface));
+  --attention-row-line: var(--ws-line);
+  --attention-row-fill: var(--attention-row-surface);
+  --attention-row-edge: linear-gradient(var(--attention-row-line), var(--attention-row-line));
+  background: linear-gradient(var(--attention-row-fill), var(--attention-row-fill)) padding-box,
+    var(--attention-row-sheen, linear-gradient(transparent, transparent)) top center / 80% 1px no-repeat border-box,
+    var(--attention-row-edge) border-box;
+  border: 1px solid transparent;
+}
+html[data-color-theme="dark"] body .app-provider .team-dash-attention .team-dash-attention-list > .team-dash-task {
+  --attention-row-surface: var(--ws-surface-raised);
+  --attention-row-edge: var(--ws-satin-edge);
+  --attention-row-sheen: var(--ws-satin-sheen);
+}
+body .app-provider .team-dash-attention .team-dash-task :is(.team-dash-task-copy small, .team-dash-task-person) {
+  color: var(--ws-muted);
+}
+body .app-provider .team-dash-attention .team-dash-attention-list > .team-dash-task:is(:hover, :focus-visible) {
+  --attention-row-fill: color-mix(in srgb, var(--ws-link) 4%, var(--attention-row-surface));
+}
+@media (forced-colors: active) {
+  body .app-provider .team-dash-attention .team-dash-attention-list > .team-dash-task { background: Canvas; border-color: ButtonText; }
+  body .app-provider .team-dash-attention .team-dash-task :is(.team-dash-task-copy small, .team-dash-task-person) { color: CanvasText; }
+  body .app-provider .team-dash-attention .team-dash-attention-list > .team-dash-task:is(:hover, :focus-visible) { background: Canvas; border-color: Highlight; }
+}
+
 /* A short, reversible left-to-right wash. Only this decorative layer moves. */
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item),
+body .app-provider .notification-row,
 body .app-provider .record-table .record-row {
   position: relative;
   isolation: isolate;
@@ -8,6 +37,7 @@ body .app-provider .record-table .record-row {
   --row-wash-end: 5%;
 }
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item)::before,
+body .app-provider .notification-row > .list-row-hover-wash,
 body .app-provider .record-table .list-row-hover-wash {
   position: absolute;
   z-index: -1;
@@ -23,50 +53,59 @@ body .app-provider .record-table .list-row-hover-wash {
   pointer-events: none;
   transition: transform 180ms cubic-bezier(.2, 0, 0, 1), opacity 150ms ease;
 }
-/* One layer across the whole row, not one repeating band per cell. */
-body .app-provider .record-table .record-row { background-color: white; }
-body .app-provider .record-table .record-row > td { position: static; background-color: transparent; }
-body .app-provider .record-table .record-row.selected > td:first-child:not(.record-title) { background-image: none; }
-/* Resting priority tint ends with the title; hover always starts at the row's
-   left edge, including normal and low-priority tasks. */
-body .app-provider .task-record-table .record-row:has(.task-record-signal) .list-row-hover-wash { left: 0; }
-body .app-provider .task-record-table .record-row:has(.task-record-signal) {
-  --row-priority-strength: 13%;
-  --row-priority-accent: var(--ws-accent-neutral);
-  background-image: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-priority-accent) var(--row-priority-strength), transparent),
-    transparent 28%);
-}
-/* Priority colours remain semantic at rest and during the animated hover. */
-body .app-provider .task-record-table .record-row:has(.task-record-signal:is(.priority-high, .priority-urgent)) {
-  --row-priority-strength: 18%;
-  --row-priority-accent: var(--row-hover-accent);
+/* Notifications reuse the task-row wash, retaining their semantic priority. */
+body .app-provider .notification-row {
+  --row-hover-accent: var(--ws-surface-accent);
   --row-wash-start: 24%;
   --row-wash-end: 6%;
 }
-body .app-provider .task-record-table .record-row:has(.task-record-signal.priority-high) {
+body .app-provider .notification-row > .list-row-hover-wash {
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), var(--ws-theme-surface, white)),
+    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-end), var(--ws-theme-surface, white)));
+}
+/* One layer across the whole row, not one repeating band per cell. */
+body .app-provider .record-table .record-row { background-color: var(--ws-theme-surface, white); }
+body .app-provider .record-table .record-row > td { position: static; background-color: transparent; }
+body .app-provider .record-table .record-row.selected > td:first-child:not(.record-title) { background-image: none; }
+/* Deadline alone owns the semantic wash; priority remains a text label. */
+body .app-provider .task-record-table .record-row[data-deadline] {
+  --row-wash-start: 24%;
+  --row-wash-end: 6%;
+  background-image: linear-gradient(90deg,
+    color-mix(in srgb, var(--row-hover-accent) 18%, transparent),
+    color-mix(in srgb, var(--row-hover-accent) 7%, transparent) 42%,
+    transparent 100%);
+}
+body .app-provider .task-record-table .record-row[data-deadline="warning"] {
   --row-hover-accent: var(--ws-accent-warning);
 }
-body .app-provider .task-record-table .record-row:has(.task-record-signal.priority-urgent) {
+body .app-provider .task-record-table .record-row[data-deadline="danger"] {
   --row-hover-accent: var(--ws-accent-danger);
 }
-/* Legacy td:hover background shorthands otherwise erase the priority image. */
-body .app-provider .task-record-table .record-title:has(.task-record-signal) {
-  background-color: transparent;
-  background-image: none;
+/* Cells must stay transparent even on hover/selection: legacy first-cell
+   shorthands otherwise hide the row wash or split it at the title's edge. */
+body .app-provider .task-record-table .record-row > td,
+body .app-provider .task-record-table .record-row:is(:hover, :focus-within, .selected) > td {
+  position: static;
+  background: transparent;
 }
 /* Crossfade from the resting tint, rather than stacking translucent tints or
    starting a second gradient abruptly at the first column's edge. */
-body .app-provider .task-record-table .record-row:where(:not(.selected)):has(.task-record-signal) .list-row-hover-wash {
+body .app-provider .task-record-table .record-row[data-deadline] .list-row-hover-wash {
   background: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), white),
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-end), white));
+    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), var(--ws-theme-surface, white)),
+    color-mix(in srgb, var(--row-hover-accent) 10%, var(--ws-theme-surface, white)) 42%,
+    var(--ws-theme-surface, white) 100%);
+  transform: none;
+  transition: opacity var(--ws-motion-fast) var(--ws-ease);
+  box-shadow: none;
 }
 
-/* Existing selection/priority washes remain the only gradient in their area.
+/* Other selected surfaces retain their existing selection wash.
    A travelling underline provides hover feedback without additive tinting. */
 body .app-provider :is(.team-dash-person, .trip-list-item).selected::before,
-body .app-provider .record-table .record-row.selected .list-row-hover-wash {
+body .app-provider .record-table .record-row.selected:not([data-deadline]) .list-row-hover-wash {
   background: none;
   box-shadow: inset 0 -2px color-mix(in srgb, var(--row-hover-accent) 55%, transparent);
 }
@@ -77,10 +116,11 @@ body .app-provider .record-table .record-row:is(:hover, :focus-within) {
 }
 body .app-provider .team-dash-person.selected { transform: none; }
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):not(.selected):hover {
-  background-color: #f5f9fa;
+  background-color: var(--ws-theme-surface, #f5f9fa);
 }
 @media (hover: hover) and (pointer: fine) {
   body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):hover::before,
+  body .app-provider .notification-row:hover > .list-row-hover-wash,
   body .app-provider .record-table .record-row:hover .list-row-hover-wash {
     opacity: 1;
     transform: scaleX(1);
@@ -89,6 +129,7 @@ body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):not(
 }
 /* Keyboard feedback is immediate; existing focus outlines stay visible. */
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):focus-visible::before,
+body .app-provider .notification-row:focus-within > .list-row-hover-wash,
 body .app-provider .record-table .record-row:focus-within .list-row-hover-wash {
   opacity: 1;
   transform: none;
@@ -96,6 +137,7 @@ body .app-provider .record-table .record-row:focus-within .list-row-hover-wash {
 }
 @media (prefers-reduced-motion: reduce) {
   body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item)::before,
+  body .app-provider .notification-row > .list-row-hover-wash,
   body .app-provider .record-table .list-row-hover-wash {
     transform: none;
     transition: none;
@@ -103,7 +145,12 @@ body .app-provider .record-table .record-row:focus-within .list-row-hover-wash {
 }
 @media (forced-colors: active) {
   body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item)::before,
+  body .app-provider .notification-row > .list-row-hover-wash,
   body .app-provider .record-table .list-row-hover-wash { display: none; }
+  body .app-provider .notification-row:is(:hover, :focus-within) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
   body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):is(:hover, :focus-visible),
   body .app-provider .record-table .record-row:is(:hover, :focus-within) > td {
     /* The product's normal-focus reset is important; forced colours must win. */
@@ -112,7 +159,7 @@ body .app-provider .record-table .record-row:focus-within .list-row-hover-wash {
     background-color: Canvas;
   }
   body .app-provider .record-table .record-row { background-color: Canvas; }
-  body .app-provider .task-record-table .record-row:has(.task-record-signal) { background-image: none; }
+  body .app-provider .task-record-table .record-row[data-deadline] { background-image: none; }
   body .app-provider .record-table .record-row.selected > td { background-color: Highlight; color: HighlightText; }
-  body .app-provider .task-record-table .record-title:has(.task-record-signal) { background-image: none; }
+  body .app-provider .task-record-table .record-title { background-image: none; }
 }

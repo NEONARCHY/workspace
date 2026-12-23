@@ -1,0 +1,46 @@
+# Optional: combine with compose.yaml and the site's LAN/remote overlays.
+# Start only after applying the reviewed connector migration. Never runs migrations itself.
+services:
+  connector:
+    profiles: [connector]
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    env_file:
+      - ${YUKSALISH_ENV_FILE:?Set an explicit environment file}
+    restart: unless-stopped
+    command: ["python", "-m", "yuksalish_api.connector.app"]
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 64
+    tmpfs:
+      - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
+    networks: [backend]
+    environment:
+      YUKSALISH_OFFICE_PREVIEW_SOCKET: /run/office-preview/preview.sock
+    volumes:
+      - office-preview-socket:/run/office-preview:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      office-preview:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os, urllib.request;
+          r=urllib.request.Request('http://127.0.0.1:5191/health',
+          headers={'Host':os.environ['YUKSALISH_CONNECTOR_ISSUER'].removeprefix('https://')});
+          urllib.request.urlopen(r, timeout=3)
+      interval: 15s
+      timeout: 5s
+      retries: 3
