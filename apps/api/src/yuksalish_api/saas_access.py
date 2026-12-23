@@ -26,6 +26,7 @@ PRIVATE_PATHS = (
     "/incoming-letters", "/leadership-suggestions",
 )
 PermissionAction = TypeVar("PermissionAction", bound=str)
+UUID_PATH_PART = r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
 
 
 def security_write(method: str, path: str) -> bool:
@@ -41,6 +42,17 @@ def path_matches(path: str, prefix: str) -> bool:
 def module_for_path(path: str, method: str) -> str | None:
     # Imported lazily: access_control intersects these policies at its own boundary.
     from .access_control import request_module_action
+
+    if method in {"GET", "HEAD", "OPTIONS"}:
+        file_route = re.fullmatch(
+            rf"/work-item-files/(task|project)/{UUID_PATH_PART}(?:/{UUID_PATH_PART})?", path,
+        )
+        if file_route:
+            return "tasks" if file_route[1] == "task" else "project_hub"
+    if method in {"PUT", "OPTIONS"} and re.fullmatch(
+        rf"/attachments/project/{UUID_PATH_PART}", path,
+    ):
+        return "project_hub"
 
     if path_matches(path, "/project-hub"):
         if (path_matches(path, "/project-hub/requests")
@@ -102,7 +114,7 @@ def is_shared_runtime_path(path: str, method: str) -> bool:
         "/auth/totp/confirm": {"POST"}, "/auth/sessions": {"GET"},
         "/auth/logout": {"POST"}, "/auth/web/logout": {"POST"},
     }
-    uuid_part = r"[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+    uuid_part = UUID_PATH_PART
     patterns = (
         (rf"/auth/sessions/{uuid_part}", {"DELETE"}),
         (r"/auth/web/mobile/[a-z_]+", {"POST"}),
