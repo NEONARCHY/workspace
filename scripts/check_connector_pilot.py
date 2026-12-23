@@ -139,7 +139,10 @@ def main() -> int:
         pytest_args = (
             ["--tb=short"]
             if args.full_suite
-            else ["--no-cov", "--tb=short", "tests/python/test_connector_pilot.py"]
+            else ["--no-cov", "--tb=short", *[
+                str(path.relative_to(ROOT))
+                for path in sorted((ROOT / "tests/python").glob("test_connector*.py"))
+            ]]
         )
         return subprocess.run(
             [sys.executable, "-m", "pytest", *pytest_args],

@@ -86,6 +86,7 @@ export interface PhotoRosterExport {
 export interface DossierContext {
   readonly canManageAccess: boolean;
   readonly canViewPhotoRoster: boolean;
+  readonly canViewTalentPool?: boolean;
 }
 export interface DossierAccessRule {
   readonly granteeUserId: string;
@@ -104,6 +105,7 @@ export interface DossierReminder {
   readonly period: string;
   readonly dueDate: string;
   readonly due: boolean;
+  readonly needsFirstSubmission?: boolean;
   readonly status: "pending" | "update_requested" | "no_changes" | "skipped" | "updated";
   readonly respondedAt: string | null;
 }

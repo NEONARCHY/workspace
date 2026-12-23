@@ -14,7 +14,9 @@ from starlette.middleware.base import RequestResponseEndpoint
 from . import __version__
 from .absence_service import materialize_sick_document_notifications
 from .ai_referent_agent_service import expire_jobs
+from .annual_report_service import materialize_annual_report_reminders
 from .birthday_service import materialize_birthdays
+from .connector.event_relay import relay_events
 from .context_service import ContextDataService
 from .database import create_database_engine
 from .edo_employee_sync import run_employee_sync_cycle
@@ -48,6 +50,7 @@ from .routers import (
     hr,
     hr_hiring,
     incoming_documents,
+    leadership_suggestions,
     leaves,
     mail,
     members,
@@ -63,6 +66,7 @@ from .routers import (
     runtime,
     support,
     surveys,
+    talent_pool,
     task_plans,
     task_proposals,
     telegram_access,
@@ -82,6 +86,7 @@ from .saas_policy import (
     tenant_is_saas,
     validate_tenant_deployment,
 )
+from .saas_storage_quota import StorageQuotaExceeded
 from .seed import seed_demo_data
 from .settings import Settings, get_settings
 from .workday_service import close_overdue_sessions
@@ -145,6 +150,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                         if not tenant_is_saas(runtime_settings):
                             created += await materialize_hisobot_reminders(connection)
                             created += await materialize_monthly_reports(connection)
+                            created += await materialize_annual_report_reminders(connection)
                         if tenant_can_write(runtime_settings, "employees"):
                             created += await materialize_birthdays(connection)
                         if tenant_can_write(runtime_settings, "absences"):
@@ -198,10 +204,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.sleep(3)
 
         mail_task = asyncio.create_task(mail_scheduler(), name="workspace-mail-delivery")
+        connector_events_task = (
+            None if tenant_is_saas(runtime_settings) else asyncio.create_task(
+                relay_events(engine, lifespan_app.state.event_bus), name="connector-ui-events",
+            )
+        )
         logger.info("api_started", environment=runtime_settings.environment, version=__version__)
         try:
             yield
         finally:
+            if connector_events_task is not None:
+                connector_events_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await connector_events_task
             mail_task.cancel()
             with suppress(asyncio.CancelledError):
                 await mail_task
@@ -230,6 +245,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def tenant_write_disabled(_request: Request, _error: TenantWriteDisabled) -> JSONResponse:
         return JSONResponse({"detail": {"code": "subscription_read_only",
             "message": "Подписка закончилась. Изменения не сохранены."}}, status_code=403)
+
+    @application.exception_handler(StorageQuotaExceeded)
+    async def storage_quota_exceeded(
+        _request: Request, _error: StorageQuotaExceeded,
+    ) -> JSONResponse:
+        return JSONResponse({"detail": {
+            "code": "storage_quota_exceeded",
+            "message": "Лимит хранилища организации исчерпан. Удалите лишние файлы "
+                       "или попросите увеличить лимит.",
+        }}, status_code=413)
 
     @application.exception_handler(TenantPolicyError)
     async def tenant_policy_unavailable(
@@ -282,6 +307,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(hr.router, prefix=runtime_settings.api_prefix)
     application.include_router(dossiers.router, prefix=runtime_settings.api_prefix)
     application.include_router(hr_hiring.router, prefix=runtime_settings.api_prefix)
+    application.include_router(talent_pool.router, prefix=runtime_settings.api_prefix)
     application.include_router(leaves.router, prefix=runtime_settings.api_prefix)
     application.include_router(modules.router, prefix=runtime_settings.api_prefix)
     application.include_router(authentication.router, prefix=runtime_settings.api_prefix)
@@ -312,6 +338,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(chairman_memos.router, prefix=runtime_settings.api_prefix)
     application.include_router(recognition.router, prefix=runtime_settings.api_prefix)
     application.include_router(support.router, prefix=runtime_settings.api_prefix)
+    application.include_router(leadership_suggestions.router, prefix=runtime_settings.api_prefix)
     application.include_router(updates.router, prefix=runtime_settings.api_prefix)
     application.include_router(zoom.router, prefix=runtime_settings.api_prefix)
     return application

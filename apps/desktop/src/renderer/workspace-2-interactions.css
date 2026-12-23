@@ -347,6 +347,12 @@
   box-shadow: none;
   transform: none;
 }
+.identity-popover-actions .identity-owner-console-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
 .identity-popover-actions .fui-Button:active { box-shadow: none; transform: none; }
 .identity-popover-actions .identity-signout { margin-top: 3px; border-top: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.07); border-radius: 0 0 12px 12px; }
 

@@ -53,6 +53,25 @@ const homeHeading = { name: /Добрый день/ };
 const profileButton = { name: /^Открыть меню профиля:/ };
 
 describe("Workspace login startup", () => {
+  it("opens the authorised owner console in a separate browser tab", async () => {
+    const server = mockServer({ superadminLogin: true });
+    const original = server.getMockImplementation()!;
+    const consoleUrl = "https://owners.example.invalid";
+    server.mockImplementation(async (input, options) => {
+      const result = await original(input, options);
+      if (!String(input).includes("/workspace/bootstrap")) return result;
+      return response({ ...await result.json(), ownerConsoleUrl: consoleUrl });
+    });
+
+    render(<App />);
+    await loginToWorkspace("malika", "home");
+    clickWithFocus(screen.getByRole("button", profileButton));
+    const link = await screen.findByRole("link", { name: "Управление организациями" });
+    expect(link).toHaveAttribute("href", consoleUrl);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
   it("opens Home while support is pending and shows the unread indicator when it arrives", async () => {
     const pendingSupport = deferredResponse();
     const { support } = serverWithSupport(() => pendingSupport.promise);

@@ -44,6 +44,7 @@ from .workspace_schemas import (
     ForwardedContentResponse,
     MessageReactionRequest,
     MessageReactionResponse,
+    MessageReadReceiptResponse,
     PinMessageRequest,
     SendMessageRequest,
     SetChatMemberRequest,
@@ -185,7 +186,7 @@ async def chat_access(
     if chat["context_type"] == "grant":
         from .grant_service import access_grant
 
-        await access_grant(connection, user, chat["context_id"])
+        await access_grant(connection, user, chat["context_id"], participant_only=True)
     return chat, member
 
 
@@ -940,6 +941,48 @@ async def forward_detail_map(
             })
         result[message_id] = content
     return result
+
+
+async def load_message_readers(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    chat_id: UUID,
+    message_id: UUID,
+) -> list[MessageReadReceiptResponse]:
+    _, member = await chat_access(connection, user, chat_id)
+    created_at = await connection.scalar(select(messages.c.created_at).where(
+        messages.c.id == message_id,
+        messages.c.chat_id == chat_id,
+        messages.c.author_user_id == user.id,
+        messages.c.deleted_at.is_(None),
+        messages.c.system_kind.is_(None),
+        message_access_filter(member, user.id),
+    ))
+    if created_at is None or member.get("implicit_membership"):
+        raise WorkspaceRepositoryError(404, "Сообщение не найдено")
+
+    rows = (await connection.execute(
+        select(message_receipts.c.user_id, users.c.full_name, message_receipts.c.read_at)
+        .join(users, users.c.id == message_receipts.c.user_id)
+        .join(chat_members, and_(
+            chat_members.c.user_id == message_receipts.c.user_id,
+            chat_members.c.chat_id == chat_id,
+        ))
+        .where(
+            message_receipts.c.message_id == message_id,
+            message_receipts.c.user_id != user.id,
+            message_receipts.c.read_at.is_not(None),
+            or_(chat_members.c.history_visible_from.is_(None),
+                chat_members.c.history_visible_from <= created_at),
+        )
+        .order_by(message_receipts.c.read_at.desc(), message_receipts.c.user_id)
+    )).all()
+    return [
+        MessageReadReceiptResponse(
+            user_id=str(row.user_id), name=row.full_name, read_at=row.read_at,
+        )
+        for row in rows
+    ]
 
 
 async def read_message_ids(

@@ -8,6 +8,7 @@ export * from "./reference";
 export * from "./grants";
 export * from "./mail";
 export * from "./hr-dossiers";
+export * from "./hr-talent-pool";
 export * from "./monthly-reports";
 import type { ProjectBudgetArticle } from "./project-budget";
 
@@ -456,6 +457,12 @@ export interface ChatSummary {
   readonly canEditAvatar?: boolean;
   readonly members: readonly ChatMember[];
   readonly permissions: ChatPermissions;
+}
+
+export interface MessageReadReceipt {
+  readonly userId: string;
+  readonly name: string;
+  readonly readAt: string;
 }
 
 export interface ChatMessage {
@@ -948,8 +955,26 @@ export type NotificationKind =
   | "zoom"
   | "hisobot"
   | "support"
+  | "leadership_suggestion"
   | "birthday"
   | "feed";
+export interface LeadershipSuggestionAccess {
+  readonly canSend: boolean;
+  readonly canReadInbox: boolean;
+  readonly recipientIds: readonly string[] | null;
+}
+export interface LeadershipSuggestion {
+  readonly id: string;
+  readonly body: string;
+  readonly authorName: string | null;
+  readonly authorPosition: string | null;
+  readonly createdAt: string;
+}
+export interface LeadershipSuggestionPage {
+  readonly items: readonly LeadershipSuggestion[];
+  readonly nextBefore: string | null;
+}
+
 export type NotificationPriority = "normal" | "attention" | "urgent";
 export type NotificationSection = Extract<
   WorkspaceSection,
@@ -1468,6 +1493,7 @@ export interface AIReferentJournalFile {
 export type AIReferentIncomingSource = "exat" | "webmail" | "import";
 
 export type IncomingDocumentFilter = "all" | "unassigned" | "active" | "review" | "completed" | "overdue";
+export type DocumentRegistryDirection = "incoming" | "outgoing";
 
 export interface IncomingDocumentExecution {
   readonly taskId: string;
@@ -1481,12 +1507,14 @@ export interface IncomingDocumentExecution {
 export interface IncomingDocument {
   readonly id: string;
   readonly revision: number;
+  readonly direction?: DocumentRegistryDirection;
   readonly number: string;
   readonly subject: string;
   readonly sender: string;
   readonly receivedAt: string | null;
   /** Registration timestamp supplied by the source; never inferred from import time. */
   readonly registeredAt?: string | null;
+  readonly registrationDate?: string | null;
   /** First persisted in Workspace; unchanged by later source synchronizations. */
   readonly addedAt?: string | null;
   readonly source: string;
@@ -1525,6 +1553,16 @@ export interface IncomingDocumentPage {
   readonly total: number;
   readonly offset: number;
   readonly limit: number;
+  readonly canRegister?: boolean;
+}
+
+export interface DocumentRegistryRegistration {
+  readonly operationId: string;
+  readonly direction: DocumentRegistryDirection;
+  readonly number: string;
+  readonly subject: string;
+  readonly counterparty: string;
+  readonly registrationDate: string;
 }
 
 export interface IncomingDocumentAssign {
@@ -2085,6 +2123,10 @@ export interface TaskProposalWrite {
   readonly task: WorkspaceTaskCreateInput;
 }
 
+export interface TaskProposalContext {
+  readonly chairmanAuthorId: string | null;
+}
+
 export interface TaskProposalImportContext {
   readonly canImport: boolean;
   readonly chairUserId: string | null;
@@ -2457,7 +2499,20 @@ export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit"
   | "update_order_details"
   | "revise_order" | "approve_revision" | "complete_revision" | "cancel_revision";
 
-export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived";
+export interface TripCertificateMark {
+  readonly departurePlace: string;
+  readonly departureDate: string | null;
+  readonly arrivalPlace: string;
+  readonly arrivalDate: string | null;
+}
+
+export interface TripCertificateState {
+  readonly orderVersion: string;
+  readonly revision: number;
+  readonly marks: readonly TripCertificateMark[];
+}
+
+export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived" | "certificate";
 
 export interface TripDocumentVersion {
   readonly id: string;
@@ -2519,6 +2574,8 @@ export interface TripRequest {
   readonly orderNumber?: string | null;
   readonly orderIssuedAt?: string | null;
   readonly hasOrderPdf?: boolean;
+  readonly hasTravelCertificate?: boolean;
+  readonly canEditTravelCertificate?: boolean;
   readonly stage: TripStage;
   readonly stageLabel: string;
   readonly status: TripStatus;
@@ -2730,6 +2787,18 @@ export type TripMapEntry = Pick<
   "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
 >;
 
+export interface PaymentArchiveYearTotal {
+  readonly year: number;
+  readonly status: "completed" | "cancelled";
+  readonly currency: string;
+  readonly amount: string;
+}
+
+export interface PaymentArchiveYears {
+  readonly currentYear: number;
+  readonly totals: readonly PaymentArchiveYearTotal[];
+}
+
 export interface ApprovalArchiveCounts {
   readonly completed: number;
   readonly cancelled: number;
@@ -2763,6 +2832,7 @@ export interface WorkspaceBootstrap {
   /** Older APIs omit this capability, so bulk invitations remain hidden. */
   readonly canInviteCalendarAudience?: boolean;
   readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];

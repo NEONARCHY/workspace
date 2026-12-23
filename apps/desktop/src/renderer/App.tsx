@@ -1,3 +1,5 @@
+import { annualReport2026NotificationTarget } from "@yuksalish/contracts";
+import { ReportsSection } from "./AnnualReportsView";
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
 import type { ApprovalRequestLink, WorkspaceApprovalArchiveCounts } from "@yuksalish/contracts";
 import { approvalRequestLink, isArchivedPayment, mergeActiveApprovalRequests, mergeActiveTripRequests } from "./approval-archive-state";
@@ -19,6 +21,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { fileViewerKind } from "./file-viewer-kind";
 import { loadOfficeFilePreview } from "./workspace-api";
 const FileViewer = lazy(() => import("./FileViewer"));
+const LeadershipSuggestionsDialog = lazy(() => import("./LeadershipSuggestionsDialog"));
 import { UndoActionsProvider } from "./UndoActions";
 
 import type {
@@ -267,6 +270,7 @@ interface WorkspaceState {
   readonly canCreatePaymentRequests: boolean;
   readonly canInviteCalendarAudience?: boolean;
   readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
@@ -548,6 +552,7 @@ export function App() {
     readonly refresh: ReturnType<typeof createRefreshQueue<SupportRegistry>>;
   } | undefined>(undefined);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [suggestionFocus, setSuggestionFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [memoFocus, setMemoFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [supportFocusRequestId, setSupportFocusRequestId] = useState<string>();
   const activeToken = useRef<string | undefined>(undefined);
@@ -949,6 +954,7 @@ export function App() {
       zoom: preferences.zoomEnabled,
       hisobot: true,
       support: preferences.desktopEnabled,
+      leadership_suggestion: preferences.desktopEnabled,
       birthday: preferences.calendarEnabled,
       feed: preferences.feedEnabled !== false,
     };
@@ -2034,6 +2040,10 @@ export function App() {
       setMemoFocus({ userId: workspace.currentUser.id, id: notification.entityId }); return;
     }
     if (notification.section === "feed" && notification.entityId) { void openFeedPost(notification.entityId); return; }
+    if (notification.kind === "leadership_suggestion" && session && !isSaasBuild()) {
+      setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
+      return;
+    }
     if (notification.kind === "support") {
       setSupportFocusRequestId(notification.entityId ?? undefined);
       setSupportOpen(true);
@@ -2067,6 +2077,10 @@ export function App() {
       }
       if (notification.section === "feed" && notification.entityId) {
         void openFeedPost(notification.entityId);
+        return;
+      }
+      if (notification.kind === "leadership_suggestion" && !isSaasBuild()) {
+        setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
         return;
       }
       if (notification.kind === "support") {
@@ -2251,9 +2265,12 @@ export function App() {
   const hiddenNavigationKeys = chairmanHome
     ? (workspace.personalPreferences.hiddenNavigationKeys ?? []).filter((key) => key !== "team_overview")
     : workspace.personalPreferences.hiddenNavigationKeys ?? [];
+  const workspaceNavigationLabels = isSaasBuild()
+    ? { ...navigationLabels, incoming_letters: "Документооборот" }
+    : navigationLabels;
   const orderedNavItems = visibleNavigation(workspace.personalPreferences.navigationOrder, hiddenNavigationKeys, canView)
     .filter((key) => key !== "project_funding" && key !== "notifications" && (!chairmanHome || key !== "home"))
-    .map((key) => navItems.find((item) => item.key === key)!);
+    .map((key) => ({ ...navItems.find((item) => item.key === key)!, label: workspaceNavigationLabels[key] }));
   if (chairmanHome) {
     const teamHomeIndex = orderedNavItems.findIndex((item) => item.key === "team_overview");
     if (teamHomeIndex > 0) orderedNavItems.unshift(...orderedNavItems.splice(teamHomeIndex, 1));
@@ -2383,7 +2400,7 @@ export function App() {
               }}><Edit16Regular /></button>
           </div>
           {navigationEditing ? <NavigationEditor key={workspace.currentUser.id}
-            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={navigationLabels}
+            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={workspaceNavigationLabels}
             hiddenKeys={["projects", "project_funding", ...(chairmanHome ? (["home"] as const) : []), ...hiddenNavigationKeys, ...navItems.filter((item) => !canView(item.key)).map((item) => item.key)]}
             icons={Object.fromEntries(navItems.map((item) => [item.key, item.icon]))}
             badges={badgeBySection}
@@ -2452,7 +2469,10 @@ export function App() {
                 onOpenReference={openAssistantReference} onPrepareAction={prepareAssistantAction} />}
               <div className="workspace-workday-person">
                 <WorkdayControl token={session.accessToken} />
-                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
+                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled}
+                  ownerConsoleUrl={!isSaasBuild() && isAdmin ? workspace.ownerConsoleUrl : undefined}
+                  onLeadershipSuggestions={!isSaasBuild() ? () => setSuggestionFocus({ userId: session.user.id }) : undefined}
+                  onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
           </header>}
           {embeddedSection === "assistant" && canUseAssistant && <YuksalishAssistant
@@ -2744,6 +2764,8 @@ export function App() {
                 currentUserId={workspace.currentUser.id}
                 canEdit={modulePermissions.incoming_letters?.edit ?? false}
                 canManageAccess={isAdmin && !readOnly}
+                manualRegistry={isSaasBuild()}
+                canRegister={isSaasBuild() && !readOnly && modulePermissions.incoming_letters?.create === true}
                 onOpenTask={async (taskId) => {
                   await refreshWorkspace(session.accessToken);
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
@@ -2756,7 +2778,9 @@ export function App() {
                 incomingDraft={hisobotIncoming?.userId === workspace.currentUser.id ? hisobotIncoming.draft : undefined}
                 onDraftHandled={() => setHisobotIncoming(undefined)} />
             ) : null}
-            {displayedSection === "ai_monthly_reports" ? <MonthlyReportsView key={session.user.id} token={session.accessToken} resource={monthlyReports} /> : null}
+            {displayedSection === "ai_monthly_reports" ? <ReportsSection key={session.user.id} token={session.accessToken} resource={monthlyReports}
+              annualFocusRevision={focusTarget?.section === "ai_monthly_reports" && focusTarget.entityId === annualReport2026NotificationTarget
+                ? focusTarget.revision : undefined} /> : null}
             {displayedSection === "telegram_access" && isAdmin ? (
               <TelegramAccessView token={session.accessToken} departments={workspace.departments} />
             ) : null}
@@ -2899,12 +2923,14 @@ export function App() {
             ) : null}
             {displayedSection === "calendar" ? (
               <CalendarView
-                key={focusTarget?.revision}
+                key={`${focusTarget?.revision ?? 0}:${readOnly}`}
                 token={session.accessToken}
+                readOnly={readOnly}
                 canLinkProjects={canView("project_hub")}
+                canViewPaymentRequests={canView("payment_requests")}
                 canInviteCalendarAudience={workspace.canInviteCalendarAudience === true}
                 events={workspace.calendarEvents}
-                createFromChat={calendarChatDraft}
+                createFromChat={readOnly ? undefined : calendarChatDraft}
                 tasks={workspace.tasks}
                 requests={linkedPaymentReferences}
                 onOpenTask={(taskId) => {
@@ -2922,8 +2948,8 @@ export function App() {
                 onCreate={handleCreateCalendarEvent}
                 onUpdate={handleUpdateCalendarEvent}
                 onCancel={handleCancelCalendarEvent}
-                onRespond={handleCalendarResponse}
-                onCreateTask={handleCreateTask}
+                onRespond={readOnly ? undefined : handleCalendarResponse}
+                onCreateTask={isSaasBuild() && !modulePermissions.tasks?.create ? undefined : handleCreateTask}
                 canCreatePaymentRequest={workspace.canCreatePaymentRequests}
                 onCreatePayment={handleCreateApproval}
                 focusEventId={focusTarget?.section === "calendar" ? focusTarget.entityId : undefined}
@@ -3080,6 +3106,11 @@ export function App() {
       /></Suspense> : null}
       {memoFocus?.userId === session.user.id ? <ChairmanMemosDialog key={session.user.id + ":" + (memoFocus.id ?? "list")} token={session.accessToken} userId={session.user.id}
         initialId={memoFocus.id} onClose={() => setMemoFocus(undefined)} /> : null}
+      {suggestionFocus?.userId === session.user.id ? <Suspense fallback={null}>
+        <LeadershipSuggestionsDialog key={`${session.user.id}:${suggestionFocus.id ?? ""}`}
+          token={session.accessToken} people={displayPeople} initialId={suggestionFocus.id}
+          onClose={() => setSuggestionFocus(undefined)} />
+      </Suspense> : null}
       {supportOpen ? (
         <Suspense fallback={null}>
         <SupportDialog

@@ -13,7 +13,7 @@ import secrets
 import stat
 import sys
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -61,6 +61,16 @@ PUBLIC_MODULES = frozenset(
         "employees",
     }
 )
+PROVISION_PROFILES = {
+    "documents-pilot": (
+        "calendar",
+        "employees",
+        "home",
+        "incoming_letters",
+        "tasks",
+        "team_overview",
+    ),
+}
 POLICY_FIELDS = frozenset(
     {
         "tenantId",
@@ -74,6 +84,8 @@ POLICY_FIELDS = frozenset(
         "issuedAt",
     }
 )
+DEFAULT_STORAGE_QUOTA_BYTES = 5_000_000_000
+MAX_STORAGE_QUOTA_BYTES = 9_007_199_254_740_991
 MAX_FILE_BYTES = 128 * 1024
 POLICY_AUDIT_TRANSITIONS = {
     "subscription.renewal_prepared": "subscription.renewed",
@@ -83,6 +95,14 @@ POLICY_AUDIT_TRANSITIONS = {
 
 class ProvisioningError(ValueError):
     """An actionable error that never contains credentials or signing material."""
+
+
+class PolicyOperationConflict(ProvisioningError):
+    """A competing operation or an existing organization prevents this operation."""
+
+
+class PolicyRevisionConflict(PolicyOperationConflict):
+    """The selected policy revision changed since it was last read."""
 
 
 def canonical_json(value: Any) -> bytes:
@@ -244,9 +264,12 @@ def trusted_keys(path: Path) -> dict[str, str]:
 
 
 def load_private_key(path: Path, passphrase_env: str) -> Ed25519PrivateKey:
-    password = os.environ.get(passphrase_env, "").encode("utf-8")
+    return unlock_private_key(path, os.environ.get(passphrase_env, "").encode("utf-8"))
+
+
+def unlock_private_key(path: Path, password: bytes) -> Ed25519PrivateKey:
     if len(password) < 16:
-        raise ProvisioningError("Signing passphrase environment variable needs at least 16 bytes")
+        raise ProvisioningError("Signing passphrase needs at least 16 bytes")
     try:
         key = serialization.load_pem_private_key(read_bytes(path), password=password)
     except (TypeError, ValueError) as error:
@@ -256,9 +279,30 @@ def load_private_key(path: Path, passphrase_env: str) -> Ed25519PrivateKey:
     return key
 
 
+def resolve_signer(
+    signer: Ed25519PrivateKey | None,
+    private_key: Path | None,
+    passphrase_env: str | None,
+) -> Ed25519PrivateKey:
+    if signer is not None and private_key is None and passphrase_env is None:
+        return signer
+    if signer is None and private_key is not None and passphrase_env is not None:
+        return load_private_key(private_key, passphrase_env)
+    raise ProvisioningError("Provide one unlocked key or one encrypted key with its passphrase")
+
+
+def validate_storage_quota(value: int) -> int:
+    if type(value) is not int or not 1 <= value <= MAX_STORAGE_QUOTA_BYTES:
+        raise ProvisioningError("Storage quota must be a positive whole number of bytes")
+    return value
+
+
 def validate_payload(payload: Any) -> dict[str, Any]:
-    if not isinstance(payload, dict) or set(payload) != POLICY_FIELDS:
+    # Old envelopes must be verified against their original payload without injecting defaults.
+    if not isinstance(payload, dict) or payload.keys() - {"storageQuotaBytes"} != POLICY_FIELDS:
         raise ProvisioningError("Policy payload has unexpected or missing fields")
+    if "storageQuotaBytes" in payload:
+        validate_storage_quota(payload["storageQuotaBytes"])
     try:
         if str(UUID(payload["tenantId"])) != payload["tenantId"]:
             raise ValueError
@@ -390,20 +434,21 @@ def provision(
     image: str,
     preview_image: str,
     key_id: str,
-    private_key: Path,
-    passphrase_env: str,
     public_keys: Path,
+    private_key: Path | None = None,
+    passphrase_env: str | None = None,
+    signer: Ed25519PrivateKey | None = None,
+    storage_quota_bytes: int = DEFAULT_STORAGE_QUOTA_BYTES,
     now: datetime | None = None,
 ) -> Path:
     root = external_path(output_root, existing=True)
     validate_slug(slug)
-    directory = external_path(root / slug, existing=False)
     instant = now or datetime.now(UTC)
     expiry = timestamp(expires_at)
     if expiry <= instant:
         raise ProvisioningError("New organizations need a future subscription expiry")
     trust = trusted_keys(public_keys)
-    key = load_private_key(private_key, passphrase_env)
+    key = resolve_signer(signer, private_key, passphrase_env)
     tenant_id = uuid4()
     identifier = tenant_id.hex
     payload = {
@@ -414,6 +459,7 @@ def provision(
         "productName": validate_name(product_name, limit=100),
         "subscriptionExpiresAt": utc_text(expiry),
         "enabledModules": sorted({"home", *enabled_modules}),
+        "storageQuotaBytes": validate_storage_quota(storage_quota_bytes),
         "revision": 1,
         "issuedAt": utc_text(instant),
     }
@@ -507,32 +553,49 @@ def provision(
         "at": utc_text(instant),
         "policySha256": hashlib.sha256(canonical_json(policy)).hexdigest(),
     }
-    write_bundle(
-        directory,
-        {
-            "compose.yaml": read_bytes(TEMPLATE),
-            ".env": env_content.encode("utf-8"),
-            "policy/saas-policy.json": canonical_json(policy) + b"\n",
-            "policy/trusted-public-keys.json": canonical_json(trust) + b"\n",
-            "audit.jsonl": canonical_json(audit) + b"\n",
-            "manifest.json": canonical_json(manifest) + b"\n",
-        },
-    )
+    with owner_operation_lock(
+        root / ".tenant-provision.lock", "Another organization is being added"
+    ):
+        if (root / slug).exists():
+            raise PolicyOperationConflict("An organization with this slug already exists")
+        directory = external_path(root / slug, existing=False)
+        for candidate in root.iterdir():
+            if not (candidate / "manifest.json").is_file():
+                continue
+            existing = read_tenant_policy(candidate, public_keys=public_keys)
+            if existing["origin"] == payload["origin"]:
+                raise PolicyOperationConflict("An organization with this hostname already exists")
+        write_bundle(
+            directory,
+            {
+                "compose.yaml": read_bytes(TEMPLATE),
+                ".env": env_content.encode("utf-8"),
+                "policy/saas-policy.json": canonical_json(policy) + b"\n",
+                "policy/trusted-public-keys.json": canonical_json(trust) + b"\n",
+                "audit.jsonl": canonical_json(audit) + b"\n",
+                "manifest.json": canonical_json(manifest) + b"\n",
+            },
+        )
     return directory
 
 
 @contextmanager
-def renewal_lock(directory: Path) -> Iterator[None]:
-    lock = directory / ".policy-renew.lock"
+def owner_operation_lock(lock: Path, conflict_message: str) -> Iterator[None]:
     try:
-        write_new(lock, b"Policy renewal in progress\n")
+        write_new(lock, b"Owner operation in progress\n")
     except FileExistsError as error:
-        raise ProvisioningError("Another renewal or configuration change is active") from error
+        raise PolicyOperationConflict(conflict_message) from error
     try:
         yield
     finally:
         no_links(lock)
         lock.unlink()
+
+
+def renewal_lock(directory: Path) -> AbstractContextManager[None]:
+    return owner_operation_lock(
+        directory / ".policy-renew.lock", "Another renewal or configuration change is active"
+    )
 
 
 def append_audit(directory: Path, event: dict[str, Any]) -> None:
@@ -554,7 +617,9 @@ def check_manifest(directory: Path, payload: dict[str, Any]) -> None:
         raise ProvisioningError("Policy does not match this tenant manifest")
 
 
-def check_audit_head(directory: Path, payload: dict[str, Any], envelope: dict[str, Any]) -> None:
+def check_audit_head(
+    directory: Path, payload: dict[str, Any], envelope: dict[str, Any], *, repair: bool = True
+) -> None:
     """Reject a replayed old policy and reconcile a replace interrupted before its final audit."""
     try:
         records = [
@@ -588,18 +653,49 @@ def check_audit_head(directory: Path, payload: dict[str, Any], envelope: dict[st
             and prepared["previousPolicySha256"] == latest["policySha256"]
             and prepared["policySha256"] == digest
         ):
-            append_audit(
-                directory,
-                {
-                    **prepared,
-                    "event": POLICY_AUDIT_TRANSITIONS[prepared["event"]],
-                    "recovered": True,
-                },
-            )
+            if repair:
+                append_audit(
+                    directory,
+                    {
+                        **prepared,
+                        "event": POLICY_AUDIT_TRANSITIONS[prepared["event"]],
+                        "recovered": True,
+                    },
+                )
             return
     except (KeyError, TypeError, ValueError, IndexError) as error:
         raise ProvisioningError("Tenant audit journal is invalid; inspect it first") from error
     raise ProvisioningError("Policy does not match the latest audited subscription revision")
+
+
+def load_tenant_bundle(
+    directory: Path,
+    public_keys: Path | None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, str]]:
+    trust = trusted_keys(directory / "policy" / "trusted-public-keys.json")
+    if public_keys is not None and trust != trusted_keys(public_keys):
+        raise ProvisioningError("Tenant public keys do not match the configured platform owners")
+    envelope = read_json(directory / "policy" / "saas-policy.json")
+    payload = verify_policy(envelope, trust)
+    check_manifest(directory, payload)
+    if public_keys is not None and directory.name != payload["slug"]:
+        raise ProvisioningError("Tenant directory does not match its signed slug")
+    return envelope, payload, trust
+
+
+def read_tenant_policy(tenant_dir: Path, *, public_keys: Path | None = None) -> dict[str, Any]:
+    directory = external_path(tenant_dir, existing=True)
+    envelope, payload, _ = load_tenant_bundle(directory, public_keys)
+    check_audit_head(directory, payload, envelope, repair=False)
+    return {"storageQuotaBytes": DEFAULT_STORAGE_QUOTA_BYTES, **payload}
+
+
+def check_expected_revision(payload: dict[str, Any], expected_revision: int | None) -> None:
+    if expected_revision is not None:
+        if type(expected_revision) is not int or expected_revision < 1:
+            raise ProvisioningError("Expected revision must be a positive integer")
+        if expected_revision != payload["revision"]:
+            raise PolicyRevisionConflict("Organization settings changed. Reload and try again")
 
 
 def publish_policy(
@@ -608,12 +704,11 @@ def publish_policy(
     updated: dict[str, Any],
     trust: dict[str, str],
     key_id: str,
-    private_key: Path,
-    passphrase_env: str,
+    signer: Ed25519PrivateKey,
     prepared_event: str,
 ) -> dict[str, Any]:
     completed_event = POLICY_AUDIT_TRANSITIONS[prepared_event]
-    envelope = sign_policy(updated, key_id, load_private_key(private_key, passphrase_env), trust)
+    envelope = sign_policy(updated, key_id, signer, trust)
     event = {
         "tenantId": updated["tenantId"],
         "keyId": key_id,
@@ -625,6 +720,7 @@ def publish_policy(
     }
     if prepared_event == "modules.configuration_prepared":
         event["enabledModules"] = updated["enabledModules"]
+        event["storageQuotaBytes"] = updated.get("storageQuotaBytes", DEFAULT_STORAGE_QUOTA_BYTES)
     path = directory / "policy" / "saas-policy.json"
     temporary = path.parent / (".policy-" + secrets.token_hex(12) + ".tmp")
     try:
@@ -647,17 +743,18 @@ def renew(
     expires_at: str | None = None,
     period: str | None = None,
     key_id: str,
-    private_key: Path,
-    passphrase_env: str,
+    private_key: Path | None = None,
+    passphrase_env: str | None = None,
+    signer: Ed25519PrivateKey | None = None,
+    expected_revision: int | None = None,
+    public_keys: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     directory = external_path(tenant_dir, existing=True)
     with renewal_lock(directory):
-        path = directory / "policy" / "saas-policy.json"
-        trust = trusted_keys(directory / "policy" / "trusted-public-keys.json")
-        previous = read_json(path)
-        payload = verify_policy(previous, trust)
-        check_manifest(directory, payload)
+        previous, payload, trust = load_tenant_bundle(directory, public_keys)
+        check_expected_revision(payload, expected_revision)
+        key = resolve_signer(signer, private_key, passphrase_env)
         check_audit_head(directory, payload, previous)
         instant = now or datetime.now(UTC)
         if (expires_at is None) == (period is None):
@@ -684,8 +781,7 @@ def renew(
             updated,
             trust,
             key_id,
-            private_key,
-            passphrase_env,
+            key,
             "subscription.renewal_prepared",
         )
 
@@ -696,16 +792,22 @@ def configure(
     enabled_modules: list[str] | None = None,
     add_modules: list[str] | None = None,
     remove_modules: list[str] | None = None,
+    storage_quota_bytes: int | None = None,
     key_id: str,
-    private_key: Path,
-    passphrase_env: str,
+    private_key: Path | None = None,
+    passphrase_env: str | None = None,
+    signer: Ed25519PrivateKey | None = None,
+    expected_revision: int | None = None,
+    public_keys: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     additions, removals = set(add_modules or []), set(remove_modules or [])
     if enabled_modules is not None and (additions or removals):
         raise ProvisioningError("Choose a replacement module list or add/remove operations")
-    if enabled_modules is None and not (additions or removals):
-        raise ProvisioningError("Choose a replacement module list or add/remove operations")
+    if storage_quota_bytes is not None:
+        validate_storage_quota(storage_quota_bytes)
+    if enabled_modules is None and not (additions or removals) and storage_quota_bytes is None:
+        raise ProvisioningError("Choose a module change or a new storage quota")
     requested = set(enabled_modules or []) | additions | removals
     if not requested <= PUBLIC_MODULES:
         raise ProvisioningError("Only public module keys can be configured")
@@ -715,32 +817,35 @@ def configure(
         raise ProvisioningError("A module cannot be both added and removed")
     directory = external_path(tenant_dir, existing=True)
     with renewal_lock(directory):
-        previous = read_json(directory / "policy" / "saas-policy.json")
-        trust = trusted_keys(directory / "policy" / "trusted-public-keys.json")
-        payload = verify_policy(previous, trust)
-        check_manifest(directory, payload)
+        previous, payload, trust = load_tenant_bundle(directory, public_keys)
+        check_expected_revision(payload, expected_revision)
+        key = resolve_signer(signer, private_key, passphrase_env)
         check_audit_head(directory, payload, previous)
         modules = (
             {"home", *enabled_modules}
             if enabled_modules is not None
             else ((set(payload["enabledModules"]) | additions) - removals)
         )
-        if modules == set(payload["enabledModules"]):
-            raise ProvisioningError("Module selection is unchanged")
+        quota_changed = storage_quota_bytes is not None and storage_quota_bytes != payload.get(
+            "storageQuotaBytes", DEFAULT_STORAGE_QUOTA_BYTES
+        )
+        if modules == set(payload["enabledModules"]) and not quota_changed:
+            raise ProvisioningError("Module selection and storage quota are unchanged")
         updated = {
             **payload,
             "enabledModules": sorted(modules),
             "revision": payload["revision"] + 1,
             "issuedAt": utc_text(now or datetime.now(UTC)),
         }
+        if quota_changed:
+            updated["storageQuotaBytes"] = storage_quota_bytes
         return publish_policy(
             directory,
             previous,
             updated,
             trust,
             key_id,
-            private_key,
-            passphrase_env,
+            key,
             "modules.configuration_prepared",
         )
 
@@ -764,18 +869,28 @@ def parser() -> argparse.ArgumentParser:
         "preview-image",
     ):
         create.add_argument("--" + name, required=True)
-    create.add_argument("--enabled-module", dest="enabled_modules", action="append", default=[])
+    module_selection = create.add_mutually_exclusive_group()
+    module_selection.add_argument("--profile", choices=PROVISION_PROFILES)
+    module_selection.add_argument(
+        "--enabled-module", dest="enabled_modules", action="append", default=[]
+    )
     create.add_argument("--trusted-keys", dest="public_keys", type=Path, required=True)
+    create.add_argument("--storage-quota-bytes", type=int, default=DEFAULT_STORAGE_QUOTA_BYTES)
+    preview = commands.add_parser("profile", help="Show the modules in a provisioning profile")
+    preview.add_argument("name", choices=PROVISION_PROFILES)
     extend = commands.add_parser("renew", help="Atomically advance one signed subscription")
     extend.add_argument("--tenant-dir", type=Path, required=True)
     renewal_period = extend.add_mutually_exclusive_group(required=True)
     renewal_period.add_argument("--expires-at")
     renewal_period.add_argument("--period", choices=("month", "year"))
-    change = commands.add_parser("configure", help="Sign a new public module configuration only")
+    change = commands.add_parser(
+        "configure", help="Sign changes to public modules or storage quota"
+    )
     change.add_argument("--tenant-dir", type=Path, required=True)
     change.add_argument("--enabled-module", dest="enabled_modules", action="append")
     change.add_argument("--add-module", dest="add_modules", action="append")
     change.add_argument("--remove-module", dest="remove_modules", action="append")
+    change.add_argument("--storage-quota-bytes", type=int)
     for command in (create, extend, change):
         command.add_argument("--key-id", required=True)
         command.add_argument("--private-key", type=Path, required=True)
@@ -793,14 +908,20 @@ def main(argv: list[str] | None = None) -> int:
             directory = create_owner_key(**arguments)
             print(f"Encrypted owner key and public key created in {directory}")
         elif command == "provision":
+            profile = arguments.pop("profile")
+            if profile is not None:
+                arguments["enabled_modules"] = list(PROVISION_PROFILES[profile])
             directory = provision(**arguments)
             print(f"Tenant bundle created in {directory}; no services were started")
+        elif command == "profile":
+            name = arguments["name"]
+            print(json.dumps({"name": name, "enabledModules": PROVISION_PROFILES[name]}, indent=2))
         elif command == "renew":
             payload = renew(**arguments)
             print(f"Subscription revision {payload['revision']} signed for {payload['tenantId']}")
         elif command == "configure":
             payload = configure(**arguments)
-            print(f"Module revision {payload['revision']} signed for {payload['tenantId']}")
+            print(f"Configuration revision {payload['revision']} signed for {payload['tenantId']}")
         else:
             directory = external_path(arguments["tenant_dir"], existing=True)
             payload = verify_policy(

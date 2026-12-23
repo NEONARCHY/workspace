@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { initialTasks, people } from "./test-fixtures/demo-data";
 import { changeField } from "./test-fixtures/rich-editor";
-import { render, mockServer, loginToWorkspace } from "./app-test-harness";
+import { render, mockServer, loginToWorkspace, response } from "./app-test-harness";
 import { focusWorkspaceDialog } from "./WorkspaceDialog";
 
 // Compile only the real workflows covered by this isolated suite.
@@ -131,13 +131,26 @@ describe("corporate workspace authentication alpha", () => {
     }
   });
 
-  it("shows filtered tasks in the calendar with their automatic chat beside the details", async () => {
-    mockServer();
+  it("shows filtered tasks and letter assignments in the calendar", async () => {
+    const server = mockServer();
+    const original = server.getMockImplementation()!;
+    const letterTitle = "Согласовать ответ на входящее письмо";
+    server.mockImplementation(async (input, options) => {
+      const base = await original(input, options);
+      if (!String(input).includes("/workspace/bootstrap")) return base;
+      const bootstrap = await base.json();
+      return response({ ...bootstrap, tasks: [...bootstrap.tasks, {
+        ...initialTasks[0]!, id: "letter-task", incomingDocumentId: "source-letter",
+        authorId: bootstrap.currentUser.id, title: letterTitle,
+      }] });
+    });
     render(<App />);
     await loginToWorkspace();
 
     fireEvent.click(screen.getByRole("button", { name: "Задачи" }));
     await waitFor(() => expect(document.querySelector(".view-switch")).not.toBeNull());
+    expect(screen.getByRole("tab", { name: /Мои письма/ })).toHaveTextContent("1");
+    expect(screen.queryByText(letterTitle)).not.toBeInTheDocument();
     fireEvent.click(within(document.querySelector(".view-switch")!).getByRole("button", { name: "Календарь" }));
     expect(screen.queryByText("Рабочий календарь")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Календарь задач" })).not.toBeInTheDocument();
@@ -154,7 +167,8 @@ describe("corporate workspace authentication alpha", () => {
       name: monthOffset < 0 ? "Предыдущий месяц задач" : "Следующий месяц задач",
     });
     for (let index = 0; index < Math.abs(monthOffset); index += 1) fireEvent.click(monthButton);
-    expect(document.querySelectorAll(".task-calendar-item")).toHaveLength(initialTasks.length);
+    expect(document.querySelectorAll(".task-calendar-item")).toHaveLength(initialTasks.length + 1);
+    expect(screen.getByRole("button", { name: `Открыть задачу: ${letterTitle}` })).toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", {
       name: `Открыть задачу: ${initialTasks[0]!.title}`,

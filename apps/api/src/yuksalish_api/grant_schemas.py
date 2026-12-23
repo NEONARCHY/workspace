@@ -161,14 +161,16 @@ class GrantSummary(ApiModel):
     description: str
     author_user_id: str | None
     initiator_user_id: str
-    workflow_version: Literal[1, 2]
+    workflow_version: Literal[1, 2, 3]
     launch_approved_at: datetime | None
     launch_approved_by_user_id: str | None
     assignee_id: str
     co_assignee_ids: list[str]
-    leader_user_id: str
-    chair_user_id: str
-    due_at: datetime
+    leader_user_id: str | None
+    chair_user_id: str | None
+    historical_participant_names: dict[str, str] | None = None
+    # Preserve the string contract for older desktop clients without inventing a date.
+    due_at: datetime | Literal[""]
     status: GrantStatus
     revision: int
     checklist: list[GrantChecklistItem]

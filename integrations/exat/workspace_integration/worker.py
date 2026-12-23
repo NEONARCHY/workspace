@@ -711,9 +711,13 @@ class DeliveryWorker:
             raise WorkspaceError("Итоговый PDF изменился. Отправка заблокирована.")
         if job.get("mailing"):
             return {
-                **self.receipt(job, "ready", "Подтверждённый пакет рассылки готов к постановке в очередь."),
+                **self.receipt(
+                    job, "ready", "Подтверждённый пакет рассылки готов к постановке в очередь."
+                ),
                 "autoSend": bool(
-                    (self.service.outgoing_settings.get("exat_send", {}) or {}).get("allow_real_send", False)
+                    (self.service.outgoing_settings.get("exat_send", {}) or {}).get(
+                        "allow_real_send", False,
+                    )
                 ),
             }
         self.prepared_handles[local_id] = self._prepare_compose(local_id)
@@ -910,7 +914,8 @@ class DeliveryWorker:
                         "kind": job["kind"], "letterId": job["letterId"],
                         "error_type": type(error).__name__, "detail": str(error)[:2000],
                         "traceback": traceback.format_exc()[-10000:],
-                        "recorded_at": datetime.now(UTC).isoformat(), "click_started": click_started,
+                        "recorded_at": datetime.now(UTC).isoformat(),
+                        "click_started": click_started,
                     })
             detail = (
                 str(error)

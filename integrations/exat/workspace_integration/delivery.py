@@ -203,7 +203,9 @@ def _webmail_click_once(page: Any, row: Any, fence: Callable[[], None]) -> bool:
         (control for control in controls if control.is_visible() and control.is_enabled()), None
     )
     if button is None:
-        raise WorkspaceError("Кнопка отправки Roundcube не найдена или недоступна. Отправка не начиналась.")
+        raise WorkspaceError(
+            "Кнопка отправки Roundcube не найдена или недоступна. Отправка не начиналась."
+        )
     if _webmail_confirmation(page).is_visible():
         raise WorkspaceError("Webmail уже показывает подтверждение другой отправки.")
     button.click(trial=True, timeout=10000)

@@ -23,6 +23,7 @@ SECURITY_WRITES = frozenset({
 PRIVATE_PATHS = (
     "/ai-referent", "/assistant", "/hisobot", "/monthly-reports", "/survey-analyses",
     "/telegram-access", "/telegram-notifications", "/members", "/project-imports",
+    "/incoming-letters", "/leadership-suggestions",
 )
 PermissionAction = TypeVar("PermissionAction", bound=str)
 
@@ -134,6 +135,7 @@ def settings_from_connection(connection: AsyncConnection) -> Settings | None:
 
 def license_permissions(
     connection: AsyncConnection, permissions: dict[str, dict[PermissionAction, bool]],
+    *, respect_subscription_write_lock: bool = True,
 ) -> dict[str, dict[PermissionAction, bool]]:
     settings = settings_from_connection(connection)
     if settings is None or not settings.saas_enabled:
@@ -141,7 +143,7 @@ def license_permissions(
     policy = current_tenant_policy(settings)
     if policy is None:
         raise TenantPolicyError("Organization policy is unavailable")
-    writable = policy.writable()
+    writable = not respect_subscription_write_lock or policy.writable()
     return {
         key: {action: allowed and key in policy.enabled_modules and (action == "view" or writable)
               for action, allowed in values.items()}

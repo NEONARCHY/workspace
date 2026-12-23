@@ -43,6 +43,8 @@
   transform: translateX(calc(-100% * 83 / 3058)) translateY(-8px);
 }
 
+.auth-brand.company-logo--internal { transform: translate(calc(100% * 16.5 / 1907), -8px); }
+
 .auth-kicker {
   margin: 0;
   color: var(--ws-link);

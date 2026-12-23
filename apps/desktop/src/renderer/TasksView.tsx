@@ -504,10 +504,11 @@ function TaskWorkspaceView(props: TasksViewProps) {
   }
 
   const deadlineNow = useTaskDeadlineClock(tasks);
+  const hidePersonalLetterTasks = props.separateLetterTasks && mode !== "calendar" && !planFilter;
   const planTasks = useMemo(() => tasksForPlan(
-    props.separateLetterTasks && !planFilter ? tasks.filter(task => !isPersonalIncomingTask(task, currentUserId)) : tasks,
+    hidePersonalLetterTasks ? tasks.filter(task => !isPersonalIncomingTask(task, currentUserId)) : tasks,
     plans, planFilter,
-  ), [tasks, plans, planFilter, props.separateLetterTasks, currentUserId]);
+  ), [tasks, plans, planFilter, hidePersonalLetterTasks, currentUserId]);
   const overdueNow = filter === "overdue" ? deadlineNow : undefined;
   const filteredTasks = useMemo(() => planTasks.filter((task) => {
       const matchesFilter = filter === "mine" ? isMyActiveTask(task, currentUserId)

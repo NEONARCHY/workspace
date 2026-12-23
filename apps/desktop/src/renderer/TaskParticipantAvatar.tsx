@@ -10,8 +10,9 @@ let closeActiveParticipantPopover: (() => void) | undefined;
 export const WorkingUserIdsContext = createContext<readonly string[]>([]);
 type ParticipantRole = "Постановщик" | "Исполнитель" | "Соисполнитель" | "Наблюдатель";
 
-export function TaskParticipantAvatar({ person, role, token }: {
+export function TaskParticipantAvatar({ person, fallbackName, role, token }: {
   readonly person?: WorkspacePerson;
+  readonly fallbackName?: string;
   readonly role: ParticipantRole;
   readonly token?: string;
 }) {
@@ -23,7 +24,7 @@ export function TaskParticipantAvatar({ person, role, token }: {
   const movePopoverRef = useRef<((clientX: number) => void) | null>(null);
   const closeTimer = useRef<number | undefined>(undefined);
   const suppressFocus = useRef(false);
-  const name = person?.name ?? "Сотрудник";
+  const name = person?.name ?? fallbackName ?? "Сотрудник";
   const cancelClose = () => window.clearTimeout(closeTimer.current);
   const close = useCallback(function closePopover() {
     window.clearTimeout(closeTimer.current);

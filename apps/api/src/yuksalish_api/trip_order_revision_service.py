@@ -16,6 +16,8 @@ from .hr_hiring_pdf import application_pdf
 from .hr_hiring_tables import hiring_signatures
 from .object_storage import ObjectStorage
 from .tables import hr_settings, trip_document_revisions, trip_request_actions, trip_requests, users
+from .trip_certificate import covers_subsidy
+from .trip_certificate_records import save_issued_people
 from .trip_document_service import _row, _verified
 from .trip_hr_pdf import TripDocumentSnapshot, hr_brief_pdf, hr_order_pdf
 from .trip_hr_service import _archive, live_snapshot
@@ -215,6 +217,8 @@ async def act_on_order_revision(
             resolution_at=datetime.fromisoformat(str(snapshot["resolutionAt"])),
             order_revision_stage=None, order_revision_snapshot={"completedBy": str(user.id)},
         )
+        if covers_subsidy(facts.expense_source, facts.brief_text):
+            await save_issued_people(connection, request_id, facts.employees, facts.chair)
         comment = f"Переоформлен приказ № {payload.order_number} {payload.order_series}"
     # No stage/status/finished_at changes, availability checks, calendar calls,
     # or replay of trip approval side effects belong in document correction.

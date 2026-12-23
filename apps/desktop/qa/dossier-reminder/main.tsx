@@ -15,7 +15,9 @@ import "../../src/renderer/workspace-inputs.css";
 import "../../src/renderer/workspace-field-borders.css";
 import "../../src/renderer/workspace-modal-backdrops.css";
 
-const initial: DossierReminder = { period: "2026-10", dueDate: "2026-10-25", due: true, status: "pending", respondedAt: null };
+const params = new URLSearchParams(location.search);
+const first = params.has("first");
+const initial: DossierReminder = { period: "2026-10", dueDate: "2026-10-25", due: !first, needsFirstSubmission: first, status: "pending", respondedAt: null };
 let reminder = initial;
 let failNextAnswer = false;
 let record: DossierDetail = {
@@ -38,13 +40,13 @@ window.fetch = async (input, init) => {
     if (init?.method === "PUT") {
       const payload = JSON.parse(String(init.body)) as Pick<DossierDetail, "fields" | "revision"> & { status: "draft" | "saved" };
       record = { ...record, ...payload, revision: record.revision + 1 };
-      if (payload.status === "saved") reminder = { ...initial, due: false, status: "updated", respondedAt: "2026-10-25T09:00:00Z" };
+      if (payload.status === "saved") reminder = { ...initial, due: false, needsFirstSubmission: false, status: "updated", respondedAt: "2026-10-25T09:00:00Z" };
     }
     value = record;
   } else return new Response("Synthetic lab: no external API requests", {status:403});
   return new Response(JSON.stringify(value), {headers:{"Content-Type":"application/json"}});
 };
-const dark = new URLSearchParams(location.search).get("theme") === "dark";
+const dark = params.get("theme") === "dark";
 document.documentElement.dataset.colorTheme = dark ? "dark" : "light";
 function Lab() {
   const [revision, setRevision] = useState(0);

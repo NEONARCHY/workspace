@@ -533,3 +533,96 @@ async def test_simultaneous_registrations_have_only_one_owner():
             ))
             await connection.execute(users.delete().where(users.c.id == owner))
         await engine.dispose()
+
+
+async def test_subsidy_certificate_visible_only_after_order_and_editable_by_hr(revision_trip):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from yuksalish_api.auth import require_user
+    from yuksalish_api.database import get_connection
+    from yuksalish_api.routers.trip_documents import router
+    from yuksalish_api.trip_certificate_records import trip_certificates
+
+    connection, actors, storage, request_id, _, _ = revision_trip
+    assert not (await get_trip_request(connection, actors["hr"], request_id)).has_travel_certificate
+    await connection.execute(update(trip_requests).where(trip_requests.c.id == request_id)
+                             .values(expense_source="Покрывается субсидия"))
+    summary = await get_trip_request(connection, actors["hr"], request_id)
+    assert summary.has_travel_certificate and summary.can_edit_travel_certificate
+    assert not (await get_trip_request(
+        connection, actors["owner"], request_id,
+    )).can_edit_travel_certificate
+
+    actor = actors["outsider"]
+    app = FastAPI()
+    app.state.object_storage = storage
+    app.include_router(router)
+    app.dependency_overrides[require_user] = lambda: actor
+
+    async def dependency():
+        yield connection
+
+    app.dependency_overrides[get_connection] = dependency
+    path = f"/trip-requests/{request_id}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.get(f"{path}/certificate")).status_code == 404
+        actor = actors["owner"]
+        initial = await client.get(f"{path}/certificate")
+        assert initial.status_code == 200 and initial.headers["cache-control"] == "no-store"
+        draft = initial.json()
+        assert draft["revision"] == 0 and len(draft["marks"]) == 3
+        assert (await client.put(f"{path}/certificate", json=draft)).status_code == 403
+        actor = actors["hr"]
+        draft["marks"][0]["arrivalPlace"] = "Тестовый пункт"
+        saved = await client.put(f"{path}/certificate", json=draft)
+        assert saved.json()["revision"] == 1
+        assert (await client.put(f"{path}/certificate", json=draft)).status_code == 409
+        count = await connection.scalar(select(func.count()).select_from(trip_certificates).where(
+            trip_certificates.c.request_id == request_id,
+        ))
+        assert count == 1
+        downloaded = await client.get(f"{path}/documents/certificate")
+        assert downloaded.status_code == 200 and downloaded.content.startswith(b"PK")
+        assert downloaded.headers["cache-control"] == "no-store"
+        assert "wordprocessingml" in downloaded.headers["content-type"]
+        await connection.execute(update(trip_requests).where(trip_requests.c.id == request_id)
+                                 .values(order_pdf_key="qa-reissued", order_number="502-WS"))
+        assert (await client.put(f"{path}/certificate", json=saved.json())).status_code == 409
+        latest = (await client.get(f"{path}/certificate")).json()
+        assert latest["marks"][0]["arrivalPlace"] == "Тестовый пункт"
+        await connection.execute(update(hr_settings).where(hr_settings.c.id == 1)
+                                 .values(hr_user_id=actors["replacement"].id))
+        assert (await client.put(f"{path}/certificate", json=latest)).status_code == 404
+        actor = actors["replacement"]
+        assert (await client.put(f"{path}/certificate", json=latest)).status_code == 200
+        await connection.execute(update(trip_requests).where(trip_requests.c.id == request_id)
+                                 .values(status="annulled"))
+        assert (await client.get(f"{path}/documents/certificate")).status_code == 404
+
+
+async def test_subsidy_order_creation_freezes_issuer_and_travellers(revision_trip):
+    from yuksalish_api.trip_actions_service import perform_trip_action
+    from yuksalish_api.trip_certificate_service import certificate
+
+    connection, actors, storage, request_id, original, _ = revision_trip
+    await connection.execute(update(trip_requests).where(trip_requests.c.id == request_id).values(
+        signed_brief_key="qa-old-order", signed_brief_sha256=hashlib.sha256(original).hexdigest(),
+        expense_source="Subsidiya mablag\u02bblari", stage="manager_approval", status="running",
+        order_pdf_key=None, order_pdf_sha256=None, order_number=None, order_issued_at=None,
+        order_year=None, order_signer_user_id=None, finished_at=None,
+    ))
+    assert not (await get_trip_request(
+        connection, actors["chair"], request_id,
+    )).has_travel_certificate
+    result = await perform_trip_action(
+        connection, actors["chair"], storage, request_id, TripActionRequest(action="approve"),
+    )
+    assert result.has_order_pdf and result.has_travel_certificate
+    await connection.execute(update(users).where(users.c.id.in_(
+        (actors["chair"].id, actors["owner"].id),
+    )).values(full_name="Changed after order"))
+    front, state = await certificate(connection, actors["hr"], request_id)
+    assert front.number == result.order_number
+    assert front.people == ["Synthetic owner"] and front.chair == "Synthetic chair"
+    assert state.revision == 0 and all(not mark.departure_place for mark in state.marks)

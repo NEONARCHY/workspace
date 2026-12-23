@@ -26,6 +26,19 @@ it("reclaims the header and keeps every event in its day instead of a two-entry 
   fireEvent.click(last);
   expect(screen.getByRole("dialog", { name: "Полная запись 9" })).toBeInTheDocument();
 });
+it("keeps an existing event available in the read-only pilot calendar", () => {
+  const event = sampleEvent("Планёрка пилота", { canEdit: true, canRespond: true });
+  render(<FluentProvider theme={workspaceTheme}><CalendarView events={[event]} people={[]} currentUserId="me"
+    focusEventId={event.id} readOnly canViewPaymentRequests={false}
+    onCreate={vi.fn()} onUpdate={vi.fn()} onCancel={vi.fn()} onCreateTask={vi.fn()} /></FluentProvider>);
+
+  const details = within(screen.getByRole("dialog", { name: event.title }));
+  expect(details.getByText("Внутренние задачи")).toBeInTheDocument();
+  expect(details.queryByText("Заявки на оплату")).not.toBeInTheDocument();
+  expect(details.queryByRole("button", { name: /изменить|отменить событие|внутренняя задача/i })).not.toBeInTheDocument();
+  expect(screen.queryByText("Новое событие")).not.toBeInTheDocument();
+});
+
 it("reserves only two layout rows and reveals a stable 3px day scrollbar on hover or keyboard focus", () => {
   const css = readFileSync("src/renderer/calendar-ux.css", "utf8");
   expect(css).not.toContain("grid-row: 3");

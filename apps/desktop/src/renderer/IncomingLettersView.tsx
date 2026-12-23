@@ -1,9 +1,10 @@
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { Input } from "./WorkspaceInput";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
-  EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage, WorkspaceDepartment, WorkspacePerson,
+  DocumentRegistryDirection, EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage,
+  WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
 import {
   addEdoIncomingAssignment, completeEdoIncomingLetter, downloadEdoIncomingAttachment,
@@ -52,11 +53,29 @@ interface IncomingLettersViewProps {
   readonly canEdit: boolean;
   readonly focusLetterId?: number;
   readonly canManageAccess?: boolean;
+  readonly manualRegistry?: boolean;
+  readonly canRegister?: boolean;
   readonly onOpenTask?: (taskId: string) => Promise<void>;
 }
 
 export function IncomingLettersView(props: IncomingLettersViewProps) {
   const [source, setSource] = useState<"workspace" | "edo">(() => props.focusLetterId ? "edo" : "workspace");
+  const [direction, setDirection] = useState<DocumentRegistryDirection>("incoming");
+  const registryId = useId();
+  if (props.manualRegistry) return <div className="incoming-workspace incoming-workspace--manual">
+    <TabList className="incoming-workspace-tabs" aria-label="Журналы документооборота" selectedValue={direction}
+      onTabSelect={(_, data) => setDirection(data.value === "outgoing" ? "outgoing" : "incoming")}>
+      <Tab id={`${registryId}-incoming-tab`} aria-controls={`${registryId}-incoming-panel`} value="incoming">Входящие</Tab>
+      <Tab id={`${registryId}-outgoing-tab`} aria-controls={`${registryId}-outgoing-panel`} value="outgoing">Исходящие</Tab>
+    </TabList>
+    {(["incoming", "outgoing"] as const).map(tab =>
+      <div className="incoming-workspace-panel" key={tab} id={`${registryId}-${tab}-panel`} role="tabpanel"
+        aria-labelledby={`${registryId}-${tab}-tab`} hidden={direction !== tab}>
+        {direction === tab ? <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments}
+          onOpenTask={props.onOpenTask} direction={tab} canRegister={props.canRegister} /> : null}
+      </div>
+    )}
+  </div>;
   return <div className="incoming-workspace">
     <TabList className="incoming-workspace-tabs" aria-label="Источник входящих писем" selectedValue={source}
       onTabSelect={(_, data) => setSource(data.value === "edo" ? "edo" : "workspace")}>

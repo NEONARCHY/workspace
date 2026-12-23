@@ -187,7 +187,7 @@ export function ChairmanMemosDialog({ token, userId, initialId, onClose }: {
                 {selected.completedAt ? <p>Выполнено главным бухгалтером {date(selected.completedAt)}</p> : null}
               </section> : null}
               <div className="memo-paper">
-                <div className="memo-paper-brand"><span>HARAKAT</span><CompanyLogo tone="color" /><span>MOVEMENT</span></div>
+                <div className="memo-paper-brand"><span>HARAKAT</span><CompanyLogo tone="auto" /><span>MOVEMENT</span></div>
                 <div className="memo-recipient">{paper?.recipient_label ?? "“Yuksalish” harakati raisi"}<br /><strong>{paper?.recipient ?? selected?.chairName ?? context?.chairName}</strong></div>
                 <h3>{paper?.heading ?? "BILDIRGI"}</h3>
                 {editing ? <Field label="Текст билдирги" required hint={`${body.length.toLocaleString("ru-RU")} / 20 000 знаков`}>

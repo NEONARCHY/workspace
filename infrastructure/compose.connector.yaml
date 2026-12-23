@@ -20,8 +20,16 @@ services:
     tmpfs:
       - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
     networks: [backend]
+    environment:
+      YUKSALISH_OFFICE_PREVIEW_SOCKET: /run/office-preview/preview.sock
+    volumes:
+      - office-preview-socket:/run/office-preview:ro
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      office-preview:
         condition: service_healthy
     healthcheck:
       test:

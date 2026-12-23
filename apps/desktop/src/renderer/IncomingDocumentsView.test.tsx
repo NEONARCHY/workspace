@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FluentProvider } from "@fluentui/react-components";
 import { disposeTabster, getTabster } from "tabster";
@@ -7,10 +7,11 @@ import { workspaceTheme } from "./workspace-theme";
 import { IncomingLettersView } from "./IncomingLettersView";
 import { mockVisibleWindowLayout } from "./test-fixtures/visible-window";
 import * as dates from "./date-time-format";
-import { acceptWorkspaceTaskResult, assignIncomingDocument, downloadIncomingDocumentFile, loadEdoIncomingLetters, loadIncomingDocument, loadIncomingDocuments, loadProfileAvatar, loadTaskHistory, submitWorkspaceTaskResult, uploadWorkspaceAttachment } from "./workspace-api";
+import { acceptWorkspaceTaskResult, assignIncomingDocument, downloadIncomingDocumentFile, loadEdoIncomingLetters, loadIncomingDocument, loadIncomingDocuments, loadProfileAvatar, loadTaskHistory, registerDocument, submitWorkspaceTaskResult, uploadWorkspaceAttachment } from "./workspace-api";
+import { acceptWorkspaceRuntime, clearWorkspaceRuntime, markRuntimeReadOnly } from "./workspace-runtime";
 
 vi.mock("./workspace-api", () => ({
-  loadIncomingDocuments: vi.fn(), loadIncomingDocument: vi.fn(), assignIncomingDocument: vi.fn(),
+  loadIncomingDocuments: vi.fn(), loadIncomingDocument: vi.fn(), assignIncomingDocument: vi.fn(), registerDocument: vi.fn(),
   loadTaskHistory: vi.fn().mockResolvedValue({ events: [], historyComplete: true }),
   downloadIncomingDocumentFile: vi.fn(), previewIncomingDocumentFile: vi.fn(),
   loadEdoIncomingLetters: vi.fn(), loadEdoIncomingLetter: vi.fn(), addEdoIncomingAssignment: vi.fn(),
@@ -83,6 +84,8 @@ describe("Workspace incoming document workflow", () => {
     cleanup();
     const tabster = getTabster(window);
     if (tabster) disposeTabster(tabster, true);
+    vi.unstubAllEnvs();
+    clearWorkspaceRuntime();
     vi.restoreAllMocks();
   });
 
@@ -92,6 +95,74 @@ describe("Workspace incoming document workflow", () => {
     expect(loadEdoIncomingLetters).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Письма из ЭДО" }));
     await waitFor(() => expect(loadEdoIncomingLetters).toHaveBeenCalled());
+  });
+
+  it("registers a ready outgoing document with files, preserving the operation on an exact retry", async () => {
+    const outgoing: IncomingDocumentDetail = {
+      ...detail,
+      document: { ...detail.document, id: "document-out", direction: "outgoing", number: "OUT-8", subject: "Ответ на запрос",
+        sender: "Фонд", registrationDate: "2026-12-18", source: "workspace_outgoing", filesExpected: false, canAssign: false },
+    };
+    vi.mocked(loadIncomingDocuments).mockResolvedValue({ documents: [], total: 0, offset: 0, limit: 30, canRegister: true });
+    vi.mocked(loadIncomingDocument).mockResolvedValue(outgoing);
+    vi.mocked(registerDocument).mockRejectedValueOnce(new Error("Соединение потеряно"))
+      .mockRejectedValueOnce(new Error("Соединение потеряно")).mockResolvedValue(outgoing);
+    render(<FluentProvider theme={workspaceTheme}><IncomingLettersView token="qa-token" people={people}
+      currentUserId="author" canEdit manualRegistry canRegister focusLetterId={17} /></FluentProvider>);
+
+    expect(screen.getByRole("tab", { name: "Входящие" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Письма из ЭДО" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Исходящие" }));
+    await waitFor(() => expect(loadIncomingDocuments).toHaveBeenLastCalledWith(
+      "qa-token", "", "all", 0, expect.any(AbortSignal), false, "outgoing",
+    ));
+    expect(loadEdoIncomingLetters).not.toHaveBeenCalled();
+    expect(screen.queryByText("Исполнение")).not.toBeInTheDocument();
+    clickWithFocus(await screen.findByRole("button", { name: "Зарегистрировать письмо" }));
+    const dialog = await screen.findByRole("dialog", { name: "Зарегистрировать исходящее" });
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText(/Исходящий номер/), { target: { value: "OUT-8" } });
+    fireEvent.change(form.getByLabelText(/Дата регистрации/), { target: { value: "2026-12-18" } });
+    fireEvent.change(form.getByLabelText(/Тема письма/), { target: { value: "Запрос" } });
+    fireEvent.change(form.getByLabelText(/Организация-получатель/), { target: { value: "Фонд" } });
+    const file = new File(["Текст готового письма"], "Ответ.txt", { type: "text/plain" });
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, { target: { files: [file] } });
+    expect(form.getByText("Ответ.txt")).toBeInTheDocument();
+    const submit = form.getByRole("button", { name: "Зарегистрировать" });
+    fireEvent.click(submit);
+    expect(await form.findByText("Соединение потеряно")).toBeInTheDocument();
+    fireEvent.click(submit);
+    expect(await form.findByText("Соединение потеряно")).toBeInTheDocument();
+    const first = vi.mocked(registerDocument).mock.calls[0]?.[1];
+    expect(first).toEqual({ operationId: expect.any(String), direction: "outgoing", number: "OUT-8",
+      subject: "Запрос", counterparty: "Фонд", registrationDate: "2026-12-18" });
+    expect(vi.mocked(registerDocument).mock.calls[1]?.[1]).toEqual(first);
+
+    fireEvent.change(form.getByLabelText(/Тема письма/), { target: { value: "Ответ на запрос" } });
+    fireEvent.click(submit);
+    expect(await screen.findByRole("heading", { name: "Ответ на запрос" })).toBeInTheDocument();
+    expect(vi.mocked(registerDocument).mock.calls[2]?.[1].operationId).not.toBe(first?.operationId);
+    expect(vi.mocked(registerDocument).mock.calls[2]?.[2]).toEqual([file]);
+    expect(screen.getByText("18.12.2026")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Открыть original.pdf" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Назначить исполнение" })).not.toBeInTheDocument();
+  });
+
+  it("keeps registered letters and original attachments visible when the subscription expires", async () => {
+    vi.stubEnv("VITE_WORKSPACE_SAAS", "true");
+    acceptWorkspaceRuntime({ deploymentMode: "saas", tenant: { id: "pilot", slug: "pilot", origin: "https://pilot.example.test" },
+      branding: { productName: "Тест", companyName: "Пилот", logoUrl: null }, serverNow: "2026-12-18T10:00:00Z",
+      subscriptionExpiresAt: null, readOnly: false, entitledModules: ["incoming_letters"], revision: 1 });
+    vi.mocked(loadIncomingDocuments).mockResolvedValue({ documents: [detail.document], total: 1, offset: 0, limit: 30, canRegister: true });
+    render(<FluentProvider theme={workspaceTheme}><IncomingLettersView token="qa-token" people={people}
+      currentUserId="author" canEdit manualRegistry canRegister /></FluentProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /№ QA-1/ }));
+    expect(await screen.findByRole("button", { name: "Назначить исполнение" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Зарегистрировать письмо" })).toBeInTheDocument();
+    act(() => markRuntimeReadOnly());
+    expect(screen.queryByRole("button", { name: "Зарегистрировать письмо" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Назначить исполнение" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Открыть original.pdf" })).toBeInTheDocument();
   });
 
   it("does not redraw the registry rows while a search query is being typed", async () => {

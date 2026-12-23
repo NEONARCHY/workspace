@@ -55,6 +55,18 @@
         "workspace.leaves.read",
         "workspace.grants.read",
         "workspace.calendar.events.read",
+        "workspace.people.read",
+        "workspace.tasks.write",
+        "workspace.payments.write",
+        "workspace.messenger.write",
+        "workspace.absences.write",
+        "workspace.leaves.write",
+        "workspace.trips.write",
+        "workspace.referent.write",
+        "workspace.mail.send",
+        "workspace.projects.write",
+        "workspace.grants.write",
+        "workspace.calendar.write",
         "offline_access"
       ]
     },

@@ -31,6 +31,18 @@ class ApprovalArchiveCounts(ApiModel):
     cancelled: int = 0
 
 
+class PaymentArchiveYearTotal(ApiModel):
+    year: int
+    status: Literal["completed", "cancelled"]
+    currency: str
+    amount: str
+
+
+class PaymentArchiveYears(ApiModel):
+    current_year: int
+    totals: list[PaymentArchiveYearTotal]
+
+
 class WorkspaceApprovalArchiveCounts(ApiModel):
     payments: ApprovalArchiveCounts
     trips: ApprovalArchiveCounts
@@ -277,6 +289,12 @@ class MessageQuote(ApiModel):
     def valid_unicode(cls, value: str) -> str:
         value.encode("utf-16-le")
         return value
+
+
+class MessageReadReceiptResponse(ApiModel):
+    user_id: str
+    name: str
+    read_at: datetime
 
 
 class ChatMessageResponse(ApiModel):
@@ -1505,6 +1523,8 @@ class TripRequestResponse(ApiModel):
     order_number: str | None = None
     order_issued_at: datetime | None = None
     has_order_pdf: bool = False
+    has_travel_certificate: bool = False
+    can_edit_travel_certificate: bool = False
     stage: TripStage
     stage_label: str
     status: TripStatus
@@ -1764,6 +1784,7 @@ NotificationKind = Literal[
     "zoom",
     "hisobot",
     "support",
+    "leadership_suggestion",
     "birthday",
     "feed",
 ]
@@ -2009,6 +2030,7 @@ class WorkspaceBootstrapResponse(ApiModel):
     can_create_payment_requests: bool
     can_invite_calendar_audience: bool = False
     can_reopen_completed_tasks: bool = False
+    owner_console_url: str | None = None
     people: list[PersonResponse]
     departments: list["WorkspaceDepartmentResponse"]
     positions: list[WorkflowPositionResponse]

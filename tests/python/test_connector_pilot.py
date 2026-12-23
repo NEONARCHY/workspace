@@ -28,7 +28,9 @@ from yuksalish_api.auth_service import encrypt_totp_secret, generate_totp, hash_
 from yuksalish_api.connector.app import create_connector_app
 from yuksalish_api.connector.config import ConnectorSettings, PilotSettings
 from yuksalish_api.connector.contracts import (
+    ACTION_SCOPES,
     ALL_SCOPES,
+    EXTRA_READ_SCOPES,
     MODULE_READ_SCOPES,
     MODULE_TOOLS,
     TOOL_SPECS,
@@ -37,7 +39,14 @@ from yuksalish_api.connector.contracts import (
 from yuksalish_api.connector.oauth import digest
 from yuksalish_api.connector.pilot import CSRF, PREFIX, Limiter, create_pilot_app
 from yuksalish_api.connector.read_model import ConnectorError, excerpt
-from yuksalish_api.connector.tables import codes, grants, requests, tokens
+from yuksalish_api.connector.tables import (
+    action_receipts,
+    codes,
+    grants,
+    requests,
+    tokens,
+    workspace_events,
+)
 from yuksalish_api.grant_tables import grant_requests
 from yuksalish_api.repository import _task_access_row
 from yuksalish_api.tables import (
@@ -350,6 +359,12 @@ async def scenario(*, remote=False, self_service=False):
                 .all()
             )
             await c.execute(delete(tokens).where(tokens.c.grant_id.in_(owned_grants)))
+            await c.execute(delete(workspace_events).where(
+                workspace_events.c.grant_id.in_(owned_grants),
+            ))
+            await c.execute(delete(action_receipts).where(
+                action_receipts.c.user_id.in_(people.values()),
+            ))
             await c.execute(delete(codes).where(codes.c.grant_id.in_(owned_grants)))
             await c.execute(delete(grants).where(grants.c.user_id.in_(people.values())))
             await c.execute(
@@ -435,8 +450,9 @@ async def authorize(client, settings, username, scopes, kind="rest"):
         )
         assert response.status_code == 303
         page = await client.get(response.headers["location"])
-    assert "Согласие на чтение" in page.text
-    for scope in MODULE_READ_SCOPES.keys() & set(scopes):
+    assert "Доступ Claude к Workspace" in page.text
+    optional_scopes = MODULE_READ_SCOPES.keys() | ACTION_SCOPES.keys() | EXTRA_READ_SCOPES.keys()
+    for scope in optional_scopes & set(scopes):
         checkbox = re.search(r'<input[^>]+value="' + re.escape(scope) + r'"[^>]*>', page.text)
         assert checkbox and "checked" not in checkbox[0]
     response = await client.post(
@@ -756,7 +772,10 @@ def test_mcp_sdk_tools_and_audience():
             _event_ids,
             _engine,
         ):
-            legacy_scopes = ALL_SCOPES - MODULE_READ_SCOPES.keys()
+            legacy_scopes = (
+                ALL_SCOPES - MODULE_READ_SCOPES.keys()
+                - ACTION_SCOPES.keys() - EXTRA_READ_SCOPES.keys()
+            )
             token, _ = await grant(client, settings, names["manager"], sorted(legacy_scopes), "mcp")
             assert (
                 await client.get(
@@ -954,7 +973,10 @@ def test_mcp_opt_in_modules_share_live_workspace_visibility():
             scenario() as (_, client, settings, people, names, _, event_ids, engine),
             module_records(engine, people) as (records, hidden_event, tag, marker),
         ):
-            token, _ = await grant(client, settings, names["employee"], sorted(ALL_SCOPES), "mcp")
+            token, _ = await grant(
+                client, settings, names["employee"],
+                sorted(ALL_SCOPES - ACTION_SCOPES.keys() - EXTRA_READ_SCOPES.keys()), "mcp",
+            )
             client.headers["Authorization"] = "Bearer " + token["access_token"]
             business = (
                 approval_requests, project_hub_projects, project_hub_workstreams,
@@ -991,6 +1013,9 @@ def test_mcp_opt_in_modules_share_live_workspace_visibility():
                         assert hidden_event not in {item["id"] for item in body["data"]}
                         continue
                     expected = {records[method][0]}
+                    if method == "grants":
+                        # A grant participant can read the register, including the other grant.
+                        expected.update(records[method])
                     if method == "payments":
                         expected.add(records[method][2])
                         payment = next(
@@ -1110,7 +1135,7 @@ def test_discovery_invalid_authorization_and_concurrent_exchange():
             for changed in [
                 {"redirect_uri": "https://untrusted.invalid/callback"},
                 {"client_id": "unknown-client"},
-                {"scope": "workspace.tasks.write"},
+                {"scope": "workspace.unregistered.write"},
                 {"code_challenge_method": "plain"},
                 {"resource": "https://untrusted.invalid"},
             ]:
@@ -1492,7 +1517,7 @@ def test_every_employee_can_self_connect_without_shared_secret_and_remains_isola
                 {"redirect_uris": ["https://claude.ai/api/mcp/auth_callback/extra"]},
                 {"redirect_uris": [settings.connector_redirect_uri, "http://localhost/callback"]},
                 {"token_endpoint_auth_method": "client_secret_post"},
-                {"scope": "workspace.tasks.write"},
+                {"scope": "workspace.unregistered.write"},
             ]:
                 assert (
                     await client.post("/register", json={**registration, **invalid})

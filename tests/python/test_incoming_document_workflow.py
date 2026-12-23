@@ -7,9 +7,10 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from test_saas_policy import signed_tenant as signed_tenant
 from yuksalish_api.ai_referent_files_service import store_packet_file
 from yuksalish_api.ai_referent_incoming_service import sync_incoming_letters
 from yuksalish_api.ai_referent_schemas import (
@@ -18,10 +19,12 @@ from yuksalish_api.ai_referent_schemas import (
 )
 from yuksalish_api.auth import issue_access_token, load_authenticated_user
 from yuksalish_api.events import WorkspaceEventBus
+from yuksalish_api.incoming_document_service import WORKSPACE_AGENT
 from yuksalish_api.incoming_document_tables import incoming_document_executions as executions
 from yuksalish_api.main import create_app
 from yuksalish_api.object_storage import InMemoryObjectStorage, ObjectStorageError
 from yuksalish_api.repository import delete_task
+from yuksalish_api.saas_transactions import install_tenant_transaction_fence
 from yuksalish_api.seed import seed_demo_data
 from yuksalish_api.settings import Settings
 from yuksalish_api.tables import (
@@ -47,6 +50,12 @@ def anyio_backend():
 
 class SnapshotStorage(InMemoryObjectStorage):
     fail_copy = False
+    fail_put = False
+
+    async def put(self, key: str, content: bytes, content_type: str) -> None:
+        await super().put(key, content, content_type)
+        if self.fail_put:
+            raise ObjectStorageError("Synthetic upload failure")
 
     async def copy(self, source_key: str, target_key: str) -> None:
         await super().copy(source_key, target_key)
@@ -108,10 +117,13 @@ async def scenario():
             yield client, engine, storage, ids, source_id, file, headers, payload, agent
         finally:
             async with engine.begin() as connection:
+                owned = or_(incoming.c.agent_id == agent, (
+                    (incoming.c.agent_id == WORKSPACE_AGENT) & or_(*(
+                        incoming.c.external_id.startswith(f"{user_id}:") for user_id in ids.values()
+                    ))
+                ))
                 linked = (await connection.execute(select(executions.c.task_id).where(
-                    executions.c.source_id.in_(select(incoming.c.id).where(
-                        incoming.c.agent_id == agent,
-                    )),
+                    executions.c.source_id.in_(select(incoming.c.id).where(owned)),
                 ))).scalars().all()
                 await connection.execute(delete(executions).where(
                     executions.c.task_id.in_(linked),
@@ -120,11 +132,9 @@ async def scenario():
                 for task_id in linked:
                     await delete_task(connection, author, task_id)
                 await connection.execute(delete(ai_referent_files).where(
-                    ai_referent_files.c.owner_id.in_(select(incoming.c.id).where(
-                        incoming.c.agent_id == agent,
-                    )),
+                    ai_referent_files.c.owner_id.in_(select(incoming.c.id).where(owned)),
                 ))
-                await connection.execute(delete(incoming).where(incoming.c.agent_id == agent))
+                await connection.execute(delete(incoming).where(owned))
                 await connection.execute(delete(ai_referent_agents).where(
                     ai_referent_agents.c.agent_id == agent,
                 ))
@@ -402,3 +412,169 @@ async def test_source_files_are_scoped_checked_and_explicitly_reviewed(scenario)
     confirmed = {**payload, "fileIds": [item["id"] for item in refreshed["files"]]}
     assert (await client.post(path + "/execution", headers=headers("author"),
                               json=confirmed)).status_code == 200
+
+
+async def test_customer_manual_registration_and_expiry(scenario, signed_tenant, monkeypatch):
+    standalone, engine, storage, ids, legacy, _, standalone_headers, assignment, _ = scenario
+    settings, license_payload, _, write_policy = signed_tenant
+    modules = [key for key in license_payload["enabledModules"] if key != "messenger"]
+    modules.append("incoming_letters")
+    write_policy({"enabledModules": modules})
+    tenant_engine = create_async_engine(engine.url)
+    install_tenant_transaction_fence(tenant_engine, settings)
+    app = create_app(settings)
+    app.state.database_engine = tenant_engine
+    app.state.object_storage = storage
+    app.state.event_bus = WorkspaceEventBus()
+    base = "/api/v1/incoming-documents"
+
+    def headers(name):
+        token = issue_access_token(ids[name], settings.auth_signing_key)
+        return {"Authorization": "Bearer " + token}
+
+    fields = {
+        "operation_id": str(uuid4()), "direction": "incoming", "number": "2026/QA-01",
+        "counterparty": "Synthetic office", "registration_date": "2026-12-19",
+        "subject": "Manual registration",
+    }
+
+    def multipart(values, *files):
+        return [(key, (None, value)) for key, value in values.items()] + [
+            ("files", file) for file in files
+        ]
+
+    async with engine.begin() as connection:
+        await connection.execute(insert(module_access_rules).values(
+            id=uuid4(), subject_type="user", subject_key=str(ids["co"]),
+            module_key="incoming_letters", permissions={"create": True},
+            created_by_user_id=ids["author"], created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+        ))
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url=license_payload["origin"],
+        ) as client:
+            assert (await client.get("/api/v1/incoming-letters",
+                                     headers=headers("author"))).status_code == 403
+            assert (await client.get(f"{base}/{legacy}",
+                                     headers=headers("author"))).status_code == 404
+            assert (await client.post(base, files=multipart(fields),
+                                      headers=headers("stranger"))).status_code == 403
+            assert (await standalone.post(base, files=multipart(fields),
+                                           headers=standalone_headers("author"))).status_code == 404
+            bad_date = await client.post(base, headers=headers("co"), files=multipart({
+                **fields, "registration_date": "0",
+            }))
+            assert bad_date.status_code == 422
+            source_files = (
+                ("metadata.json", b'{"manual":true}', "application/json"),
+                ("letter.pdf", b"%PDF-local", "application/pdf"),
+            )
+            responses = await asyncio.gather(*[
+                client.post(base, files=multipart(fields, *source_files), headers=headers("co"))
+                for _ in range(2)
+            ])
+            assert [result.status_code for result in responses] == [201, 201]
+            detail = responses[0].json()
+            assert detail == responses[1].json()
+            record = detail["document"]
+            assert record["registrationDate"] == fields["registration_date"]
+            assert record["direction"] == "incoming" and record["canAssign"] is False
+            assert {file["name"] for file in detail["files"]} == {"metadata.json", "letter.pdf"}
+            source_id = record["id"]
+            until_assigned = await client.get(base, headers=headers("assignee"))
+            assert until_assigned.json()["canRegister"] is False
+            assert until_assigned.json()["total"] == 0
+            denied = await client.get(f"{base}/{source_id}", headers=headers("assignee"))
+            assert denied.status_code == 404
+            changed = await client.post(base, headers=headers("co"), files=multipart({
+                **fields, "number": "another",
+            }, *source_files))
+            assert changed.status_code == 409
+
+            outgoing = await client.post(base, headers=headers("co"), files=multipart({
+                **fields, "operation_id": str(uuid4()), "direction": "outgoing",
+            }))
+            assert outgoing.status_code == 201, outgoing.text
+            outgoing_record = outgoing.json()["document"]
+            assert outgoing_record["direction"] == "outgoing" and not outgoing_record["canAssign"]
+            assert outgoing.json()["files"] == []
+            outgoing_page = await client.get(
+                base, headers=headers("co"), params={"direction": "outgoing"},
+            )
+            assert [item["id"] for item in outgoing_page.json()["documents"]] == [
+                outgoing_record["id"],
+            ]
+            outgoing_path = f"{base}/{outgoing_record['id']}/execution"
+            denied = await client.post(outgoing_path, headers=headers("author"), json=assignment)
+            assert denied.status_code == 404
+            assert (await standalone.get(f"{base}/{source_id}",
+                                         headers=standalone_headers("author"))).status_code == 404
+
+            assignment["fileIds"] = [file["id"] for file in detail["files"]]
+            assigned = await client.post(f"{base}/{source_id}/execution",
+                                         headers=headers("author"), json=assignment)
+            assert assigned.status_code == 200, assigned.text
+            task_id = assigned.json()["document"]["execution"]["taskId"]
+            async with engine.begin() as connection:
+                copies = (await connection.execute(select(attachments.c.storage_key).where(
+                    attachments.c.owner_type == "task", attachments.c.owner_id == UUID(task_id),
+                ))).scalars().all()
+            assert {await storage.get(key) for key in copies} == {file[1] for file in source_files}
+            assert (await client.get(base, headers=headers("assignee"))).json()["total"] == 1
+            task_path = f"/api/v1/tasks/{task_id}"
+            submitted = await client.post(task_path + "/submit-result", headers=headers("assignee"),
+                                          json={"resultText": "Synthetic response"})
+            assert submitted.status_code == 200, submitted.text
+            reviewed = await client.post(task_path + "/accept-result", headers=headers("author"))
+            assert reviewed.status_code == 200, reviewed.text
+            assert reviewed.json()["status"] == "completed"
+            filename = next(file["id"] for file in detail["files"] if file["name"] == "letter.pdf")
+            download_url = f"{base}/{source_id}/files/{filename}"
+            assert (await client.get(download_url, headers=headers("stranger"))).status_code == 404
+
+            new_registration = multipart({**fields, "operation_id": str(uuid4())}, *source_files)
+            saved = dict(storage._objects)
+            storage.fail_put = True
+            failed = await client.post(base, files=new_registration, headers=headers("co"))
+            assert failed.status_code == 503 and storage._objects == saved
+            assert (await client.get(base, headers=headers("co"))).json()["total"] == 1
+            storage.fail_put = False
+            assert (await client.post(base, files=new_registration,
+                                      headers=headers("co"))).status_code == 201
+
+            original_put = storage.put
+
+            async def expire_after_upload(key, content, content_type):
+                await original_put(key, content, content_type)
+                write_policy({
+                    "enabledModules": modules,
+                    "subscriptionExpiresAt": (datetime.now(UTC) - timedelta(seconds=1)).isoformat(),
+                })
+
+            saved = dict(storage._objects)
+            with monkeypatch.context() as patched:
+                patched.setattr(storage, "put", expire_after_upload)
+                interrupted = await client.post(base, headers=headers("co"), files=multipart({
+                    **fields, "operation_id": str(uuid4()),
+                }, *source_files))
+            assert interrupted.status_code == 403, interrupted.text
+            assert interrupted.json()["detail"]["code"] == "subscription_read_only"
+            assert storage._objects == saved
+            expired = (await client.get(base, headers=headers("co"))).json()
+            assert expired["total"] == 2 and expired["canRegister"] is False
+            assert all(not item["canAssign"] for item in expired["documents"])
+            download = await client.get(download_url, headers=headers("assignee"))
+            assert download.status_code == 200 and download.content == b"%PDF-local"
+            blocked = await client.post(base, files=multipart(fields), headers=headers("author"))
+            assert blocked.status_code == 403
+            assert blocked.json()["detail"]["code"] == "subscription_read_only"
+            write_policy()
+            disabled = await client.get(download_url, headers=headers("author"))
+            assert disabled.status_code == 403
+            assert disabled.json()["detail"]["code"] == "feature_disabled"
+            disabled = await client.post(base, files=multipart(fields), headers=headers("author"))
+            assert disabled.status_code == 403
+            assert disabled.json()["detail"]["code"] == "feature_disabled"
+    finally:
+        await tenant_engine.dispose()

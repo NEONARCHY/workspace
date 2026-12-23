@@ -39,6 +39,7 @@ export interface ReleaseHistoryEntry {
 }
 
 export interface WorkspacePlatform {
+  readonly openExternalLink?: (url: string) => Promise<boolean>;
   readonly openMailAuthorization?: (url: string) => Promise<boolean>;
   readonly openZoomMeeting?: (url: string) => Promise<boolean>;
   readonly kind: "electron" | "web";
@@ -142,6 +143,7 @@ function electronPlatform(): WorkspacePlatform | undefined {
   const bridge = window.yuksalish;
   if (!bridge) return undefined;
   return {
+    openExternalLink: bridge.openExternalLink,
     openZoomMeeting: bridge.openZoomMeeting,
     openMailAuthorization: bridge.openMailAuthorization,
     kind: "electron",

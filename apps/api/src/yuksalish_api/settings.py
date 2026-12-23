@@ -1,6 +1,8 @@
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import Field, SecretStr
@@ -24,6 +26,9 @@ class Settings(BaseSettings):
     saas_tenant_id: UUID | None = None
     saas_policy_path: Path | None = None
     saas_trusted_public_keys: dict[str, str] = Field(default_factory=dict)
+    owner_console_origin: str = ""
+    owner_console_user_ids: frozenset[UUID] = Field(default_factory=frozenset)
+    chairman_task_proposer_ids: list[UUID] = Field(default_factory=list)
     chairman_memo_requester_ids: list[UUID] = Field(default_factory=list)
     telegram_notifications_mode: Literal["off", "preview", "live"] = "off"
     telegram_notifications_bridge_token: SecretStr = SecretStr("")
@@ -93,6 +98,27 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"]
     )
+
+    @property
+    def internal_owner_console_url(self) -> str | None:
+        if self.saas_enabled or len(self.owner_console_user_ids) != 2:
+            return None
+        origin = self.owner_console_origin.removesuffix("/")
+        try:
+            hostname = urlsplit(origin).hostname
+        except ValueError:
+            return None
+        if (
+            not hostname
+            or origin != f"https://{hostname}"
+            or any(
+                not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
+                for part in hostname.split(".")
+            )
+            or origin in {url.removesuffix("/") for url in self.cors_origins}
+        ):
+            return None
+        return origin
 
     @property
     def zoom_configured(self) -> bool:

@@ -1,0 +1,42 @@
+.fui-DialogSurface.leadership-suggestions {
+  width: min(100% - 24px, 680px);
+  max-height: min(760px, 100dvh - 24px);
+  padding: clamp(14px, 3vw, 24px);
+  border: 0;
+}
+.leadership-suggestions .fui-DialogBody { min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.leadership-suggestions .suggestions-content {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.suggestions-tabs { justify-self: start; max-width: 100%; }
+.suggestions-form, .suggestion-list { display: grid; gap: 10px; min-width: 0; }
+.suggestions-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.suggestions-muted { margin: 0; color: var(--ws-muted); font-size: 13px; line-height: 1.5; }
+.suggestions-back { justify-self: start; }
+.suggestion-list { margin: 0; padding: 0; list-style: none; }
+.suggestion-row, .suggestion-detail {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ws-theme-surface-soft);
+  color: var(--ws-text);
+  text-align: left;
+}
+.suggestion-row { font: inherit; cursor: pointer; }
+.suggestion-row:hover { background: var(--ws-theme-surface-elevated, var(--ws-theme-surface-soft)); }
+.suggestion-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.suggestion-meta small, .suggestions-people small { display: block; color: var(--ws-muted); overflow-wrap: anywhere; }
+.suggestion-meta time { font-size: 12px; color: var(--ws-muted); }
+.suggestion-body, .suggestion-preview { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.suggestion-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.suggestions-people { display: grid; gap: 4px; max-height: 275px; overflow-y: auto; }
+.suggestions-people .fui-Checkbox { padding: 6px 8px; border-radius: 10px; background: var(--ws-theme-surface-soft); }

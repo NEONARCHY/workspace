@@ -1,17 +1,20 @@
 import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
-import { ChatHelp20Regular, ChevronDown16Regular, MailInbox20Regular, Person20Regular, PlugConnected20Regular, Settings20Regular, SignOut20Regular } from "@fluentui/react-icons";
+import { Building20Regular, ChatHelp20Regular, ChevronDown16Regular, MailInbox20Regular, Mail20Regular, Person20Regular, PlugConnected20Regular, Settings20Regular, SignOut20Regular } from "@fluentui/react-icons";
 import { useState } from "react";
 import type { WorkspacePerson } from "@yuksalish/contracts";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { ReleaseHistoryDialog } from "./ReleaseHistoryDialog";
 import { AdminModeControl, useAdministratorMode } from "./AdminModeToggle";
+import { MessageExternalLink as ExternalLink } from "./MessageExternalLink";
 
 interface WorkspaceIdentityProps {
   readonly person: WorkspacePerson;
   readonly token: string;
   readonly adminModeEnabled?: boolean | null;
+  readonly ownerConsoleUrl?: string | null;
   readonly onProfile?: () => void;
   readonly onSupport: () => void;
+  readonly onLeadershipSuggestions?: () => void;
   readonly supportMode: "support" | "inbox";
   readonly supportIndicator?: "positive" | "negative" | null;
   readonly supportUnreadCount?: number;
@@ -19,7 +22,7 @@ interface WorkspaceIdentityProps {
   readonly onLogout: () => void;
 }
 
-export function WorkspaceIdentity({ person, token, adminModeEnabled, onProfile, onSupport, supportMode, supportIndicator, supportUnreadCount = 0, onSettings, onLogout }: WorkspaceIdentityProps) {
+export function WorkspaceIdentity({ person, token, adminModeEnabled, ownerConsoleUrl, onProfile, onSupport, onLeadershipSuggestions, supportMode, supportIndicator, supportUnreadCount = 0, onSettings, onLogout }: WorkspaceIdentityProps) {
   const [open, setOpen] = useState(false);
   // Keep pending/error state when the profile popover closes and reopens.
   const adminMode = useAdministratorMode(token, adminModeEnabled === true);
@@ -47,7 +50,13 @@ export function WorkspaceIdentity({ person, token, adminModeEnabled, onProfile, 
           <Button appearance="subtle" icon={supportMode === "inbox" ? <MailInbox20Regular /> : <ChatHelp20Regular />} onClick={() => close(onSupport)}>
             {supportMode === "inbox" ? "Обращения" : "Поддержка"}
           </Button>
+          {onLeadershipSuggestions && <Button appearance="subtle" icon={<Mail20Regular />}
+            onClick={() => close(onLeadershipSuggestions)}>Предложения руководству</Button>}
           <Button appearance="subtle" icon={<Settings20Regular />} onClick={() => close(onSettings)}>Настройки</Button>
+          {ownerConsoleUrl?.startsWith("https://") ? <ExternalLink href={ownerConsoleUrl} className="fui-Button identity-owner-console-link">
+            <span className="fui-Button__icon" aria-hidden="true"><Building20Regular /></span>
+            Управление организациями
+          </ExternalLink> : null}
           {adminModeEnabled != null ? <AdminModeControl enabled={adminModeEnabled} state={adminMode} /> : null}
           <Button className="identity-signout" appearance="subtle" icon={<SignOut20Regular />} onClick={() => close(onLogout)}>Выйти</Button>
         </div>

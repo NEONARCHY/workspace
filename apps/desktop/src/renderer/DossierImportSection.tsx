@@ -56,12 +56,18 @@ export function DossierImportSection({ token, userId, fullName, disabled, onAppl
     onApply(patch); setPreview(undefined); setApplied(true); focusPicker();
   };
   return <section className="dossier-section dossier-import" aria-label="Импорт объективки из Word">
-    <div className="dossier-import-heading"><div><h3>Импорт из Word</h3><p>Заполните объективку из готового документа</p></div><span className="dossier-import-format">DOCX · до 5 МБ</span></div>
+    <div className="dossier-import-heading">
+      <div>
+        <h3>Импорт из Word</h3>
+        <p>Необязательно. Анкету можно заполнить вручную.</p>
+      </div>
+      <span className="dossier-import-format">DOCX · до 5 МБ</span>
+    </div>
     <div className="dossier-file-picker" ref={pickerRef}>
       <WorkspaceFileDropzone
-        label={fileName || "Перетащите объективку сюда"}
-        hint={loading ? "Распознаём сведения из документа…" : fileName ? "Можно выбрать другой документ. Поля переносятся только после вашей проверки." : "Или выберите файл по согласованному образцу. Сначала покажем распознанные поля."}
-        actionLabel={loading ? "Проверяем…" : fileName ? "Выбрать другой" : "Выбрать Word"}
+        label={fileName || "Перетащите файл Word сюда"}
+        hint={loading ? "Распознаём сведения из документа…" : "Поля перенесутся после вашей проверки."}
+        actionLabel={loading ? "Проверяем…" : fileName ? "Выбрать другой" : "Выбрать файл"}
         ariaLabel="Выбрать объективку Word"
         icon={<DocumentArrowUp24Regular aria-hidden="true" />}
         accept=".docx"

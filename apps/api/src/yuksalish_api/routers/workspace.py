@@ -65,7 +65,6 @@ from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     accept_task_result,
     act_on_request,
-    act_on_trip_request,
     add_feed_comment,
     add_task_checklist_item,
     add_task_comment,
@@ -91,11 +90,11 @@ from yuksalish_api.repository import (
     dismiss_notification,
     extend_task_deadline,
     get_attachment,
-    get_trip_request,
     list_task_project_options,
     load_feed_post,
     load_payment_archive,
     load_payment_archive_counts,
+    load_payment_archive_years,
     load_task_history,
     load_trip_archive,
     load_trip_archive_counts,
@@ -135,11 +134,9 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
-from yuksalish_api.tables import ai_referent_letters, attachments, trip_requests, users
-from yuksalish_api.trip_document_service import issue_order, prepare_signed_brief
-from yuksalish_api.trip_hr_service import apply_resolution, complete_order
-from yuksalish_api.trip_order_revision_permissions import REVISION_ACTIONS
-from yuksalish_api.trip_order_revision_service import act_on_order_revision
+from yuksalish_api.settings import Settings
+from yuksalish_api.tables import ai_referent_letters, attachments, users
+from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
 from yuksalish_api.workspace_schemas import (
     AbsenceActionRequest,
@@ -174,6 +171,7 @@ from yuksalish_api.workspace_schemas import (
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
     NotificationResponse,
+    PaymentArchiveYears,
     PersonalEfficiencyResponse,
     PinFeedPostRequest,
     ProfileAvatarResponse,
@@ -277,18 +275,31 @@ def _safe_file_name(value: str) -> str:
 
 @router.get("/workspace/bootstrap", response_model=WorkspaceBootstrapResponse)
 async def workspace_bootstrap(
+    request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
     include_message_history: Annotated[bool, Query(alias="includeMessageHistory")] = True,
     approval_archive: Annotated[Literal["windowed"] | None, Query(alias="approvalArchive")] = None,
 ) -> WorkspaceBootstrapResponse:
     try:
-        return await load_workspace(
+        workspace = await load_workspace(
             connection, current_user, include_message_history=include_message_history,
             windowed_approval_archive=approval_archive == "windowed",
         )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
+    settings: Settings | None = getattr(request.app.state, "settings", None)
+    if settings is None:
+        return workspace
+    console_url = settings.internal_owner_console_url
+    if (
+        console_url
+        and console_url != f"https://{request.url.hostname}"
+        and current_user.role in {"admin", "superadmin"}
+        and current_user.id in settings.owner_console_user_ids
+    ):
+        workspace.owner_console_url = console_url
+    return workspace
 
 
 @router.get("/efficiency", response_model=EfficiencyOverviewResponse)
@@ -1138,6 +1149,7 @@ async def post_publish_workflow(
 
 ArchiveQuery = Annotated[str, Query(alias="q", max_length=240)]
 ArchiveOffset = Annotated[int, Query(ge=0)]
+ArchiveYear = Annotated[int | None, Query(ge=1, le=9998)]
 
 
 @router.get("/approval-requests/archive")
@@ -1148,9 +1160,12 @@ async def payment_archive(
     query: ArchiveQuery = "",
     scope: ApprovalArchiveScope = "all",
     offset: ArchiveOffset = 0,
+    year: ArchiveYear = None,
 ) -> ArchivePage[ApprovalRequestResponse]:
     try:
-        return await load_payment_archive(connection, current_user, status, query, scope, offset)
+        return await load_payment_archive(
+            connection, current_user, status, query, scope, offset, year,
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 
@@ -1164,6 +1179,17 @@ async def payment_archive_counts(
 ) -> ApprovalArchiveCounts:
     try:
         return await load_payment_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/archive/years")
+async def payment_archive_years(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> PaymentArchiveYears:
+    try:
+        return await load_payment_archive_years(connection, current_user)
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
 
@@ -1538,37 +1564,9 @@ async def post_trip_action(
     )
     await ensure_module_action(connection, current_user, "trip_approvals", permission_action)
     try:
-        if payload.action in REVISION_ACTIONS:
-            await act_on_order_revision(
-                connection, current_user, _object_storage(request), request_id, payload,
-            )
-            result = await get_trip_request(connection, current_user, request_id)
-        else:
-            if payload.action in {"submit", "resubmit", "approve", "complete"}:
-                route = (await connection.execute(select(
-                    trip_requests.c.workflow_version, trip_requests.c.hr_processing_required,
-                    trip_requests.c.stage,
-                ).where(trip_requests.c.id == request_id))).mappings().first()
-                if route and route["hr_processing_required"] and payload.action == "complete":
-                    await complete_order(
-                        connection, current_user, _object_storage(request), request_id, payload,
-                    )
-                elif route and route["hr_processing_required"] and payload.action == "approve" \
-                        and route["stage"] in {"manager_approval", "hr"}:
-                    await apply_resolution(
-                        connection, current_user, _object_storage(request), request_id,
-                    )
-                elif route and route["workflow_version"] >= 2 and payload.action != "complete":
-                    if payload.action in {"submit", "resubmit"}:
-                        await prepare_signed_brief(
-                            connection, current_user, _object_storage(request), request_id,
-                        )
-                    else:
-                        if route["stage"] == "manager_approval":
-                            await issue_order(
-                                connection, current_user, _object_storage(request), request_id,
-                            )
-            result = await act_on_trip_request(connection, current_user, request_id, payload)
+        result = await perform_trip_action(
+            connection, current_user, _object_storage(request), request_id, payload,
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     except ObjectStorageError as error:

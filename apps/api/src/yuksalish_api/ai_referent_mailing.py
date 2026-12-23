@@ -129,7 +129,9 @@ async def _enqueue_group(
     await connection.execute(insert(commands).values(
         id=job_id, letter_id=letter["id"], requested_by=actor_id,
         approved_pdf_id=letter["final_pdf_file_id"], route=route, status="pending", kind=GROUP_SEND,
-        idempotency_key=_delivery_key(f"group:{letter['id']}:{route}:{fingerprint}", auto_dispatch_id),
+        idempotency_key=_delivery_key(
+            f"group:{letter['id']}:{route}:{fingerprint}", auto_dispatch_id,
+        ),
         created_at=now, updated_at=now,
     ))
     await connection.execute(insert(command_recipients), [
@@ -246,7 +248,11 @@ async def may_send_recipient(
             commands.c.requested_by == job["requested_by"],
             commands.c.approved_pdf_id == job["approved_pdf_id"],
         ))
-        if not isinstance(result, dict) or result.get("autoSend") is not True or result.get("outcome") != "ready":
+        if (
+            not isinstance(result, dict)
+            or result.get("autoSend") is not True
+            or result.get("outcome") != "ready"
+        ):
             return False
         checks = ((letter["created_by_user_id"], "edit"),)
     for user_id, action in checks:

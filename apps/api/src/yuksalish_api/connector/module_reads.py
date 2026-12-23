@@ -11,7 +11,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..ai_referent_incoming_access import incoming_scope
 from ..ai_referent_service import outgoing_visibility_condition
-from ..grant_service import grant_visibility_condition
+from ..grant_service import grant_participation_condition, grant_visibility_condition
 from ..grant_tables import grant_requests
 from ..leave_service import LeaveError, _reviewers, leave_visibility_condition
 from ..messenger_service import chat_access, message_access_filter
@@ -279,7 +279,7 @@ async def query_module(model: ReadModel, method: str, query: JsonDict) -> JsonDi
             or_(
                 table.c.context_type.is_distinct_from("grant"),
                 table.c.context_id.in_(
-                    select(grant_requests.c.id).where(grant_visibility_condition(model.user))
+                    select(grant_requests.c.id).where(grant_participation_condition(model.user))
                 ),
             ),
         )

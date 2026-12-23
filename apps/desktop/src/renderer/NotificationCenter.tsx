@@ -62,6 +62,7 @@ const kindLabels: Record<NotificationKind, string> = {
   zoom: "Zoom-конференции",
   hisobot: "AI Hisobot",
   support: "Поддержка",
+  leadership_suggestion: "Предложения руководству",
   birthday: "Дни рождения",
   feed: "Лента",
 };
@@ -76,6 +77,7 @@ function NotificationIcon({ kind }: { readonly kind: NotificationKind }) {
   if (kind === "zoom") return <Video24Regular />;
   if (kind === "hisobot") return <TaskListSquareLtr24Regular />;
   if (kind === "support") return <ChatHelp24Regular />;
+  if (kind === "leadership_suggestion") return <Chat24Regular />;
   if (kind === "birthday") return <CalendarLtr24Regular />;
   return <CalendarLtr24Regular />;
 }

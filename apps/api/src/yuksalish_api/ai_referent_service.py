@@ -1275,6 +1275,7 @@ async def act_on_letter(
         update(ai_referent_letters).where(ai_referent_letters.c.id == letter_id).values(**values)
     )
     if next_status == "queued" and (mailing is None or command_kind is not None):
+        mailing_dispatch = command_kind == "dispatch" and mailing is not None
         await connection.execute(
             insert(ai_referent_delivery_commands).values(
                 id=uuid4(),
@@ -1283,8 +1284,8 @@ async def act_on_letter(
                 status="pending",
                 idempotency_key=f"letter:{letter_id}:revision:{next_revision}",
                 kind=command_kind or "prepare",
-                requested_by=current_user.id if command_kind == "dispatch" and mailing is not None else None,
-                approved_pdf_id=row["final_pdf_file_id"] if command_kind == "dispatch" and mailing is not None else None,
+                requested_by=current_user.id if mailing_dispatch else None,
+                approved_pdf_id=row["final_pdf_file_id"] if mailing_dispatch else None,
                 claimed_by=None,
                 lease_until=None,
                 attempt_count=0,

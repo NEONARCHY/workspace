@@ -1,14 +1,18 @@
-import type { MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
+import type { AnnualReport, AnnualReportOverview, MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
 import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
-import type { IncomingDocumentAssign, IncomingDocumentDetail, IncomingDocumentFilter, IncomingDocumentPage } from "@yuksalish/contracts";
+import type {
+  DocumentRegistryDirection, DocumentRegistryRegistration, IncomingDocumentAssign, IncomingDocumentDetail,
+  IncomingDocumentFilter, IncomingDocumentPage,
+} from "@yuksalish/contracts";
 import type { OfficePreviewResult } from "./file-viewer-kind";
-import type { WorkspaceNoticeTarget } from "@yuksalish/contracts";
-import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
+import type { LeadershipSuggestion, LeadershipSuggestionAccess, LeadershipSuggestionPage, WorkspaceNoticeTarget } from "@yuksalish/contracts";
+import type { TaskProposalContext, TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult, TaskProposalImportWrite } from "@yuksalish/contracts";
 import type { ChairmanMemo, ChairmanMemoContext, ChairmanMemoFields, ChairmanMemoRegistry } from "@yuksalish/contracts";
 import type { ReleaseReadState, ReleaseReadInput } from "@yuksalish/contracts";
-import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, TripMapEntry } from "@yuksalish/contracts";
+import type { ApprovalArchiveCounts, ApprovalArchiveScope, ApprovalArchiveStatus, ApprovalRequestDetail, ArchivePage, PaymentArchiveYears, TripMapEntry } from "@yuksalish/contracts";
 
 import type { TeamApprovalInbox, TeamApprovalInboxKind } from "@yuksalish/contracts";
+import type { TalentCandidateDetail, TalentCandidateFields, TalentCandidatePage, TalentCandidateSearch } from "@yuksalish/contracts";
 import type { DossierAccessSettings, DossierContext, DossierDetail, DossierFields, DossierHistory, DossierImportPreview, DossierPermissions, DossierReminder, DossierReminderAnswer, DossierSummary, PersonnelPhotoCard, PhotoRosterExport, PhotoRosterFormat } from "@yuksalish/contracts";
 import { validateGrantSourceFiles } from "./grant-source-files";
 import type { HisobotActivityDraft } from "@yuksalish/contracts";
@@ -104,6 +108,7 @@ import type {
   MessageOptions,
   ForwardSource,
   MessageReactionEmoji,
+  MessageReadReceipt,
   LinkPreview,
   ModuleAccessRule,
   ModuleAccessSubject,
@@ -149,6 +154,7 @@ import type {
   TaskPlanImportPreview,
   TripAction,
   TripOrderInput,
+  TripCertificateState,
   TripDocumentKind,
   TripStage,
   TripRequest,
@@ -310,10 +316,26 @@ export function downloadEdoIncomingAttachment(
   }, (response) => response.blob(), 120_000);
 }
 
-export function loadIncomingDocuments(token: string, query: string, category: IncomingDocumentFilter, offset: number, signal?: AbortSignal, personal = false) {
+export function loadIncomingDocuments(
+  token: string, query: string, category: IncomingDocumentFilter, offset: number,
+  signal?: AbortSignal, personal = false, direction?: DocumentRegistryDirection,
+) {
   const params = new URLSearchParams({ q: query, category, offset: String(offset), limit: "30" });
   if (personal) params.set("personal", "true");
+  if (direction) params.set("direction", direction);
   return apiRequest<IncomingDocumentPage>(`/incoming-documents?${params}`, { signal, cache: "no-store" }, token);
+}
+
+export function registerDocument(token: string, registration: DocumentRegistryRegistration, files: readonly File[]) {
+  const body = new FormData();
+  body.set("operation_id", registration.operationId);
+  body.set("direction", registration.direction);
+  body.set("number", registration.number);
+  body.set("subject", registration.subject);
+  body.set("counterparty", registration.counterparty);
+  body.set("registration_date", registration.registrationDate);
+  for (const file of files) body.append("files", file);
+  return apiRequest<IncomingDocumentDetail>("/incoming-documents", { method: "POST", body }, token, 120_000);
 }
 
 export function loadIncomingDocument(token: string, id: string, signal?: AbortSignal) {
@@ -695,6 +717,34 @@ export function loadHrOverview(token: string, signal?: AbortSignal): Promise<HrO
   return apiRequest<HrOverview>("/hr", { signal }, token);
 }
 
+export function searchTalentCandidates(token: string, search: TalentCandidateSearch, signal?: AbortSignal) {
+  return apiRequest<TalentCandidatePage>("/hr/talent-pool/search", {
+    method: "POST", body: JSON.stringify(search), signal,
+  }, token);
+}
+
+export function loadTalentCandidate(token: string, id: string, signal?: AbortSignal) {
+  return apiRequest<TalentCandidateDetail>(`/hr/talent-pool/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export function saveTalentCandidate(token: string, id: string, revision: number,
+  fields: TalentCandidateFields, file?: File) {
+  if (file && file.size > 10 * 1024 * 1024) throw new Error("Резюме должно быть не больше 10 МиБ");
+  const form = new FormData();
+  form.append("candidate", JSON.stringify({ ...fields, revision }));
+  if (file) form.append("resume", file);
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  if (workspacePlatform.kind === "electron") headers.set("X-Desktop-Version", workspacePlatform.version);
+  return boundedRequest(`${getApiBaseUrl()}/api/v1/hr/talent-pool/${encodeURIComponent(id)}`,
+    { method: "PUT", body: form, headers }, async response => await response.json() as TalentCandidateDetail,
+    120_000);
+}
+
+export function downloadTalentCandidateResume(token: string, id: string, revision: number) {
+  return apiRequest<Blob>(`/hr/talent-pool/${encodeURIComponent(id)}/resume?revision=${revision}`, {}, token,
+    120_000, response => response.blob());
+}
+
 export const loadDossierContext = (token: string) => apiRequest<DossierContext>("/personnel-dossiers/context", {}, token);
 export const loadDossierReminder = (token: string) => apiRequest<DossierReminder>("/personnel-dossiers/reminder", {}, token);
 export const answerDossierReminder = (token: string, payload: DossierReminderAnswer) => apiRequest<DossierReminder>("/personnel-dossiers/reminder", { method: "POST", body: JSON.stringify(payload) }, token);
@@ -1017,7 +1067,7 @@ async function apiRequest<T>(
   if (workspacePlatform.kind === "electron") {
     headers.set("X-Desktop-Version", workspacePlatform.version);
   }
-  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+  if (options.body !== undefined && !(options.body instanceof FormData)) headers.set("Content-Type", "application/json");
   if (token !== undefined) headers.set("Authorization", `Bearer ${token}`);
   return boundedRequest(`${getApiBaseUrl()}/api/v1${path}`, { ...options, headers }, readResponse ?? (async (response) =>
     response.status === 204 ? undefined as T : await response.json() as T), timeout);
@@ -1516,6 +1566,13 @@ export interface ChatMessagePageOptions {
   readonly query?: string;
 }
 
+export function loadMessageReadReceipts(token: string, chatId: string, messageId: string, signal?: AbortSignal) {
+  return apiRequest<readonly MessageReadReceipt[]>(
+    `/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/readers`,
+    { signal }, token,
+  );
+}
+
 export function loadChatMessagePage(token: string, chatId: string, options: ChatMessagePageOptions = {}, signal?: AbortSignal): Promise<ChatMessagePage> {
   if ([options.before, options.after, options.around].filter(Boolean).length > 1) {
     return Promise.reject(new Error("Выберите одно направление загрузки переписки."));
@@ -1545,8 +1602,14 @@ function archiveQuery(options: Pick<ApprovalArchiveQuery, "q" | "scope"> & Parti
   return query.toString();
 }
 
-export function loadPaymentArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<ApprovalRequestSummary>> {
-  return apiRequest(`/approval-requests/archive?${archiveQuery(options)}`, { signal }, token);
+export function loadPaymentArchive(token: string, options: ApprovalArchiveQuery & { readonly year?: number }, signal?: AbortSignal): Promise<ArchivePage<ApprovalRequestSummary>> {
+  const query = new URLSearchParams(archiveQuery(options));
+  if (options.year !== undefined) query.set("year", String(options.year));
+  return apiRequest(`/approval-requests/archive?${query}`, { signal }, token);
+}
+
+export function loadPaymentArchiveYears(token: string, signal?: AbortSignal): Promise<PaymentArchiveYears> {
+  return apiRequest("/approval-requests/archive/years", { signal }, token);
 }
 
 export function loadTripArchive(token: string, options: ApprovalArchiveQuery, signal?: AbortSignal): Promise<ArchivePage<TripRequest>> {
@@ -1613,6 +1676,33 @@ export function updateWorkspaceNotificationPreferences(
     { method: "PUT", body: JSON.stringify(preferences) },
     token,
   );
+}
+
+const leadershipSuggestionsPath = "/leadership-suggestions";
+
+export function loadLeadershipSuggestionAccess(token: string, signal?: AbortSignal) {
+  return apiRequest<LeadershipSuggestionAccess>(leadershipSuggestionsPath, { signal }, token);
+}
+
+export function loadLeadershipSuggestions(token: string, before?: string, signal?: AbortSignal) {
+  const query = before ? `?before=${encodeURIComponent(before)}` : "";
+  return apiRequest<LeadershipSuggestionPage>(`${leadershipSuggestionsPath}/inbox${query}`, { signal }, token);
+}
+
+export function loadLeadershipSuggestion(token: string, id: string, signal?: AbortSignal) {
+  return apiRequest<LeadershipSuggestion>(`${leadershipSuggestionsPath}/inbox/${encodeURIComponent(id)}`, { signal }, token);
+}
+
+export function sendLeadershipSuggestion(token: string, body: string, anonymous: boolean) {
+  return apiRequest<void>(leadershipSuggestionsPath, {
+    method: "POST", body: JSON.stringify({ body, anonymous }),
+  }, token);
+}
+
+export function saveLeadershipSuggestionRecipients(token: string, recipientIds: readonly string[]) {
+  return apiRequest<string[]>(`${leadershipSuggestionsPath}/recipients`, {
+    method: "PUT", body: JSON.stringify({ recipientIds }),
+  }, token);
 }
 
 export function loadSupportRegistry(token: string, signal?: AbortSignal): Promise<SupportRegistry> {
@@ -1905,6 +1995,10 @@ export async function loadTaskProposals(token: string): Promise<readonly TaskPro
 
 export function resolveWorkspaceNotice(token: string, id: string): Promise<WorkspaceNoticeTarget> {
   return apiRequest(`/telegram-notifications/open/${encodeURIComponent(id)}`, {}, token);
+}
+
+export function loadTaskProposalContext(token: string, signal?: AbortSignal): Promise<TaskProposalContext> {
+  return apiRequest("/task-proposals/context", { signal, cache: "no-store" }, token);
 }
 
 export function proposeWorkspaceTask(token: string, payload: TaskProposalWrite): Promise<TaskProposal> {
@@ -2839,6 +2933,21 @@ export function loadWorkspaceTripBriefOfficePreview(
   );
 }
 
+export function loadWorkspaceTripCertificate(
+  token: string, requestId: string, signal?: AbortSignal,
+): Promise<TripCertificateState> {
+  return apiRequest<TripCertificateState>(
+    `/trip-requests/${encodeURIComponent(requestId)}/certificate`, { signal }, token,
+  );
+}
+
+export function saveWorkspaceTripCertificate(
+  token: string, requestId: string, payload: TripCertificateState,
+): Promise<TripCertificateState> {
+  return apiRequest<TripCertificateState>(`/trip-requests/${encodeURIComponent(requestId)}/certificate`,
+    { method: "PUT", body: JSON.stringify(payload) }, token);
+}
+
 export function downloadWorkspaceTripDocument(
   token: string, requestId: string,
   kind: TripDocumentKind,
@@ -3098,14 +3207,33 @@ export const loadMonthlyCalendar = (token: string, signal?: AbortSignal) =>
   apiRequest<readonly MonthlyCalendarDay[]>("/monthly-reports/calendar/days", { signal }, token);
 export const saveMonthlyCalendar = (token: string, payload: MonthlyCalendarDay) =>
   apiRequest<void>("/monthly-reports/calendar/days", { method: "PUT", body: JSON.stringify(payload) }, token);
-export async function submitMonthlyReport(token: string, payload: { readonly id: string; readonly month: string; readonly comment: string }, files: readonly File[]) {
+export const loadAnnualReport = (token: string, signal?: AbortSignal) =>
+  apiRequest<AnnualReportOverview>("/monthly-reports/annual", { signal, cache: "no-store" }, token).then(data => {
+    if (!data || !Array.isArray(data.members) || typeof data.year !== "number"
+      || typeof data.deadline !== "string" || !["upcoming", "open", "closed"].includes(data.status)) {
+      throw new Error("Сервер вернул неполные данные годового отчёта. Повторите загрузку.");
+    }
+    return data;
+  });
+export const loadAnnualReportTemplate = (token: string) =>
+  apiRequest<Blob>("/monthly-reports/annual/template", {}, token, 30_000, response => response.blob());
+export const loadAnnualReportFile = (token: string, reportId: string, fileId: string) =>
+  apiRequest<Blob>(`/monthly-reports/annual/${encodeURIComponent(reportId)}/files/${encodeURIComponent(fileId)}`, {}, token, 60_000, response => response.blob());
+
+type ReportPayload = { readonly id: string; readonly comment: string };
+export const submitMonthlyReport = (token: string, payload: ReportPayload & { readonly month: string }, files: readonly File[]) =>
+  submitReport<MonthlyReport>("/monthly-reports/submit", token, payload, files);
+export const submitAnnualReport = (token: string, payload: ReportPayload, files: readonly File[]) =>
+  submitReport<AnnualReport>("/monthly-reports/annual/submit", token, payload, files);
+
+async function submitReport<T>(path: string, token: string, payload: ReportPayload, files: readonly File[]) {
   const form = new FormData();
   form.append("payload", JSON.stringify(payload));
   for (const file of files) { checkRemoteUploadSize(file); form.append("files", file); }
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   if (workspacePlatform.kind === "electron") headers.set("X-Desktop-Version", workspacePlatform.version);
-  return boundedRequest(`${getApiBaseUrl()}/api/v1/monthly-reports/submit`, { method: "POST", headers, body: form },
-    async response => await response.json() as MonthlyReport, 120_000);
+  return boundedRequest(`${getApiBaseUrl()}/api/v1${path}`, { method: "POST", headers, body: form },
+    async response => await response.json() as T, 120_000);
 }
 
 export const downloadChairmanMemoOrder = (token: string, id: string, signal?: AbortSignal) =>

@@ -28,6 +28,7 @@ from yuksalish_api.workspace_schemas import (
     ForwardMessageRequest,
     LinkPreviewResponse,
     MessageReactionRequest,
+    MessageReadReceiptResponse,
     PinMessageRequest,
     SetChatMemberRequest,
     TransferChatOwnerRequest,
@@ -132,6 +133,17 @@ async def chat_messages(
             limit=limit, before=before, after=after, around=around,
             pinned=pinned, own=own, query=query,
         )
+    except WorkspaceRepositoryError as error:
+        raise HTTPException(error.status_code, error.detail) from error
+
+
+@router.get("/chats/{chat_id}/messages/{message_id}/readers",
+            response_model=list[MessageReadReceiptResponse])
+async def message_readers(
+    chat_id: UUID, message_id: UUID, user: User, connection: Connection,
+) -> list[MessageReadReceiptResponse]:
+    try:
+        return await service.load_message_readers(connection, user, chat_id, message_id)
     except WorkspaceRepositoryError as error:
         raise HTTPException(error.status_code, error.detail) from error
 

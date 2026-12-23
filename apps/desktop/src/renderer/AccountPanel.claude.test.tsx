@@ -36,8 +36,9 @@ it("keeps the Claude connection guide available in standalone builds", async () 
   fireEvent.click(screen.getByRole("button", { name: "Подключение Claude" }));
   expect(screen.getByRole("textbox", { name: "Адрес коннектора" })).toHaveValue(connectorUrl);
   expect(screen.getByText("Yuksalish Workspace")).toBeVisible();
-  expect(screen.getByText(/отметьте нужные новые категории/)).toBeVisible();
-  expect(screen.getByText(/статусы моих командировок, отпусков и заявок на гранты/)).toBeVisible();
+  fireEvent.click(screen.getByText("Уже подключено или не получается войти?"));
+  expect(screen.getByText(/Ранее выданный доступ сам не расширяется/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Скопировать пример: Гранты" })).toBeVisible();
   await waitFor(() => expect(screen.queryByText("Проверяем защиту…")).not.toBeInTheDocument());
 });
 

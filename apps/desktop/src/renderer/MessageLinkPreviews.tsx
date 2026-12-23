@@ -4,20 +4,17 @@ import type { LinkPreview } from "@yuksalish/contracts";
 
 import { InlineVideoPlayer } from "./AttachmentPanel";
 import { loadLinkPreview } from "./workspace-api";
-
-const URL_PATTERN = /https?:\/\/[^\s<>"']+/giu;
-const TRAILING_PUNCTUATION = /[),.!?:;\]}]+$/u;
+import { MessageExternalLink } from "./MessageExternalLink";
+import { messageLinks } from "./message-links";
 
 export function extractMessageLinks(body: string): readonly string[] {
-  return [...new Set((body.match(URL_PATTERN) ?? []).map((url) => url.replace(TRAILING_PUNCTUATION, "")))]
-    .filter(Boolean)
-    .slice(0, 3);
+  return [...new Set(messageLinks(body).map(link => link.url))].slice(0, 3);
 }
 
 function SourceFallback({ preview, label }: { readonly preview: LinkPreview; readonly label: string }) {
-  return <a className="message-link-preview-source" href={preview.canonicalUrl} target="_blank" rel="noreferrer">
+  return <MessageExternalLink className="message-link-preview-source" href={preview.canonicalUrl}>
     {label}<span aria-hidden="true">↗</span>
-  </a>;
+  </MessageExternalLink>;
 }
 
 function YouTubePreview({ preview }: { readonly preview: LinkPreview }) {
@@ -90,13 +87,13 @@ function LinkPreviewCard({ preview }: { readonly preview: LinkPreview }) {
   if (preview.kind === "video") {
     return <section className="message-link-preview message-link-preview-video" aria-label={preview.title}>
       <InlineVideoPlayer url={preview.canonicalUrl} fileName={preview.title} />
-      <div><strong>{preview.title}</strong><span>{preview.siteName}</span></div>
+      <div><strong>{preview.title}</strong><span>{preview.siteName}</span><SourceFallback preview={preview} label="Открыть источник" /></div>
     </section>;
   }
-  return <section className="message-link-preview" aria-label={`Превью ссылки: ${preview.title}`}>
+  return <MessageExternalLink className="message-link-preview" href={preview.canonicalUrl} aria-label={`Открыть ссылку: ${preview.title}`}>
     {preview.imageUrl ? <img src={preview.imageUrl} alt="" loading="lazy" /> : null}
     <div><span>{preview.siteName}</span><strong>{preview.title}</strong>{preview.description ? <p>{preview.description}</p> : null}</div>
-  </section>;
+  </MessageExternalLink>;
 }
 
 export function MessageLinkPreviews({ body, token }: { readonly body: string; readonly token: string }) {
