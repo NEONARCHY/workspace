@@ -34,6 +34,27 @@ it("keeps an unknown company out of App and supports retry", async () => {
   fireEvent.click(retry);
   expect(await screen.findByText("Verified company")).toBeInTheDocument();
 });
+it("hides an open box when access is suspended and restores it after verification", async () => {
+  let suspended = false;
+  vi.stubGlobal("fetch", vi.fn(async () => suspended
+    ? Response.json({ detail: { code: "box_access_suspended" } }, { status: 403 })
+    : Response.json(descriptor({ onlineLicenseRequired: true }))));
+  render(<WorkspaceRuntimeProvider><div>Box workspace</div></WorkspaceRuntimeProvider>);
+  expect(await screen.findByText("Box workspace")).toBeInTheDocument();
+
+  suspended = true;
+  fireEvent(window, new Event("online"));
+  expect(await screen.findByText("Доступ к Spacy приостановлен владельцем платформы.")).toBeInTheDocument();
+  expect(screen.queryByText("Box workspace")).not.toBeInTheDocument();
+
+  suspended = false;
+  fireEvent.click(screen.getByRole("button", { name: "Повторить подключение" }));
+  expect(await screen.findByText("Box workspace")).toBeInTheDocument();
+  fireEvent(window, new Event("offline"));
+  expect(screen.getByText("Для работы Spacy нужно подключение к интернету.")).toBeInTheDocument();
+  expect(screen.queryByText("Box workspace")).not.toBeInTheDocument();
+});
+
 it("preserves standalone startup without fetching an extra endpoint", async () => {
   vi.stubEnv("VITE_WORKSPACE_SAAS", "false");
   const fetchMock = vi.fn(); vi.stubGlobal("fetch", fetchMock);

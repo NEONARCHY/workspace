@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     saas_enabled: bool = False
     saas_tenant_id: UUID | None = None
     saas_policy_path: Path | None = None
+    saas_box_token: SecretStr = SecretStr("")
     saas_trusted_public_keys: dict[str, str] = Field(default_factory=dict)
     owner_console_origin: str = ""
     owner_console_user_ids: frozenset[UUID] = Field(default_factory=frozenset)

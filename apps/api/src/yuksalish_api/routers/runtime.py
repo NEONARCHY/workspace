@@ -37,7 +37,7 @@ async def runtime_descriptor(request: Request) -> dict[str, Any]:
         policy = current_tenant_policy(settings)
     except TenantPolicyError as error:
         raise HTTPException(503, "Organization configuration is unavailable") from error
-    now = datetime.now(UTC)
+    now = policy.server_now() if policy else datetime.now(UTC)
     if policy is None:
         return {
             "deploymentMode": "standalone", "tenant": None,
@@ -63,6 +63,7 @@ async def runtime_descriptor(request: Request) -> dict[str, Any]:
                      "logoUrl": logo_url},
         "serverNow": now.isoformat(),
         "subscriptionExpiresAt": policy.subscription_expires_at.isoformat(),
+        **({"onlineLicenseRequired": True} if policy.license_origin else {}),
         "readOnly": not policy.writable(now), "entitledModules": list(policy.enabled_modules),
         "revision": policy.revision,
     }

@@ -1,6 +1,7 @@
-from datetime import UTC, datetime
+import asyncio
 from urllib.parse import urlsplit
 
+from starlette.datastructures import MutableHeaders
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -13,20 +14,29 @@ from .saas_access import (
     policy_error,
     security_write,
 )
-from .saas_policy import TenantPolicyError, TenantWriteDisabled, current_tenant_policy
+from .saas_box_license import RECHECK_SECONDS, BoxAccessSuspended, BoxLicenseClient
+from .saas_policy import (
+    TenantPolicy,
+    TenantPolicyError,
+    TenantWriteDisabled,
+    load_tenant_policy,
+    verified_box_policy,
+)
 from .settings import Settings
 
 
 class TenantRuntimeMiddleware:
-    def __init__(self, app: ASGIApp, settings: Settings) -> None:
+    def __init__(
+        self, app: ASGIApp, settings: Settings, box_license: BoxLicenseClient | None = None,
+    ) -> None:
         self.app = app
         self.settings = settings
+        self.box_license = box_license
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if not self.settings.saas_enabled or scope["type"] not in {"http", "websocket"}:
             await self.app(scope, receive, send)
             return
-        request = Request(scope) if scope["type"] == "http" else None
         prefix = self.settings.api_prefix
         path = str(scope["path"])
         relative = path.removeprefix(prefix) if path_matches(path, prefix) else path
@@ -35,7 +45,7 @@ class TenantRuntimeMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            policy = current_tenant_policy(self.settings)
+            policy = load_tenant_policy(self.settings)
             if policy is None:
                 raise TenantPolicyError("Organization policy is unavailable")
         except TenantPolicyError:
@@ -49,6 +59,65 @@ class TenantRuntimeMiddleware:
             await self.deny(scope, receive, send, 421, "tenant_host_mismatch",
                             "Этот адрес не принадлежит организации.")
             return
+        if policy.license_origin:
+            client = self.box_license
+            try:
+                if client is None:
+                    raise TenantPolicyError("Missing box license client")
+                online_policy = await client.authorize(policy)
+            except BoxAccessSuspended:
+                await self.deny(scope, receive, send, 403, "box_access_suspended",
+                                "Доступ к Spacy приостановлен владельцем платформы.")
+                return
+            except TenantPolicyError:
+                await self.deny(scope, receive, send, 503, "box_license_unavailable",
+                                "Для работы Spacy нужно подключение к серверу лицензий.")
+                return
+            with verified_box_policy(online_policy):
+                if scope["type"] == "websocket":
+                    await self.guard_box_socket(client, policy, online_policy, scope, receive, send,
+                                                relative)
+                else:
+                    await self.apply_policy(online_policy, scope, receive, send, relative)
+            return
+        await self.apply_policy(policy, scope, receive, send, relative)
+
+    async def guard_box_socket(
+        self, client: BoxLicenseClient, local: TenantPolicy, granted: TenantPolicy,
+        scope: Scope, receive: Receive, send: Send, relative: str,
+    ) -> None:
+        async def monitor() -> None:
+            while True:
+                await asyncio.sleep(RECHECK_SECONDS)
+                try:
+                    current = await client.authorize(local)
+                except TenantPolicyError:
+                    return
+                if current.revision != granted.revision:
+                    return
+
+        socket = asyncio.create_task(self.apply_policy(granted, scope, receive, send, relative))
+        license_check = asyncio.create_task(monitor())
+        try:
+            done, _ = await asyncio.wait(
+                (socket, license_check), return_when=asyncio.FIRST_COMPLETED,
+            )
+            if socket in done:
+                await socket
+            else:
+                await license_check
+                socket.cancel()
+                await asyncio.gather(socket, return_exceptions=True)
+                await send({"type": "websocket.close", "code": 1008})
+        finally:
+            socket.cancel()
+            license_check.cancel()
+            await asyncio.gather(socket, license_check, return_exceptions=True)
+
+    async def apply_policy(
+        self, policy: TenantPolicy, scope: Scope, receive: Receive, send: Send, relative: str,
+    ) -> None:
+        request = Request(scope) if scope["type"] == "http" else None
         if any(path_matches(relative, private) for private in PRIVATE_PATHS):
             await self.deny(scope, receive, send, 403, "feature_disabled", "Раздел недоступен.")
             return
@@ -68,7 +137,7 @@ class TenantRuntimeMiddleware:
         if module is not None and module not in policy.enabled_modules:
             await self.deny(scope, receive, send, 403, "feature_disabled", "Раздел недоступен.")
             return
-        writable = policy.writable(datetime.now(UTC))
+        writable = policy.writable()
         security = security_write(method, relative)
         search = (method, relative) == ("POST", "/hr/talent-pool/search")
         scope.setdefault("state", {})["saas_read_only"] = not writable and not security
@@ -108,6 +177,8 @@ class TenantRuntimeMiddleware:
                         await self.deny(scope, receive, send, 403, "subscription_read_only",
                                         "Подписка закончилась. Изменения не сохранены.")
                         return
+            if policy.license_origin and message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
             await send(message)
 
         await self.app(scope, receive, fenced_send)

@@ -9,6 +9,7 @@ export interface RuntimeSnapshot {
   readonly runtime?: WorkspaceRuntime;
   readonly receivedAt?: number;
   readonly error?: string;
+  readonly boxBlocked?: boolean;
 }
 let snapshot: RuntimeSnapshot = {};
 const listeners = new Set<() => void>();
@@ -33,6 +34,7 @@ export function verifyWorkspaceRuntime(value: unknown, expectedOrigin: string): 
     || !text(value.branding.productName) || !text(value.branding.companyName)
     || !(value.branding.logoUrl === null || text(value.branding.logoUrl))
     || !date(value.serverNow) || !(value.subscriptionExpiresAt === null || date(value.subscriptionExpiresAt))
+    || (value.onlineLicenseRequired !== undefined && typeof value.onlineLicenseRequired !== "boolean")
     || typeof value.readOnly !== "boolean" || !Array.isArray(value.entitledModules)
     || !value.entitledModules.every(text) || !Number.isSafeInteger(value.revision) || Number(value.revision) < 0) {
     throw new Error("Не удалось подтвердить рабочее пространство компании. Проверьте адрес и повторите подключение.");
@@ -54,7 +56,9 @@ export function acceptWorkspaceRuntime(runtime: WorkspaceRuntime, receivedAt = D
   publish({ runtime, receivedAt });
 }
 export function failWorkspaceRuntime(error: unknown): void {
-  publish({ ...snapshot, error: error instanceof Error ? error.message : "Не удалось проверить подписку компании." });
+  const boxBlocked = error instanceof WorkspaceRuntimeError
+    && (error.code === "box_access_suspended" || error.code === "box_license_unavailable");
+  publish({ ...snapshot, boxBlocked, error: error instanceof Error ? error.message : "Не удалось проверить подписку компании." });
 }
 export function runtimeReadOnly(state = snapshot, now = Date.now()): boolean {
   if (!isSaasBuild()) return false;
@@ -83,7 +87,13 @@ export function effectiveRuntimeModules(access: readonly EffectiveModuleAccess[]
 }
 
 export class WorkspaceRuntimeError extends Error {
-  constructor(readonly code: "subscription_read_only" | "runtime_unverified", message: string) { super(message); this.name = "WorkspaceRuntimeError"; }
+  constructor(
+    readonly code: "subscription_read_only" | "runtime_unverified" | "box_access_suspended" | "box_license_unavailable",
+    message: string,
+  ) {
+    super(message);
+    this.name = "WorkspaceRuntimeError";
+  }
 }
 /** Keep account security available; invitations and managed employee actions remain business writes. */
 export function isRuntimeSecurityMutation(path: string, method: string): boolean {

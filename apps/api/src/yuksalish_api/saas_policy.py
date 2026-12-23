@@ -3,16 +3,20 @@
 import base64
 import json
 import re
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError, field_validator
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -62,6 +66,14 @@ class TenantPolicy(BaseModel):
     )
     revision: int = Field(ge=1, strict=True)
     issued_at: datetime = Field(alias="issuedAt")
+    license_origin: str | None = Field(default=None, alias="licenseOrigin")
+    access_suspended: bool = Field(default=False, alias="accessSuspended", strict=True)
+    _authority_clock: tuple[datetime, float] | None = PrivateAttr(default=None)
+
+    @field_validator("license_origin")
+    @classmethod
+    def valid_license_origin(cls, value: str | None) -> str | None:
+        return None if value is None else cls.valid_origin(value)
 
     @field_validator("slug")
     @classmethod
@@ -115,9 +127,20 @@ class TenantPolicy(BaseModel):
             raise ValueError("Every organization needs its home page")
         return value
 
+    def use_authority_time(self, value: datetime) -> None:
+        self._authority_clock = (value, monotonic())
+
+    def server_now(self) -> datetime:
+        if self._authority_clock is None:
+            return datetime.now(UTC)
+        as_of, received = self._authority_clock
+        return as_of + timedelta(seconds=monotonic() - received)
+
     def writable(self, now: datetime | None = None) -> bool:
-        current = now or datetime.now(UTC)
-        return self.issued_at <= current < self.subscription_expires_at
+        current = now or self.server_now()
+        return (
+            not self.access_suspended and self.issued_at <= current < self.subscription_expires_at
+        )
 
 
 def canonical_payload(value: dict[str, Any]) -> bytes:
@@ -169,7 +192,28 @@ def tenant_is_saas(settings: Settings) -> bool:
     return settings.saas_enabled
 
 
+_verified_box_policy: ContextVar[TenantPolicy | None] = ContextVar(
+    "verified_box_policy", default=None,
+)
+
+
+@contextmanager
+def verified_box_policy(policy: TenantPolicy | None) -> Iterator[None]:
+    context = _verified_box_policy.set(policy)
+    try:
+        yield
+    finally:
+        _verified_box_policy.reset(context)
+
+
 def current_tenant_policy(settings: Settings) -> TenantPolicy | None:
+    verified = _verified_box_policy.get()
+    if settings.saas_enabled and verified and verified.tenant_id == settings.saas_tenant_id:
+        return verified
+    return load_tenant_policy(settings)
+
+
+def load_tenant_policy(settings: Settings) -> TenantPolicy | None:
     if not settings.saas_enabled:
         return None
     if settings.saas_policy_path is None or settings.saas_tenant_id is None:
@@ -200,7 +244,9 @@ def tenant_can_write(
     try:
         policy = current_tenant_policy(settings)
         return policy is None or (
-            policy.writable(now) and (module_key is None or module_key in policy.enabled_modules)
+            (policy.license_origin is None or _verified_box_policy.get() is policy)
+            and policy.writable(now)
+            and (module_key is None or module_key in policy.enabled_modules)
         )
     except TenantPolicyError:
         return False
@@ -210,6 +256,12 @@ def validate_tenant_deployment(settings: Settings) -> None:
     policy = current_tenant_policy(settings)
     if policy is None:
         return
+    token = settings.saas_box_token.get_secret_value()
+    if policy.license_origin:
+        if policy.license_origin == policy.origin or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            raise TenantPolicyError("Box requires a separate license authority and credential")
+    elif token:
+        raise TenantPolicyError("Box credential requires a signed online license authority")
     namespace = "workspace_" + policy.tenant_id.hex
     database = make_url(settings.database_url)
     if database.database != namespace or database.username != namespace:
