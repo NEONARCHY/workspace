@@ -96,7 +96,10 @@
           <div class="panel">
             <form id="settings-form">
               <fieldset>
-                <legend>Разделы и хранилище</legend>
+                <legend>Доступ, разделы и хранилище</legend>
+                <label id="box-access" class="module-option" hidden>
+                  <input type="checkbox" name="suspendAccess"> Приостановить доступ к Spacy
+                </label>
                 <label class="field quota-field">Лимит хранилища, ГБ
                   <input name="quota" inputmode="decimal" maxlength="20" required>
                 </label>
@@ -125,7 +128,10 @@
       <fieldset>
         <div class="create-fields">
           <label class="field">Название организации<input id="create-company" name="companyName" maxlength="160" required autofocus></label>
-          <label class="field">Название системы<input name="productName" value="Workspace" maxlength="100" required></label>
+          <label class="field">Название системы<input name="productName" value="Spacy" maxlength="100" required></label>
+          <label id="box-create" class="module-option" hidden>
+            <input type="checkbox" name="boxed"> Коробка с онлайн-лицензией
+          </label>
           <label class="field">Код организации<input name="slug" required minlength="1" maxlength="48" pattern="[a-z]([a-z0-9\-]{0,46}[a-z0-9])?" autocapitalize="none" spellcheck="false"><span class="help">Строчные латинские буквы, цифры и дефис</span></label>
           <label class="field">Адрес организации<input type="url" name="origin" placeholder="https://company.example" autocapitalize="none" spellcheck="false" maxlength="261" required></label>
           <label class="field">Последний день подписки<input type="date" name="date" id="create-date" required><span class="help">По времени Ташкента</span></label>

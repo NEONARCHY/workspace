@@ -54,12 +54,14 @@ class CreateOrganization(ConsoleInput):
     expires_at: AwareDatetime
     enabled_modules: list[str] = Field(max_length=100)
     storage_quota_bytes: QuotaBytes = manage.DEFAULT_STORAGE_QUOTA_BYTES
+    boxed: bool = False
 
 
 class OrganizationSettings(ConsoleInput):
     expected_revision: Revision
     enabled_modules: list[str] | None = Field(default=None, max_length=100)
     storage_quota_bytes: QuotaBytes | None = None
+    access_suspended: bool | None = None
 
 
 class RenewalInput(ConsoleInput):
@@ -81,6 +83,8 @@ class Organization(BaseModel):
     storage_quota_bytes: QuotaBytes
     revision: Revision
     read_only: bool
+    boxed: bool
+    access_suspended: bool = False
 
     @classmethod
     def from_policy(cls, policy: dict[str, object]) -> "Organization":
@@ -91,6 +95,7 @@ class Organization(BaseModel):
             {
                 **policy,
                 "storageQuotaBytes": quota,
+                "boxed": bool(policy.get("licenseOrigin")),
                 "readOnly": not issued <= datetime.now(UTC) < expiry,
             }
         )
@@ -108,6 +113,7 @@ class OrganizationIndex(ConsoleInput):
     modules: list[PublicModule]
     pilot_modules: list[str]
     default_storage_quota_bytes: QuotaBytes
+    boxes_available: bool
     warnings: list[str]
 
 
@@ -184,6 +190,7 @@ def create_app(
     image: str,
     preview_image: str,
     origin: str,
+    license_origin: str | None = None,
     clock: Callable[[], float] = monotonic,
 ) -> FastAPI:
     root = manage.external_path(tenant_root, existing=True)
@@ -209,6 +216,8 @@ def create_app(
         or (origin != f"http://127.0.0.1:{address.port}")
     ):
         raise manage.ProvisioningError("Expected an explicit loopback HTTP or private HTTPS origin")
+    if license_origin is not None and manage.validate_origin(license_origin) == origin:
+        raise manage.ProvisioningError("The license service needs a separate origin")
     cookie_name = "__Host-workspace-owner" if secure else "workspace-owner"
     sessions = OwnerSessions(clock)
     module_titles = [
@@ -380,6 +389,7 @@ def create_app(
             modules=module_titles,
             pilot_modules=list(manage.PROVISION_PROFILES["documents-pilot"]),
             default_storage_quota_bytes=manage.DEFAULT_STORAGE_QUOTA_BYTES,
+            boxes_available=license_origin is not None,
             warnings=warnings,
         )
 
@@ -388,8 +398,10 @@ def create_app(
         data: CreateOrganization,
         session: Annotated[OwnerSession, Depends(require_owner)],
     ) -> Organization:
-        if data.origin == origin:
-            raise HTTPException(422, "Укажите домен организации отдельно от адреса панели.")
+        if data.origin in {origin, license_origin}:
+            raise HTTPException(422, "Укажите отдельный домен организации.")
+        if data.boxed and license_origin is None:
+            raise HTTPException(422, "Для коробки сначала подключите сервер лицензий.")
         directory = manage.provision(
             output_root=root,
             slug=data.slug,
@@ -399,6 +411,7 @@ def create_app(
             expires_at=data.expires_at.isoformat(),
             enabled_modules=data.enabled_modules,
             storage_quota_bytes=data.storage_quota_bytes,
+            license_origin=license_origin if data.boxed else None,
             image=image,
             preview_image=preview_image,
             key_id=session.owner,
@@ -420,6 +433,7 @@ def create_app(
                 expected_revision=data.expected_revision,
                 enabled_modules=data.enabled_modules,
                 storage_quota_bytes=data.storage_quota_bytes,
+                access_suspended=data.access_suspended,
                 key_id=session.owner,
                 signer=session.signer,
                 public_keys=public_keys,
@@ -456,6 +470,7 @@ def main() -> None:
     parser.add_argument("--preview-image", required=True)
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--origin", help="Exact private HTTPS origin if using an access proxy")
+    parser.add_argument("--license-origin", help="Public HTTPS origin for Spacy boxes")
     options = parser.parse_args()
     if not 1 <= options.port <= 65535:
         parser.error("--port is out of range")
@@ -467,6 +482,7 @@ def main() -> None:
             image=options.image,
             preview_image=options.preview_image,
             origin=options.origin or f"http://127.0.0.1:{options.port}",
+            license_origin=options.license_origin,
         )
     except (manage.ProvisioningError, OSError) as error:
         parser.exit(2, f"Owner console configuration error: {error}\n")
