@@ -1,8 +1,10 @@
 import base64
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
 from uuid import UUID
 
 import pytest
@@ -16,6 +18,7 @@ from scripts.saas import license_authority, manage
 from scripts.saas.owner_console import SESSION_SECONDS, create_app
 from starlette.websockets import WebSocketDisconnect
 
+from yuksalish_api import main as api_main
 from yuksalish_api import saas_middleware
 from yuksalish_api.saas_box_license import BoxLicenseClient
 from yuksalish_api.saas_policy import current_tenant_policy, tenant_can_write
@@ -106,9 +109,14 @@ def test_box_admission_tracks_owner_access_and_never_uses_stale_policy(
         line.split("=", 1)[1].strip("'") for line in (bundle / ".env").read_text().splitlines()
         if line.startswith("YUKSALISH_SAAS_BOX_TOKEN=")
     )
+    tenant_id = UUID(response.json()["tenantId"])
+    namespace = "workspace_" + tenant_id.hex
     settings = Settings(
-        saas_enabled=True, saas_tenant_id=UUID(response.json()["tenantId"]),
-        saas_policy_path=installed_policy,
+        environment="test", seed_demo_data=False,
+        database_url=f"postgresql+asyncpg://{namespace}:synthetic@127.0.0.1/{namespace}",
+        auth_signing_key=SecretStr(secrets.token_urlsafe(32)),
+        s3_bucket="workspace-" + tenant_id.hex,
+        saas_enabled=True, saas_tenant_id=tenant_id, saas_policy_path=installed_policy,
         saas_trusted_public_keys=manage.trusted_keys(console.trust),
         saas_box_token=SecretStr(token),
     )
@@ -125,6 +133,19 @@ def test_box_admission_tracks_owner_access_and_never_uses_stale_policy(
         if not connected:
             raise ConnectError("test link unavailable", request=request)
         return await transport.handle_async_request(request)
+
+    class EmptyBoxStorage:
+        async def ensure_ready(self) -> None:
+            assert tenant_can_write(settings), "Cold storage needs verified online admission"
+
+    with monkeypatch.context() as startup:
+        startup.setattr(api_main, "InMemoryObjectStorage", EmptyBoxStorage)
+        engine = MagicMock(dispose=AsyncMock())
+        startup.setattr(api_main, "create_database_engine", lambda _: engine)
+        boot_license = BoxLicenseClient(settings, MockTransport(route))
+        startup.setattr(api_main, "BoxLicenseClient", lambda _: boot_license)
+        with TestClient(api_main.create_app(settings), base_url=public_origin):
+            pass
 
     box = BoxLicenseClient(settings, MockTransport(route))
     app = FastAPI()

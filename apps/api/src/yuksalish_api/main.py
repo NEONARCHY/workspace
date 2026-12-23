@@ -119,7 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if runtime_settings.environment == "test"
             else MinioObjectStorage(runtime_settings)
         )
-        await storage.ensure_ready()
+        async with box_background_admission(box_license):
+            await storage.ensure_ready()
         lifespan_app.state.object_storage = storage
         # One client keeps the OAuth token and the connection pool shared.
         zoom_client = ZoomClient(runtime_settings)
