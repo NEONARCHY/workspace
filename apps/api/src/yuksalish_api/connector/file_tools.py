@@ -6,10 +6,10 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING, cast
 from urllib.parse import urlencode
 from uuid import UUID
-from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile
 
 from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import ParseError
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
