@@ -13,10 +13,11 @@ describe("Company branding", () => {
     expect(logo).toHaveAttribute("width", "1907");
     expect(logo).toHaveAttribute("height", "825");
     expect(logo).toHaveAttribute("draggable", "false");
-    expect(logo).toHaveAttribute("data-contrast-surface");
+    expect(logo).toHaveAttribute("data-logo-tone", "white");
     const source = logo.getAttribute("src");
     rerender(<CompanyLogo tone="color" />);
     expect(logo).toHaveAttribute("src", source);
+    expect(logo).toHaveAttribute("data-logo-tone", "color");
   });
 
   it("reserves customer branding before and after the SaaS runtime resolves", () => {
@@ -31,7 +32,7 @@ describe("Company branding", () => {
     }));
     const logo = screen.getByRole("img", { name: "Client Company" });
     expect(logo).toHaveAttribute("src", "https://client.example.invalid/api/v1/runtime/logo");
-    expect(logo).not.toHaveAttribute("data-contrast-surface");
+    expect(logo).not.toHaveAttribute("data-logo-tone");
   });
   it("removes only the requested paragraph in every login mode and keeps the logo", () => {
     const onLogin = vi.fn();
@@ -40,7 +41,9 @@ describe("Company branding", () => {
       fireEvent.click(screen.getByRole("button", { name: mode }));
       expect(screen.queryByText(/Сообщения, задачи и согласования доступны только после входа/)).not.toBeInTheDocument();
       expect(screen.queryByText(/получает отдельную отзываемую сессию/)).not.toBeInTheDocument();
-      expect(screen.getByRole("img", { name: "Yuksalish" })).toHaveClass("auth-brand");
+      const logo = screen.getByRole("img", { name: "Yuksalish" });
+      expect(logo).toHaveClass("auth-brand");
+      expect(logo).toHaveAttribute("data-logo-tone", "auto");
     }
     fireEvent.change(screen.getByLabelText(/^Логин/), { target: { value: "test-user" } });
     fireEvent.change(screen.getByLabelText(/^Пароль/), { target: { value: "test-password" } });

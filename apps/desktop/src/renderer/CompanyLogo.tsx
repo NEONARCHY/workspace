@@ -1,15 +1,13 @@
 import internalLogo from "./assets/yuksalish-logo.png";
-import { useDocumentColorTheme } from "./color-theme";
 import { useState } from "react";
 import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 import { isSaasBuild } from "./workspace-runtime";
 
-/** Original company artwork, bundled locally and never recoloured or cropped. */
+/** The original Yuksalish PNG supplies the proportions and transparency. */
 export function CompanyLogo({ tone, className = "" }: {
-  readonly tone: "white" | "color";
+  readonly tone: "white" | "color" | "auto";
   readonly className?: string;
 }) {
-  const theme = useDocumentColorTheme();
   const { runtime } = useWorkspaceRuntime();
   const [failedLogo, setFailedLogo] = useState<string>();
   if (isSaasBuild()) {
@@ -20,6 +18,6 @@ export function CompanyLogo({ tone, className = "" }: {
     return <img className={`company-logo ${className}`} src={source} alt={companyName} draggable={false} onError={() => setFailedLogo(source)} />;
   }
   return <img className={`company-logo company-logo--internal ${className}`} src={internalLogo}
-    data-contrast-surface={tone === "white" || theme === "dark" ? "" : undefined}
+    data-logo-tone={tone}
     width={1907} height={825} alt="Yuksalish" draggable={false} />;
 }
