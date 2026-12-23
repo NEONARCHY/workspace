@@ -152,7 +152,10 @@ async def query_files(
     else:
         if storage is None:
             raise ConnectorError(503, "temporarily_unavailable", "Хранилище недоступно.")
-        content = await storage.get(stored.storage_key, max_bytes=MAX_BYTES + 1)
+        content = await storage.get(
+            stored.storage_key,
+            max_bytes=MAX_BYTES + 1,
+        )
         if len(content) > MAX_BYTES:
             content_result = _unread("too_large")
         else:

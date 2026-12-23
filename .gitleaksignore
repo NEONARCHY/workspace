@@ -4,3 +4,6 @@
 682625f649704b2786e0ee6a2ae316985f3cc578:tests/python/test_edo_service.py:generic-api-key:145
 682625f649704b2786e0ee6a2ae316985f3cc578:tests/python/test_edo_service.py:generic-api-key:228
 682625f649704b2786e0ee6a2ae316985f3cc578:tests/python/test_edo_service.py:generic-api-key:236
+
+# False positive: a storage lookup by object identifier and a byte-count limit.
+3a660c08e037396064d052fb9f95b8b5cdf0deb0:apps/api/src/yuksalish_api/connector/file_tools.py:generic-api-key:155
