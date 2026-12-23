@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useRef, useState } from "react";
 import { Button, DialogBody, DialogSurface, DialogTitle, Textarea } from "@fluentui/react-components";
 import type { TripRequest, TripRequestInput } from "@yuksalish/contracts";
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export function TripBriefEditor({ request, onClose, onSave, onSaved }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const facts = { destination: request.destination, startDate: request.startDate,
     endDate: request.endDate, purpose: request.purpose, expenseSource: request.expenseSource ?? "" };
   const generated = tripBriefPreview(facts);
@@ -53,7 +55,7 @@ export function TripBriefEditor({ request, onClose, onSave, onSaved }: Props) {
       <div className="trip-brief-editor-controls" role="group" aria-label="Оформление текста">
         <span>Шрифт документа: Source Serif 4</span>
         <label>Размер текста <select aria-label="Размер текста билдирги" value={fontSize} disabled={saving}
-          onChange={event => setFontSize(Number(event.target.value))}>{[9, 10, 11, 12, 13, 14].map(value => <option key={value} value={value}>{value} пт</option>)}</select></label>
+          onChange={event => setFontSize(Number(event.target.value))}>{[9, 10, 11, 12, 13, 14].map(value => <option key={value} value={value}>{interfaceMessage("{0} пт", [value])}</option>)}</select></label>
         <Button appearance={bold ? "primary" : "secondary"} aria-pressed={bold} disabled={saving}
           onClick={() => setBold(value => !value)}>Полужирный</Button>
         <Button appearance="subtle" disabled={saving || generated.startsWith("Заполните поля")}
@@ -63,7 +65,7 @@ export function TripBriefEditor({ request, onClose, onSave, onSaved }: Props) {
         <section className="trip-brief-editor-input" aria-label="Редактирование текста"><h3>Текст документа</h3>
           <Textarea aria-label="Текст билдирги в редакторе" value={text} rows={15} resize="vertical" maxLength={6000}
             disabled={saving} onChange={(_, data) => { setText(data.value); setError(""); }} />
-          <span className="trip-brief-editor-counter">{text.length} / 6000 знаков</span>
+          <span className="trip-brief-editor-counter">{interfaceMessage("{0} / 6000 знаков", [text.length])}</span>
           {validation && <p className="trip-brief-editor-hint">{validation}</p>}</section>
         <section className="trip-brief-editor-preview" aria-label="Предварительный вид текста"><div className="trip-brief-editor-preview-heading"><h3>Как будет выглядеть текст</h3><span>Точный результат проверьте в PDF после сохранения</span></div>
           <article className="trip-brief-editor-paper" style={{ fontSize: `${fontSize}pt`, fontWeight: bold ? 700 : 400 }}>

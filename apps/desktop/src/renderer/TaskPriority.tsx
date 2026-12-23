@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { WorkspaceTask } from "@yuksalish/contracts";
 
 export type TaskPriority = WorkspaceTask["priority"];
@@ -35,9 +36,10 @@ export function TaskPriorityIndicator({ priority, className = "", label }: {
   readonly className?: string;
   readonly label?: string;
 }) {
-  const accessibleLabel = `Приоритет: ${taskPriorityLabels[priority]}`;
+  const interfaceMessage = useInterfaceMessages();
+  const accessibleLabel = interfaceMessage("Приоритет: {0}", [taskPriorityLabels[priority]]);
   return <span className={["task-priority-indicator", `priority-${priority}`, className].filter(Boolean).join(" ")} role="img" aria-label={accessibleLabel} title={accessibleLabel}>
     <TaskPriorityIcon priority={priority} />
-    <span>{label ?? `${taskPriorityLabels[priority]} приоритет`}</span>
+    <span>{label ?? interfaceMessage("{0} приоритет", [taskPriorityLabels[priority]])}</span>
   </span>;
 }

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Button } from "@fluentui/react-components";
@@ -35,6 +36,7 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved,
   readonly now: number; readonly onSaved: (detail: IncomingDocumentDetail) => void;
   readonly readOnly?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const execution = detail.document.execution;
   const data = detail.executionDetail;
   const [draft, setDraft] = useState(data?.resultText ?? "");
@@ -89,7 +91,7 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved,
         <div className="incoming-section-heading"><h3>Результат исполнения</h3>
           <div className="incoming-result-heading-meta">
             {execution.status === "completed" ? <span className="incoming-result-caption">Принят постановщиком</span> : null}
-            {data.files.length ? <span className="incoming-attachment-count"><Attach20Regular aria-hidden="true" />Файлы: {data.files.length}</span> : null}
+            {data.files.length ? <span className="incoming-attachment-count"><Attach20Regular aria-hidden="true" />{interfaceMessage("Файлы: {0}", [data.files.length])}</span> : null}
           </div></div>
         {data.latestReturn && execution.status !== "completed" ? <WorkspaceNotice tone="warning">
           <strong>{returnReasons[data.latestReturn.reasonCode] ?? "Замечания к результату"}</strong>

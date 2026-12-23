@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { russianDateTimeFormatter, workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -117,12 +118,12 @@ function wallParts(value: string, timeZone: string): { date: string; time: strin
 }
 
 function timeText(value: string, timeZone: string): string {
-  return russianDateTimeFormatter({ timeZone, hour: "2-digit", minute: "2-digit" })
+  return workspaceDateTimeFormatter({ timeZone, hour: "2-digit", minute: "2-digit" })
     .format(new Date(value));
 }
 
 function dayText(value: string, timeZone: string): string {
-  return russianDateTimeFormatter({ timeZone, day: "numeric", month: "long", weekday: "long" })
+  return workspaceDateTimeFormatter({ timeZone, day: "numeric", month: "long", weekday: "long" })
     .format(new Date(value));
 }
 
@@ -196,6 +197,7 @@ function BusyStrip({ availability, day, timeZone }: {
   readonly day: string;
   readonly timeZone: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const windowStart = zonedWallTimeToIso(day, `${String(STRIP_START_HOUR).padStart(2, "0")}:00`, timeZone);
   const windowEnd = zonedWallTimeToIso(day, `${String(STRIP_END_HOUR).padStart(2, "0")}:00`, timeZone);
   if (!windowStart || !windowEnd) return null;
@@ -210,7 +212,7 @@ function BusyStrip({ availability, day, timeZone }: {
     })
     .filter((item) => item.end > item.start);
   return (
-    <div className="zoom-strip" aria-label={`Занятость ${day}`}>
+    <div className="zoom-strip" aria-label={interfaceMessage("Занятость {0}", [day])}>
       <div className="zoom-strip-track">
         {segments.map(({ interval, start, end }) => (
           <span
@@ -249,6 +251,7 @@ const ZoomSchedule = memo(function ZoomSchedule({ visible, selectedId, bucket, i
   visible: readonly ZoomMeeting[]; selectedId?: string; bucket: "upcoming" | "past";
   initialLoading: boolean; timeZone: string; onSelect: (id: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   return (
         <section className="zoom-list" aria-label="Расписание конференций">
 
@@ -279,11 +282,11 @@ const ZoomSchedule = memo(function ZoomSchedule({ visible, selectedId, bucket, i
                       <small>{dayText(meeting.startsAt, timeZone)}</small>
                     </span>
                     <span className="zoom-row-body">
-                      <strong>{meeting.topic}</strong>
+                      <strong translate="no">{meeting.topic}</strong>
                       <small><EmployeeProfileLink
                         userId={meeting.organizerUserId ?? undefined}
                         personName={employeeDisplayName(meeting.organizerName)}
-                      >{employeeDisplayName(meeting.organizerName)}</EmployeeProfileLink> · {meeting.durationMinutes} мин</small>
+                      >{employeeDisplayName(meeting.organizerName)}</EmployeeProfileLink>{interfaceMessage(" · {0} мин", [meeting.durationMinutes])}</small>
                     </span>
                     <span className={`zoom-status ${meeting.status}`}>{statusLabels[meeting.status]}</span>
                   </button>
@@ -298,6 +301,7 @@ const ZoomSchedule = memo(function ZoomSchedule({ visible, selectedId, bucket, i
 export function ZoomView({
   token, people, departments, currentUserId, registry, loading, error, onRefresh, focusMeetingId,
 }: ZoomViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [actionError, setActionError] = useState("");
   const [selectedId, setSelectedId] = useState<string | undefined>(focusMeetingId);
   // The upcoming/past boundary is taken once per mount: a list that silently
@@ -435,7 +439,7 @@ export function ZoomView({
         <div>
           <h1>Zoom-конференции</h1>
           <p>
-            Одна конференция одновременно. Напомним за {registry?.reminderMinutes ?? 30} минут.
+            {interfaceMessage("Одна конференция одновременно. Напомним за {0} минут.", [registry?.reminderMinutes ?? 30])}
           </p>
         </div>
         <div className="zoom-header-actions">
@@ -527,7 +531,7 @@ export function ZoomView({
                       aria-pressed={draft.durationMinutes === preset}
                       onClick={() => setDraft({ ...draft, durationMinutes: preset })}
                     >
-                      {preset} мин
+                      {interfaceMessage("{0} мин", [preset])}
                     </button>
                   ))}
                   <Select
@@ -536,7 +540,7 @@ export function ZoomView({
                     onChange={(event) => setDraft({ ...draft, durationMinutes: Number(event.target.value) })}
                   >
                     {durationOptions().map((option) => (
-                      <option key={option} value={option}>{option} мин</option>
+                      <option key={option} value={option}>{interfaceMessage("{0} мин", [option])}</option>
                     ))}
                   </Select>
                 </div>
@@ -552,7 +556,7 @@ export function ZoomView({
                 />
               </label>
               <fieldset className="zoom-participants">
-                <legend>Кого пригласить · выбрано {draft.participantIds.length}</legend>
+                <legend>{interfaceMessage("Кого пригласить · выбрано {0}", [draft.participantIds.length])}</legend>
                 <p className="zoom-invite-hint">После сохранения каждому выбранному сотруднику придёт личное приглашение от организатора в мессенджере.</p>
                 {departments ? <EmployeeScopeSwitch value={participantScope} onChange={setParticipantScope} label="Группа участников Zoom" /> : null}
                 <div className="zoom-participant-list">
@@ -667,7 +671,7 @@ export function ZoomView({
               </div>
               {confirmingCancel ? (
                 <div className="zoom-confirm" role="alertdialog" aria-label="Подтверждение отмены">
-                  <p>Отменить «{selected.topic}»? Ссылка перестанет работать у всех приглашённых.</p>
+                  <p>{interfaceMessage("Отменить «{0}»? Ссылка перестанет работать у всех приглашённых.", [selected.topic])}</p>
                   <div>
                     <Button appearance="primary" disabled={busy} onClick={() => void cancelMeeting()}>
                       Да, отменить

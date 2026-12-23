@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { SkeletonBlock, SkeletonTableRows } from "./LoadingSkeleton";
 import { memo, useCallback, useEffect, useRef, useState, type RefObject } from "react";
@@ -67,6 +68,7 @@ function fileCountLabel(count: number): string {
 }
 
 export function AIReferentIncomingRegister({ token, focusLetterId, toolbarTarget }: AIReferentIncomingRegisterProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [registry, setRegistry] = useState<AIReferentIncomingRegistry>();
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
@@ -128,7 +130,7 @@ export function AIReferentIncomingRegister({ token, focusLetterId, toolbarTarget
 
   const letters = registry?.letters ?? [];
   const syncLabel = registry?.lastSyncAt
-    ? `Последняя синхронизация: ${dateTime(registry.lastSyncAt)}${registry.journal.updatedAt ? ` · Excel: ${dateTime(registry.journal.updatedAt)}` : ""}`
+    ? interfaceMessage("Последняя синхронизация: {0}{1}", [dateTime(registry.lastSyncAt), registry.journal.updatedAt ? ` · Excel: ${dateTime(registry.journal.updatedAt)}` : ""])
     : "Робот ещё не синхронизировался с Workspace";
 
   const downloadJournal = async () => {
@@ -241,6 +243,7 @@ const IncomingLetterRows = memo(function IncomingLetterRows({ letters, token, fo
   readonly focusLetterId?: string;
   readonly focusedRow: RefObject<HTMLTableRowElement | null>;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   return <tbody>
     {letters.map((letter) => (
       <tr key={letter.id} ref={letter.id === focusLetterId ? focusedRow : undefined}
@@ -250,11 +253,11 @@ const IncomingLetterRows = memo(function IncomingLetterRows({ letters, token, fo
         <td>
           <strong>{letter.platformIncomingNumber || `№ ${letter.sequenceNumber}`}</strong>
           <small>{dateTime(letter.receivedAt)} · {letter.source === "webmail" ? "Webmail" : "E-XAT"}</small>
-          {letter.senderLetterNumber ? <small title={letter.senderLetterNumber}>Исх. {letter.senderLetterNumber}</small> : null}
+          {letter.senderLetterNumber ? <small title={letter.senderLetterNumber}>{interfaceMessage("Исх. {0}", [letter.senderLetterNumber])}</small> : null}
         </td>
         <td className="ai-incoming-subject">
           <strong>{letter.subject || "Без темы"}</strong>
-          <small>{letter.senderOrganization || letter.senderPerson || "Отправитель не определён"} · Ответственный: {letter.responsibleUserName ?? (letter.responsibleDisplayName || "не назначен")}</small>
+          <small>{interfaceMessage("{0} · Ответственный: {1}", [letter.senderOrganization || letter.senderPerson || "Отправитель не определён", letter.responsibleUserName ?? (letter.responsibleDisplayName || "не назначен")])}</small>
         </td>
         <td>
           <AIReferentFiles token={token} kind="incoming" ownerId={letter.id}

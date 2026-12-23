@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Input as FluentInput, type InputProps } from "@fluentui/react-components";
 import { Search20Regular } from "@fluentui/react-icons";
@@ -13,6 +14,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps & { expandable?: bo
 const ExpandableInput = forwardRef<HTMLInputElement, InputProps>(function ExpandableInput(
   { className = "", style, contentBefore, onFocus, onBlur, ...props }, forwardedRef,
 ) {
+  const interfaceMessage = useInterfaceMessages();
   const root = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -80,7 +82,7 @@ const ExpandableInput = forwardRef<HTMLInputElement, InputProps>(function Expand
       </filter></defs>
     </svg>
     <button className="workspace-search-trigger" type="button" disabled={props.disabled}
-      aria-label={`Открыть: ${String(props["aria-label"] ?? props.placeholder ?? "поиск").toLocaleLowerCase("ru-RU")}`}
+      aria-label={interfaceMessage("Открыть: {0}", [String(props["aria-label"] ?? props.placeholder ?? "поиск").toLocaleLowerCase("ru-RU")])}
       tabIndex={-1} onMouseDown={event => event.preventDefault()} onClick={() => field.current?.focus()}>
       <Search20Regular aria-hidden="true" />
     </button>

@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useId, useState } from "react";
 import { Button, Textarea } from "@fluentui/react-components";
 import { Add20Regular, Building20Regular, Dismiss20Regular } from "@fluentui/react-icons";
@@ -38,7 +40,7 @@ export const emptyRecipientEntry: RecipientEntry = { addresses: "", organization
 
 export function readRecipientEntry(entry: RecipientEntry) {
   const { addresses, invalid } = parseMailingAddresses(entry.addresses);
-  if (invalid) return { error: `Проверьте адрес ${invalid}.` };
+  if (invalid) return { error: formatInterfaceMessage("Проверьте адрес {0}.", [invalid]) };
   if (entry.addresses.trim() && !addresses.length) return { error: "Введите email получателя." };
   return { recipients: addresses.map((address): MailingDraftRecipient => ({
     address, organization: entry.organization.trim() || address, route: emailRoute(address),
@@ -71,6 +73,7 @@ interface EditorProps {
 export function AIReferentRecipientEditor({
   token, recipients, entry, onEntryChange, onChange, maxRecipients, limitError, disabled, onSaveToDirectory,
 }: EditorProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [showDirectory, setShowDirectory] = useState(false);
   const [showOrganization, setShowOrganization] = useState(Boolean(entry.organization));
   const [error, setError] = useState("");
@@ -130,7 +133,7 @@ export function AIReferentRecipientEditor({
   return <section className="ai-referent-recipient-editor" aria-label="Получатели письма">
     <div className="ai-referent-recipients-heading">
       <strong>Получатели</strong>
-      <small aria-live="polite">В списке: {recipients.length} из {maxRecipients}</small>
+      <small aria-live="polite">{interfaceMessage("В списке: {0} из {1}", [recipients.length, maxRecipients])}</small>
     </div>
     {recipients.length ? <ul className="ai-referent-recipients-list" aria-label="Выбранные получатели">
       {recipients.map((recipient) => <li key={recipient.address.trim().toLowerCase()}>
@@ -142,7 +145,7 @@ export function AIReferentRecipientEditor({
         </span>
         <span className="ai-referent-recipient-route" data-route={recipient.route}>{channelName(recipient.route)}</span>
         <Button type="button" appearance="subtle" icon={<Dismiss20Regular />} disabled={disabled}
-          aria-label={`Убрать ${recipient.address}`}
+          aria-label={interfaceMessage("Убрать {0}", [recipient.address])}
           onClick={() => {
             onChange(recipients.filter((item) => item !== recipient));
             setNotice("");
@@ -227,13 +230,14 @@ interface ResultsProps {
 }
 
 export function AIReferentMailingResults({ recipients, actions, disabled, onAction }: ResultsProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [decision, setDecision] = useState<{ recipient: AIReferentMailingRecipient; action: RecipientAction }>();
   const [comment, setComment] = useState("");
   const sent = recipients.filter((recipient) => recipient.status === "sent").length;
 
   return <section className="ai-referent-detail-card ai-referent-mailing-results" aria-label="Получатели рассылки">
-    <h3>Получатели · {recipients.length}</h3>
-    <p>Отправка подтверждена для {sent} из {recipients.length}. Отправитель — организационный ящик референта.</p>
+    <h3>{interfaceMessage("Получатели · {0}", [recipients.length])}</h3>
+    <p>{interfaceMessage("Отправка подтверждена для {0} из {1}. Отправитель — организационный ящик референта.", [sent, recipients.length])}</p>
     <div className="ai-referent-mailing-table" role="region" aria-label="Результаты отправки" tabIndex={0}>
       <table>
         <thead><tr><th scope="col">Адресат</th><th scope="col">Канал</th><th scope="col">Результат</th></tr></thead>
@@ -248,7 +252,7 @@ export function AIReferentMailingResults({ recipients, actions, disabled, onActi
             <td><strong>{recipient.status === "sent" && recipient.route === "webmail"
               ? "Принято почтовым сервисом" : resultLabels[recipient.status]}</strong>
               {recipient.detail ? <small>{recipient.detail}</small> : null}
-              {recipient.attempts ? <small>Попыток · {recipient.attempts}</small> : null}
+              {recipient.attempts ? <small>{interfaceMessage("Попыток · {0}", [recipient.attempts])}</small> : null}
               {rowActions.map((action) => <Button key={action} size="small" disabled={disabled}
                 aria-label={`${recipientActionLabels[action]} · ${recipient.address}`}
                 onClick={() => { setComment(""); setDecision({ recipient, action }); }}>

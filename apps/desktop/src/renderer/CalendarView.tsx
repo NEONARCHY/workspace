@@ -1,4 +1,5 @@
-import { formatRussianDateTime, formatRussianTime, russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { formatRussianDateTime, formatRussianTime, workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { CalendarAudienceActions } from "./CalendarAudienceActions";
@@ -127,7 +128,7 @@ function isPastDay(value: Date): boolean {
 }
 
 function dateLabel(value: Date, weekday = true): string {
-  return russianDateTimeFormatter({
+  return workspaceDateTimeFormatter({
     weekday: weekday ? "long" : undefined,
     day: "numeric",
     month: "long",
@@ -137,7 +138,7 @@ function dateLabel(value: Date, weekday = true): string {
 
 function eventTime(event: CalendarEvent): string {
   if (event.allDay) return "Весь день";
-  const format = russianDateTimeFormatter({ hour: "2-digit", minute: "2-digit" });
+  const format = workspaceDateTimeFormatter({ hour: "2-digit", minute: "2-digit" });
   return `${format.format(new Date(event.startsAt))}–${format.format(new Date(event.endsAt))}`;
 }
 
@@ -214,6 +215,7 @@ export function CalendarView({
   onCreatePayment,
   onRespond,
 }: CalendarViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const eventFocusTarget = useRestoreFocusTarget();
   const agendaFocusTarget = useRestoreFocusTarget();
   const [agendaCompact, setAgendaCompact] = useState(false);
@@ -249,7 +251,7 @@ export function CalendarView({
   const chairmanIds = useMemo(() => new Set(people.filter(person =>
     (person.jobTitle ?? "").replace(/[‘’ʻʼ`]/g, "'").trim().replace(/\s+/g, " ").toLowerCase() === '"yuksalish" harakati raisi, qonunchilik palatasi qo\'mita raisi'
   ).map(person => person.id)), [people]);
-  const warnChairman = (person: WorkspacePerson) => setAvailabilityWarning(`${person.name} уже занят в это время: участие в другом событии подтверждено. Выберите другое время или уберите его из участников.`);
+  const warnChairman = (person: WorkspacePerson) => setAvailabilityWarning(interfaceMessage("{0} уже занят в это время: участие в другом событии подтверждено. Выберите другое время или уберите его из участников.", [person.name]));
   const [projectTargets, setProjectTargets] = useState<PaymentProjectTargets>({ projects: [], workstreams: [], items: [] });
   const [projectTargetsLoading, setProjectTargetsLoading] = useState(false);
   const [projectTargetsError, setProjectTargetsError] = useState("");
@@ -305,7 +307,7 @@ export function CalendarView({
     observer.observe(frame);
     return () => observer.disconnect();
   }, []);
-  const monthLabel = russianDateTimeFormatter({ month: "long", year: "numeric" }).format(month);
+  const monthLabel = workspaceDateTimeFormatter({ month: "long", year: "numeric" }).format(month);
   const selectedFromEvents = events.find((item) => item.id === selectedState?.id);
   const selected = selectedState && selectedFromEvents
     ? Date.parse(selectedFromEvents.updatedAt) > Date.parse(selectedState.updatedAt)
@@ -547,12 +549,12 @@ export function CalendarView({
                 dueAt: task.dueAt ? new Date(task.dueAt).toISOString() : undefined,
                 priority: task.priority,
               });
-              if (!createdTask) relatedCreationErrors.push(`Задача «${task.title.trim()}» не создана.`);
+              if (!createdTask) relatedCreationErrors.push(interfaceMessage("Задача «{0}» не создана.", [task.title.trim()]));
             } catch (taskError) {
               relatedCreationErrors.push(
                 taskError instanceof Error
-                  ? `Задача «${task.title.trim()}»: ${taskError.message}`
-                  : `Задача «${task.title.trim()}» не создана.`,
+                  ? interfaceMessage("Задача «{0}»: {1}", [task.title.trim(), taskError.message])
+                  : interfaceMessage("Задача «{0}» не создана.", [task.title.trim()]),
               );
             }
           }
@@ -584,7 +586,7 @@ export function CalendarView({
           } catch (paymentCreationError) {
             relatedCreationErrors.push(
               paymentCreationError instanceof Error
-                ? `Заявка на оплату: ${paymentCreationError.message}`
+                ? interfaceMessage("Заявка на оплату: {0}", [paymentCreationError.message])
                 : "Заявка на оплату не создана.",
             );
           }
@@ -597,7 +599,7 @@ export function CalendarView({
         setPreparedTasks([]);
         setPreparedPayment(undefined);
         if (relatedCreationErrors.length) {
-          setError(`Мероприятие создано. ${relatedCreationErrors.join(" ")}`);
+          setError(interfaceMessage("Мероприятие создано. {0}", [relatedCreationErrors.join(" ")]));
         }
       }
     } catch (saveError) {
@@ -726,7 +728,7 @@ export function CalendarView({
       <div className="calendar-main">
         <div className="calendar-view-bar">
           <div className="calendar-view-summary"><h2>{view === "list" && (filters.from || filters.to) ? "Выбранный период" : monthLabel}</h2>
-            <span role="status" aria-live="polite">Событий: {(view === "list" ? listItems : monthItems).length}{hasFilters ? " · По выбранным фильтрам" : ""}</span></div>
+            <span role="status" aria-live="polite">{interfaceMessage("Событий: {0}{1}", [(view === "list" ? listItems : monthItems).length, hasFilters ? " · По выбранным фильтрам" : ""])}</span></div>
           <div className="calendar-view-controls">
 
             <div className="calendar-month-navigation" aria-label="Навигация по месяцам">
@@ -742,18 +744,18 @@ export function CalendarView({
           </SlidingSegmented>
           {view === "month" && agendaCompact && <Button {...agendaFocusTarget} className="browser-calendar-agenda" appearance="secondary"
             disabled={Boolean(draft) || busy} aria-haspopup="dialog" aria-expanded={agendaOpen}
-            aria-label={`События выбранного дня · ${selectedDayItems.length}`}
+            aria-label={interfaceMessage("События выбранного дня · {0}", [selectedDayItems.length])}
             onClick={click => {
               click.currentTarget.focus({ preventScroll: true });
               agendaReturnTarget.current = click.currentTarget;
               setAgendaOpen(true);
-            }}>Расписание · {selectedDayItems.length}</Button>}
+            }}>{interfaceMessage("Расписание · {0}", [selectedDayItems.length])}</Button>}
           </div>
         </div>
         {view === "list" ? <section className="calendar-list-view" aria-label="События по датам">
           {listItems.length ? <><CalendarSchedule items={listItems.slice(0, listLimit)} showDates periodStart={filters.from || (!filters.to ? dayKey(month) : undefined)} currentUserId={currentUserId} disabled={Boolean(draft) || busy}
             people={people} onEvent={openScheduleEvent} onZoom={openZoomEvent} />
-            {listItems.length > listLimit && <Button onClick={() => setListLimit(limit => limit + 100)}>Показать ещё · {listItems.length - listLimit}</Button>}</>
+            {listItems.length > listLimit && <Button onClick={() => setListLimit(limit => limit + 100)}>{interfaceMessage("Показать ещё · {0}", [listItems.length - listLimit])}</Button>}</>
             : <div className="calendar-empty"><CalendarIcon iconKey="meeting" /><h3>События не найдены</h3>
                 <p>{hasFilters ? "Измените сотрудника, поиск или период. Фильтры не меняют ваше расписание." : "В этом месяце нет доступных событий."}</p>
                 {hasFilters && <Button onClick={resetFilters} disabled={Boolean(draft) || busy}>Сбросить фильтры</Button>}</div>}
@@ -786,7 +788,7 @@ export function CalendarView({
                   key={key}
                   role="gridcell"
                   tabIndex={0}
-                  aria-label={`${label}, событий: ${dayItemCount}`}
+                  aria-label={interfaceMessage("{0}, событий: {1}", [label, dayItemCount])}
                   aria-selected={active}
                   aria-disabled={Boolean(draft) || busy}
                   onClick={click => { if (!draft && !busy) {
@@ -812,7 +814,7 @@ export function CalendarView({
                     <span className="calendar-day-number">{day.getDate()}</span>
                     {today ? <span className="calendar-today-label">Сегодня</span> : null}
                     {dayItemCount > 0 && !agendaCompact ? <button {...agendaFocusTarget} type="button" className="calendar-more-events"
-                      title={`Показать все события: ${dayItemCount}`} aria-label={`Все события: ${label}`}
+                      title={interfaceMessage("Показать все события: {0}", [dayItemCount])} aria-label={interfaceMessage("Все события: {0}", [label])}
                       disabled={Boolean(draft) || busy} onClick={event => { event.stopPropagation(); chooseDay(day); sideRef.current?.focus({ preventScroll: true }); }}>{dayItemCount}</button>
                       : dayItemCount > 0 ? <span className="calendar-day-count">{dayItemCount}</span> : null}
                   </div>
@@ -973,7 +975,7 @@ export function CalendarView({
               </div>
               {linkedTasks.length ? linkedTasks.map((task) => (
                 <button key={task.id} type="button" className="calendar-linked-task" onClick={() => onOpenTask?.(task.id)}>
-                  <strong>{task.title}</strong>
+                  <strong translate="no">{task.title}</strong>
                   <span>{task.status === "completed" ? "Выполнена" : task.dueLabel}</span>
                 </button>
               )) : <p>Задач пока нет.</p>}
@@ -990,7 +992,7 @@ export function CalendarView({
               </div>
               {linkedPayments.length ? linkedPayments.map((request) => (
                 <div key={request.id} className="calendar-linked-task calendar-linked-payment">
-                  <strong>{request.title}</strong>
+                  <strong translate="no">{request.title}</strong>
                   <span>{request.stageLabel}</span>
                 </div>
               )) : <p>Заявок пока нет.</p>}
@@ -1057,7 +1059,7 @@ export function CalendarView({
         tasks={tasks ?? []}
         currentUserId={currentUserId}
         initialTitle={`Подготовка: ${taskComposerEvent.title}`}
-        sourceLabel={`Мероприятие: ${taskComposerEvent.title}`}
+        sourceLabel={interfaceMessage("Мероприятие: {0}", [taskComposerEvent.title])}
         calendarEventId={taskComposerEvent.id}
         onClose={() => setTaskComposerEvent(undefined)}
         onSubmit={async (payload) => {
@@ -1074,7 +1076,7 @@ export function CalendarView({
             <div className="calendar-side-heading">
               <span>Заявка из мероприятия</span>
               <h2 id="calendar-payment-title">Оплата мероприятия</h2>
-              <p>{paymentEvent.title}. После создания статус будет обновляться в этой карточке.</p>
+              <p>{interfaceMessage("{0}. После создания статус будет обновляться в этой карточке.", [paymentEvent.title])}</p>
             </div>
             {paymentError ? <WorkspaceNotice tone="error" className="auth-error" role="alert">{paymentError}</WorkspaceNotice> : null}
             <Input aria-label="Название заявки" value={paymentTitle} onChange={(_event, data) => setPaymentTitle(data.value)} />

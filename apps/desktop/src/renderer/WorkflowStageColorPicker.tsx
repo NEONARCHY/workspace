@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { CSSProperties } from "react";
 
 import { workflowStageColors } from "./workflow-stage-colors";
@@ -9,6 +10,7 @@ interface WorkflowStageColorPickerProps {
 }
 
 export function WorkflowStageColorPicker({ value, usedByOtherStages, onChange }: WorkflowStageColorPickerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const counts = new Map<string, number>();
   for (const color of usedByOtherStages) {
     const key = color.toLowerCase();
@@ -30,13 +32,13 @@ export function WorkflowStageColorPicker({ value, usedByOtherStages, onChange }:
               key={option.key}
               className="workflow-color-option"
               style={{ "--workflow-color-accent": option.accent, "--workflow-color-surface": option.surface } as CSSProperties}
-              aria-label={`${option.label}${occupied ? `, уже используется: ${occupied}` : ", свободен"}`}
+              aria-label={`${option.label}${occupied ? interfaceMessage(", уже используется: {0}", [occupied]) : ", свободен"}`}
               aria-pressed={value?.toLowerCase() === option.accent.toLowerCase()}
               onClick={() => onChange(option.accent)}
             >
               <span aria-hidden="true" />
               <small>{option.label}</small>
-              {occupied ? <b title={`Этот цвет уже используется в ${occupied} этапах`}>{occupied}</b> : null}
+              {occupied ? <b title={interfaceMessage("Этот цвет уже используется в {0} этапах", [occupied])}>{occupied}</b> : null}
             </button>
           );
         })}

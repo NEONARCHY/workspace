@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useId, useRef, useState } from "react";
 import { Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { Brain } from "lucide-react";
@@ -15,6 +16,7 @@ export function AssistantModelControl({ value, onChange, disabled = false, mount
   readonly disabled?: boolean;
   readonly mountNode?: HTMLElement | null;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const descriptionId = useId();
@@ -23,7 +25,7 @@ export function AssistantModelControl({ value, onChange, disabled = false, mount
   return <Popover open={open} onOpenChange={(_, data) => setOpen(data.open)} positioning="above-start" mountNode={mountNode} trapFocus>
     <PopoverTrigger disableButtonEnhancement>
       <button ref={trigger} type="button" className="assistant-model-trigger" disabled={disabled}
-        aria-label="Выбрать мощность модели" aria-expanded={open} title={`Модель: ${selected.label}`}>
+        aria-label="Выбрать мощность модели" aria-expanded={open} title={interfaceMessage("Модель: {0}", [selected.label])}>
         <Brain size={20} aria-hidden="true" />
       </button>
     </PopoverTrigger>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import {
   createContext,
   useContext,
@@ -40,6 +41,7 @@ export function EmployeeProfileLink({
   readonly className?: string;
   readonly as?: "span" | "div" | "li";
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const openProfile = useContext(EmployeeProfileContext);
   const prepareProfile = useContext(PrepareEmployeeProfileContext);
   const available = Boolean(userId && openProfile);
@@ -62,7 +64,7 @@ export function EmployeeProfileLink({
     role={available ? "button" : undefined}
     tabIndex={available ? 0 : undefined}
     aria-haspopup={available ? "dialog" : undefined}
-    aria-label={available ? `Открыть профиль: ${personName}` : undefined}
+    aria-label={available ? interfaceMessage("Открыть профиль: {0}", [personName]) : undefined}
     onPointerDown={stopPointer}
     onPointerEnter={() => { if (available && userId) prepareProfile?.(userId); }}
     onFocus={() => { if (available && userId) prepareProfile?.(userId); }}

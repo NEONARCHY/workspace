@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { employeeDisplayName } from "./employee-display-name";
@@ -97,6 +98,7 @@ export function SupportDialog({
   onOpenChange,
   onRegistryChange,
 }: SupportDialogProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [category, setCategory] = useState<SupportRequestCategory>("comment");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -240,7 +242,7 @@ export function SupportDialog({
                       <time>{timeLabel(item.updatedAt)}</time>
                     </button>
                   ))}
-                  {hasMore && <div className="support-load-more" ref={sentinel}><Button disabled={busy} onClick={() => loadMore(true)}>Показать ещё</Button><small>{shown} из {visibleRequests.length}</small></div>}
+                  {hasMore && <div className="support-load-more" ref={sentinel}><Button disabled={busy} onClick={() => loadMore(true)}>Показать ещё</Button><small>{interfaceMessage("{0} из {1}", [shown, visibleRequests.length])}</small></div>}
                   </div>
                 </aside>
 
@@ -261,7 +263,7 @@ export function SupportDialog({
                   ) : null}
 
                   {selected ? (
-                    <section className="support-thread" aria-label={`Обращение: ${selected.subject}`}>
+                    <section className="support-thread" aria-label={interfaceMessage("Обращение: {0}", [selected.subject])}>
                       <header>
                         <div><span>{categories.find((entry) => entry.key === selected.category)?.label}</span><h2>{selected.subject}</h2></div>
                         <em className={`status-${selected.status}`}>{statusCopy[selected.status]}</em>
@@ -271,7 +273,7 @@ export function SupportDialog({
                         {selected.messages.map((message) => (
                           <article key={message.id} className={`support-message kind-${message.kind}`}>
                             <span><b>{employeeDisplayName(message.authorName)}</b><small>{messageKindCopy[message.kind]}</small><time>{timeLabel(message.createdAt)}</time></span>
-                            <p>{message.body}</p>
+                            <p translate="no">{message.body}</p>
                           </article>
                         ))}
                       </div>

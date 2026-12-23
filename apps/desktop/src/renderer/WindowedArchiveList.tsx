@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { ArchivePage } from "@yuksalish/contracts";
@@ -27,6 +28,7 @@ export function WindowedArchiveList<T>({ ariaLabel, resetKey, loadPage, getKey, 
   readonly renderItem: (item: T) => ReactNode;
   readonly emptyTitle?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [state, setState] = useState<WindowState<T>>({ key: resetKey, items: [], offset: 0, total: 0, ready: false, error: "" });
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -143,7 +145,7 @@ export function WindowedArchiveList<T>({ ariaLabel, resetKey, loadPage, getKey, 
       else setRetry(value => value + 1);
     }}>Повторить</Button></WorkspaceNotice> : null}
     {!visible.ready && !visible.error ? <LoadingSkeleton className="archive-loading" layout="rows" rows={8} delayed={false} label="Загрузка архива" /> : null}
-    <div className="windowed-archive-scroll process-record-list" ref={stream} role="list" tabIndex={0} aria-label={`${ariaLabel}: записи`}
+    <div className="windowed-archive-scroll process-record-list" ref={stream} role="list" tabIndex={0} aria-label={interfaceMessage("{0}: записи", [ariaLabel])}
       onScroll={event => { const top = event.currentTarget.scrollTop; const direction = top < scrollTop.current ? "previous" : "next"; const changed = top !== scrollTop.current; scrollTop.current = top; if (changed) nearEdge(direction); }}
       onWheel={event => { if (event.deltaY !== 0) nearEdge(event.deltaY < 0 ? "previous" : "next"); }}
       onKeyDown={event => { if (["PageUp", "Home", "ArrowUp"].includes(event.key)) nearEdge("previous"); else if (["PageDown", "End", "ArrowDown"].includes(event.key)) nearEdge("next"); }}>
@@ -152,6 +154,6 @@ export function WindowedArchiveList<T>({ ariaLabel, resetKey, loadPage, getKey, 
       {visible.ready && !visible.items.length ? <div className="process-record-empty"><strong>{emptyTitle}</strong><span>Измените поиск или фильтр.</span></div> : null}
       {next ? <Button className="archive-page-control" disabled={loading} onClick={() => void move("next")}>{loading ? "Загружаем…" : "Следующие 15"}</Button> : null}
     </div>
-    {visible.ready ? <div className="archive-window-range" role="status" aria-live="polite">{visible.items.length ? `${visible.offset + 1}–${visible.offset + visible.items.length} из ${visible.total}` : `Найдено: ${visible.total}`}</div> : null}
+    {visible.ready ? <div className="archive-window-range" role="status" aria-live="polite">{visible.items.length ? interfaceMessage("{0}–{1} из {2}", [visible.offset + 1, visible.offset + visible.items.length, visible.total]) : interfaceMessage("Найдено: {0}", [visible.total])}</div> : null}
   </section>;
 }

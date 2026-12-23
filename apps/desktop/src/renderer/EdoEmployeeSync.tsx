@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
@@ -17,6 +18,7 @@ export function EdoEmployeeSync({ token }: { readonly token: string }) {
 }
 
 function EdoEmployeeSyncSession({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [opened, setOpened] = useState(false);
   const [data, setData] = useState<EdoEmployeeSyncStatus>();
   const [error, setError] = useState("");
@@ -61,10 +63,10 @@ function EdoEmployeeSyncSession({ token }: { readonly token: string }) {
           : "Автоматическая синхронизация включена."}</p>
         {!data.entries.length ? <p>Заданий синхронизации пока нет.</p> : <ul>
           {data.entries.map((item) => <li key={item.userId}>
-            {item.name} — {labels[item.status]}{item.edoUserId !== null ? ` · ID ЭДО ${item.edoUserId}` : ""}
+            {item.name} — {labels[item.status]}{item.edoUserId !== null ? interfaceMessage(" · ID ЭДО {0}", [item.edoUserId]) : ""}
             {item.lastErrorCode ? ` · ${item.lastErrorCode}` : ""}
             {item.status === "retry" || item.status === "conflict" ? <Button
-              aria-label={`Повторить синхронизацию: ${item.name}`}
+              aria-label={interfaceMessage("Повторить синхронизацию: {0}", [item.name])}
               disabled={busy || !data.enabled || !data.configured || item.lastErrorCode === "invalid_snapshot"}
               onClick={() => void retry(item.userId)}>Повторить</Button> : null}
           </li>)}

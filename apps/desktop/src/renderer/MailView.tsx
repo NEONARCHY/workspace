@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Checkbox, DialogSurface, Menu, MenuGroupHeader, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner } from "@fluentui/react-components";
@@ -47,6 +48,7 @@ const MailListRow = memo(function MailListRow({ message, selected, onSelect }: {
 });
 
 export function MailView({ token, currentUserId, people, departments, tasks, canCreate, canEdit, canCreateTask, canUseSigned, onTaskCreated }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [account, setAccount] = useState<MailConnection>(); const [connecting, setConnecting] = useState<MailConnect>();
   const [folder, setFolder] = useState<Folder>("inbox"); const [query, setQuery] = useState(""); const [search, setSearch] = useState("");
   const [pageTokens, setPageTokens] = useState<readonly string[]>([""]); const pageToken = pageTokens.at(-1) ?? "";
@@ -187,7 +189,7 @@ export function MailView({ token, currentUserId, people, departments, tasks, can
               : page?.messages.map(message => <MailListRow key={message.id} message={message} selected={selected?.id === message.id} onSelect={selectMessage} />)}
             {!loading && ((localFolder && !localDrafts.length) || (!localFolder && page && !page.messages.length)) && <p className="mail-empty">Писем в этом списке нет.</p>}
           </div>
-          {!localFolder && <footer className="mail-pagination"><Button disabled={pageTokens.length === 1 || loading} onClick={() => { setPageTokens(current => current.slice(0,-1)); setPage(undefined); }}>Предыдущие</Button><span>Страница {pageTokens.length}</span><Button disabled={!page?.nextPageToken || loading} onClick={() => { if (page?.nextPageToken) setPageTokens(current => [...current, page.nextPageToken!]); setPage(undefined); }}>Следующие</Button></footer>}
+          {!localFolder && <footer className="mail-pagination"><Button disabled={pageTokens.length === 1 || loading} onClick={() => { setPageTokens(current => current.slice(0,-1)); setPage(undefined); }}>Предыдущие</Button><span>{interfaceMessage("Страница {0}", [pageTokens.length])}</span><Button disabled={!page?.nextPageToken || loading} onClick={() => { if (page?.nextPageToken) setPageTokens(current => [...current, page.nextPageToken!]); setPage(undefined); }}>Следующие</Button></footer>}
           {localFolder && <p className="mail-muted">Показаны последние 100 записей Workspace. Это не папка черновиков Gmail.</p>}
         </section>
         <section className="mail-reader" aria-label="Переписка">
@@ -196,11 +198,11 @@ export function MailView({ token, currentUserId, people, departments, tasks, can
           {selected && !thread && !threadError && <p role="status">Открываем переписку…</p>}
           {threadError && <WorkspaceNotice tone="error" role="alert" actions={<Button onClick={() => setSelected(current => current ? { ...current } : undefined)}>Повторить</Button>}>{threadError}</WorkspaceNotice>}
           {selected && thread?.truncated && <WorkspaceNotice tone="warning">Показаны последние 30 сообщений этой переписки.</WorkspaceNotice>}
-          {selected && thread?.messages.map(message => <article className="mail-message" key={message.id}><header><strong>{message.sender}</strong><time dateTime={message.receivedAt}>{date(message.receivedAt)}</time><small>Кому: {message.recipients}</small></header>
+          {selected && thread?.messages.map(message => <article className="mail-message" key={message.id}><header><strong>{message.sender}</strong><time dateTime={message.receivedAt}>{date(message.receivedAt)}</time><small>{interfaceMessage("Кому: {0}", [message.recipients])}</small></header>
             <p className="mail-preserve">{message.body || "Текст письма отсутствует. Проверьте вложения."}</p>
             {message.attachments.length > 0 && <ul className="mail-file-list">{message.attachments.map(file => {
               const source: MailFileSource = { ...file, byteSize: file.sizeBytes, messageId: message.id };
-              return <li key={file.id}><span>{file.fileName}</span>{mailFilePreviewable(file) && <Button onClick={() => setPreviewFile(source)}>Посмотреть</Button>}<Button disabled={busy} onClick={() => void run(async () => saveMailBlob(await loadMailFileBlob(token, source), source.fileName))}>Скачать</Button></li>;
+              return <li key={file.id}><span translate="no">{file.fileName}</span>{mailFilePreviewable(file) && <Button onClick={() => setPreviewFile(source)}>Посмотреть</Button>}<Button disabled={busy} onClick={() => void run(async () => saveMailBlob(await loadMailFileBlob(token, source), source.fileName))}>Скачать</Button></li>;
             })}</ul>}
             <footer>{canCreate && canEdit && <><Button onClick={() => openReply(message, false)}>Ответить</Button><Button onClick={() => openReply(message, true)}>Переслать</Button></>}
               {canCreateTask && <Button onClick={() => { setTaskSelection({ source: message, operationId: crypto.randomUUID(), files: [], includeBody: true }); setTaskStage("select"); }}>Создать задачу</Button>}</footer>

@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
 import { disposeTabster, getTabster } from "tabster";
-import { afterAll } from "vitest";
+import { afterAll, beforeEach } from "vitest";
+import { setInterfaceLocale } from "@yuksalish/i18n";
+
+// Tests that assert Russian copy set their baseline independently of the product default.
+beforeEach(() => setInterfaceLocale("ru"));
 
 class TestResizeObserver implements ResizeObserver {
   observe() {}

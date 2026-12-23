@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { CSSProperties } from "react";
 import type { CalendarEvent, CalendarEventIconKey, CalendarEventInput } from "@yuksalish/contracts";
 import { Button, Tooltip } from "@fluentui/react-components";
@@ -36,10 +37,11 @@ export function CalendarAppearance({ draft, disabled, onChange }: {
   readonly draft: CalendarEventInput; readonly disabled?: boolean;
   readonly onChange: (draft: CalendarEventInput) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const color = draft.color ?? colors[0][0];
   return <div className="calendar-appearance">
     <fieldset disabled={disabled}><legend>Цвет события</legend>
-      <div className="calendar-color-options">{colors.map(([value, label]) => <Button key={value} type="button" size="small" aria-label={`Цвет: ${label}`} aria-pressed={color.toLowerCase() === value.toLowerCase()}
+      <div className="calendar-color-options">{colors.map(([value, label]) => <Button key={value} type="button" size="small" aria-label={interfaceMessage("Цвет: {0}", [label])} aria-pressed={color.toLowerCase() === value.toLowerCase()}
         style={{ "--calendar-choice-color": value } as CSSProperties} onClick={() => onChange({ ...draft, color: value })}><span aria-hidden="true" />{label}</Button>)}</div>
       <label className="calendar-custom-color">Свой цвет <input type="color" aria-label="Свой цвет события" value={color} onChange={event => onChange({ ...draft, color: event.target.value })} /></label>
     </fieldset>

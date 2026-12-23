@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useState } from "react";
 import { Button, Field, Input } from "@fluentui/react-components";
 import { Copy20Regular, Checkmark20Regular } from "@fluentui/react-icons";
@@ -16,6 +17,7 @@ const examples = [
 ] as const;
 
 export function ClaudeConnectionGuide() {
+  const interfaceMessage = useInterfaceMessages();
   const [copyStatus, setCopyStatus] = useState<{ key: string; ok: boolean }>();
   const copy = async (key: string, text: string) => {
     setCopyStatus(undefined);
@@ -68,7 +70,7 @@ export function ClaudeConnectionGuide() {
     <section aria-labelledby="claude-guide-prompts" className="claude-guide-prompts">
       <header className="claude-guide-heading"><h4 id="claude-guide-prompts">Начните с команды</h4><p>Скопируйте пример и уточните проект, получателя и срок в Claude. Здесь команды не выполняются.</p></header>
       <div className="claude-guide-examples">{examples.map(example => <button type="button" key={example.section}
-        onClick={() => void copy(example.section, example.text)} aria-label={`Скопировать пример: ${example.section}`}>
+        onClick={() => void copy(example.section, example.text)} aria-label={interfaceMessage("Скопировать пример: {0}", [example.section])}>
         <span><strong>{example.section}</strong><span>{example.text}</span></span>
         {copyStatus?.key === example.section && copyStatus.ok ? <Checkmark20Regular aria-hidden="true" /> : <Copy20Regular aria-hidden="true" />}
       </button>)}</div>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { DossierFields, DossierImportPreview } from "@yuksalish/contracts";
 import { Button, Checkbox, Field, Textarea } from "@fluentui/react-components";
@@ -27,6 +28,7 @@ export function DossierImportSection({ token, userId, fullName, disabled, onAppl
   readonly token: string; readonly userId: string; readonly fullName: string;
   readonly disabled: boolean; readonly onApply: (fields: Partial<DossierFields>) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const pickerRef = useRef<HTMLDivElement>(null);
   const focusPicker = () => pickerRef.current?.querySelector("input")?.focus();
   const [preview, setPreview] = useState<DossierImportPreview>();
@@ -76,22 +78,22 @@ export function DossierImportSection({ token, userId, fullName, disabled, onAppl
       />
     </div>
     <p className="dossier-import-privacy"><ShieldCheckmark16Regular aria-hidden="true" /><span>Обработка на вашем сервере, без внешних AI-сервисов. Старый DOC сначала сохраните как DOCX.</span></p>
-    {loading ? <p role="status">Распознаём поля: {fileName}… Анкета ещё не изменяется.</p> : null}
-    {error ? <WorkspaceNotice tone="error" role="alert">{error} Выберите файл ещё раз для повтора. Ввод в анкете сохранён.</WorkspaceNotice> : null}
+    {loading ? <p role="status">{interfaceMessage("Распознаём поля: {0}… Анкета ещё не изменяется.", [fileName])}</p> : null}
+    {error ? <WorkspaceNotice tone="error" role="alert">{interfaceMessage("{0} Выберите файл ещё раз для повтора. Ввод в анкете сохранён.", [error])}</WorkspaceNotice> : null}
     {applied ? <WorkspaceNotice tone="success" role="status">Выбранные поля перенесены в форму. Проверьте их и нажмите «Сохранить объективку» или «Сохранить черновик».</WorkspaceNotice> : null}
     {preview ? <div className="dossier-import-preview">
-      <h4>Предварительный результат · {fileName}</h4>
+      <h4>{interfaceMessage("Предварительный результат · {0}", [fileName])}</h4>
       <p><strong>Кому заполняем:</strong> {fullName}</p>
       <p><strong>ФИО в документе:</strong> {preview.sourceFullName || "Не определено — проверьте исходный Word"}</p>
       <p><strong>Должность в документе:</strong> {preview.sourceJobTitle || "Не определена"}</p>
       <ul>{preview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
       <p>Выберите разделы для переноса. Выбранный раздел полностью заменит соответствующий раздел в форме, включая все строки образования, работы или родственников. Остальные поля и несохранённый ввод останутся без изменений.</p>
       {preview.detectedFields.map((key) => <div className="dossier-import-field" key={key}>
-        <Checkbox disabled={disabled} label={`Перенести: ${dossierFieldLabels[key]}`} checked={selected.includes(key)} onChange={(_, data) => setSelected((current) => data.checked ? [...current, key] : current.filter((item) => item !== key))} />
+        <Checkbox disabled={disabled} label={interfaceMessage("Перенести: {0}", [dossierFieldLabels[key]])} checked={selected.includes(key)} onChange={(_, data) => setSelected((current) => data.checked ? [...current, key] : current.filter((item) => item !== key))} />
         <pre>{importedText(preview.fields, key)}</pre>
       </div>)}
       {preview.unrecognizedText ? <Field label="Не перенесено автоматически — проверьте и при необходимости скопируйте вручную"><Textarea readOnly resize="vertical" rows={5} value={preview.unrecognizedText} /></Field> : null}
-      <Checkbox disabled={disabled} checked={confirmed} label={`Я проверил документ: сведения относятся к сотруднику ${fullName}`} onChange={(_, data) => setConfirmed(Boolean(data.checked))} />
+      <Checkbox disabled={disabled} checked={confirmed} label={interfaceMessage("Я проверил документ: сведения относятся к сотруднику {0}", [fullName])} onChange={(_, data) => setConfirmed(Boolean(data.checked))} />
       <div className="dossier-import-actions"><Button appearance="primary" disabled={disabled || !confirmed || !selected.length} onClick={apply}>Перенести выбранные поля в форму</Button><Button disabled={disabled} onClick={() => { setPreview(undefined); focusPicker(); }}>Отменить импорт</Button></div>
     </div> : null}
   </section>;

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useState } from "react";
 import { Button, Input } from "@fluentui/react-components";
@@ -100,6 +101,7 @@ function errorText(error: unknown): string {
 export function TaskPlanImportView({
   token, currentUserId, people, tasks, onImported, onClose,
 }: TaskPlanImportViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<TaskPlanImportPreview | null>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
@@ -207,7 +209,7 @@ export function TaskPlanImportView({
       const first = rowIssues[0];
       if (!first) return;
       setFilteredIssueIndices(rowIssues.map(({ index }) => index));
-      setError(`Пункт ${first.index + 1}: ${first.issue}. Всего требуют заполнения: ${rowIssues.length}. В списке показаны только эти пункты.`);
+      setError(interfaceMessage("Пункт {0}: {1}. Всего требуют заполнения: {2}. В списке показаны только эти пункты.", [first.index + 1, first.issue, rowIssues.length]));
       return;
     }
     if ((hasStructuredAssignments || preview.annualWorkPlan) && !participantsReviewed) {
@@ -219,19 +221,19 @@ export function TaskPlanImportView({
     const duplicateRoleIndex = rows.findIndex((row) => row.mode === "create"
       && row.coAssigneeIds.includes(row.assigneeId));
     if (duplicateRoleIndex !== -1) {
-      setError(`Пункт ${duplicateRoleIndex + 1}: ответственный не может быть соисполнителем этой задачи.`);
+      setError(interfaceMessage("Пункт {0}: ответственный не может быть соисполнителем этой задачи.", [duplicateRoleIndex + 1]));
       return;
     }
     const duplicateObserverIndex = rows.findIndex((row) => row.mode === "create"
       && row.observerIds.some((id) => id === row.assigneeId || row.coAssigneeIds.includes(id)));
     if (duplicateObserverIndex !== -1) {
-      setError(`Пункт ${duplicateObserverIndex + 1}: сотрудник не может одновременно исполнять и наблюдать эту задачу.`);
+      setError(interfaceMessage("Пункт {0}: сотрудник не может одновременно исполнять и наблюдать эту задачу.", [duplicateObserverIndex + 1]));
       return;
     }
     const longStepIndex = rows.findIndex((row) => row.mode === "create"
       && row.checklist.some((step) => step.length > 500));
     if (longStepIndex !== -1) {
-      setError(`Пункт ${longStepIndex + 1}: один шаг плана выполнения длиннее 500 символов.`);
+      setError(interfaceMessage("Пункт {0}: один шаг плана выполнения длиннее 500 символов.", [longStepIndex + 1]));
       return;
     }
     if (included.some((row) => row.mode === "create" && row.historicalCompleted
@@ -270,7 +272,7 @@ export function TaskPlanImportView({
       setDone(plan);
       await onImported(plan);
     } catch (reason) {
-      setError(`${errorText(reason)}. Идентификатор импорта сохранён: повторная отправка не создаст дублей.`);
+      setError(interfaceMessage("{0}. Идентификатор импорта сохранён: повторная отправка не создаст дублей.", [errorText(reason)]));
     } finally {
       setBusy(false);
     }
@@ -278,7 +280,7 @@ export function TaskPlanImportView({
 
   return <section className="task-plan-import" aria-label="Импорт плана">
     <div className="task-plan-import-heading"><div><h3>Импорт плана из документа</h3><p>PDF с текстом, DOCX, XLSX или TXT до 10 МБ. Обработка на сервере Workspace, без внешнего ИИ. Документ не сохраняется.</p></div><Button appearance="subtle" onClick={onClose} disabled={busy}>Закрыть</Button></div>
-    {done ? <div role="status">План «{done.title}» сохранён. Созданные и привязанные задачи: {done.taskIds.length}. <Button onClick={onClose}>Готово</Button></div> : <>
+    {done ? <div role="status">{interfaceMessage("План «{0}» сохранён. Созданные и привязанные задачи: {1}. ", [done.title, done.taskIds.length])}<Button onClick={onClose}>Готово</Button></div> : <>
       <div className="task-plan-import-upload">
         <label>Файл плана <input type="file" accept=".pdf,.docx,.xlsx,.txt" disabled={busy} onChange={(event) => {
           setFile(event.target.files?.[0] ?? null);
@@ -290,13 +292,13 @@ export function TaskPlanImportView({
         <Button appearance="secondary" disabled={!file || busy} onClick={() => void analyze()}>{busy && !preview ? "Разбираем…" : "Разобрать документ"}</Button>
       </div>
       {preview ? <>
-        <p>Найдено {rows.length} возможных пунктов. Удалите лишние, уточните названия, исполнителей и сроки. Ничего не создаётся до подтверждения.</p>
+        <p>{interfaceMessage("Найдено {0} возможных пунктов. Удалите лишние, уточните названия, исполнителей и сроки. Ничего не создаётся до подтверждения.", [rows.length])}</p>
         {preview.annualWorkPlan ? <p className="task-plan-import-annual-note">Годовой иш режа: «Бажарувчи» → основной исполнитель и соисполнители, «Масъул» → наблюдатели, механизм → план выполнения, выполненные работы → описание. Прошедшие сроки исключаются из оценки эффективности. Зелёные пункты с точным прошедшим сроком предложены как завершённые — проверьте их перед сохранением.</p> : null}
         <div className="task-plan-import-fields">
           <label>Название плана<Input value={title} maxLength={240} onChange={(_, data) => setTitle(data.value)} /></label>
           <label>Постановщик плана<WorkspaceSelect value={ownerId} onChange={(event) => setOwnerId(event.target.value)}>
             {!activePeople.some((person) => person.id === currentUserId) ? <option value={currentUserId}>Текущий пользователь</option> : null}
-            {activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+            {activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}
           </WorkspaceSelect></label>
           <label>Вид<WorkspaceSelect value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="work">Иш режа</option><option value="regional">Региональный план</option><option value="other">Другой план</option></WorkspaceSelect></label>
           <label>Начало периода<input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} /></label>
@@ -306,11 +308,11 @@ export function TaskPlanImportView({
           <h4>Данные из плана</h4>
           <p>Исполнители и наблюдатели предлагаются отдельно для каждого пункта. Неясные имена, отделы и сроки проверьте вручную; отделы не превращаются в сотрудников.</p>
           {!preview.annualWorkPlan ? <div className="task-plan-import-groups">{groups.map(([groupKey, hint]) => <div key={groupKey}>
-            <strong>{groupKey}</strong><span>В документе: {hint || "не указаны"}</span>
+            <strong>{groupKey}</strong><span>{interfaceMessage("В документе: {0}", [hint || "не указаны"])}</span>
             <label>Набор соисполнителей для массового назначения по строке
               <WorkspaceSelect multiple value={groupParticipants[groupKey] ?? []} onChange={(event) => {
                 setGroupParticipants((current) => ({ ...current, [groupKey]: event.currentTarget.selectedOptions.map((option) => option.value) }));
-              }}>{activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</WorkspaceSelect>
+              }}>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}</WorkspaceSelect>
             </label>
             <Button appearance="secondary" onClick={() => {
               const selected = groupParticipants[groupKey] ?? [];
@@ -324,46 +326,46 @@ export function TaskPlanImportView({
             : "Я проверил ответственного и соисполнителей для каждого включённого пункта; отделы и неясные имена сопоставлены вручную или сознательно не назначены."}</label>
         </section> : null}
         {rowIssues.length > 0 ? <div className="task-plan-import-issue-summary" role="status">
-          <strong>Требуют заполнения: {rowIssues.length} из {rows.filter((row) => row.mode !== "skip").length} пунктов</strong>
-          <span>Номера: {rowIssues.slice(0, 20).map(({ index }) => index + 1).join(", ")}{rowIssues.length > 20 ? ` и ещё ${rowIssues.length - 20}` : ""}. Нераспознанные имена из документа нужно сопоставить вручную.</span>
+          <strong>{interfaceMessage("Требуют заполнения: {0} из {1} пунктов", [rowIssues.length, rows.filter((row) => row.mode !== "skip").length])}</strong>
+          <span>{interfaceMessage("Номера: {0}{1}. Нераспознанные имена из документа нужно сопоставить вручную.", [rowIssues.slice(0, 20).map(({ index }) => index + 1).join(", "), rowIssues.length > 20 ? interfaceMessage(" и ещё {0}", [rowIssues.length - 20]) : ""])}</span>
           <Button appearance="secondary" aria-pressed={showOnlyUnresolved} onClick={() => setFilteredIssueIndices(showOnlyUnresolved ? null : rowIssues.map(({ index }) => index))}>{showOnlyUnresolved ? "Показать все пункты" : "Показать только незаполненные"}</Button>
         </div> : showOnlyUnresolved ? <Button appearance="secondary" onClick={() => setFilteredIssueIndices(null)}>Все пункты заполнены · показать план целиком</Button> : null}
         <div className="task-plan-import-rows">{visibleRows.map(({ row, index }) => <fieldset key={`${row.source}-${index}`} className={rowIssue(row, Boolean(preview.annualWorkPlan)) ? "task-plan-import-row-needs-attention" : undefined}>
-          <legend>Пункт {index + 1} · {row.source}</legend>
+          <legend>{interfaceMessage("Пункт {0} · {1}", [index + 1, row.source])}</legend>
           {rowIssue(row, Boolean(preview.annualWorkPlan)) ? <p className="task-plan-import-row-issue">{rowIssue(row, Boolean(preview.annualWorkPlan))}</p> : null}
           {row.warning ? <p className="task-plan-import-warning">{row.warning}</p> : null}
-          {row.groupKey ? <p>В документе: ответственный — {row.assigneeHint ?? "не указан"}; срок — {row.dueDateHint ?? "не указан или не распознан"}.</p> : null}
-          {preview.annualWorkPlan ? <p className="task-plan-import-source">{row.section ? `${row.section} · ` : ""}Масъул: {row.responsibleText || "не указан"} · Бажарувчи: {row.executorsText || "не указан"} · Муддати: {row.deadlineText || "не указан"}{row.deadlineNeedsReview ? " · срок требует проверки" : ""}</p> : null}
+          {row.groupKey ? <p>{interfaceMessage("В документе: ответственный — {0}; срок — {1}.", [row.assigneeHint ?? "не указан", row.dueDateHint ?? "не указан или не распознан"])}</p> : null}
+          {preview.annualWorkPlan ? <p className="task-plan-import-source">{interfaceMessage("{0}Масъул: {1} · Бажарувчи: {2} · Муддати: {3}{4}", [row.section ? `${row.section} · ` : "", row.responsibleText || "не указан", row.executorsText || "не указан", row.deadlineText || "не указан", row.deadlineNeedsReview ? " · срок требует проверки" : ""])}</p> : null}
           <label>Действие<WorkspaceSelect value={row.mode} onChange={(event) => updateRow(index, { mode: event.target.value as ReviewRow["mode"] })}><option value="create">Создать задачу</option><option value="link">Привязать существующую</option><option value="skip">Не включать</option></WorkspaceSelect></label>
           {row.mode !== "skip" ? <label>Название задачи<Input value={row.title} maxLength={240} onChange={(_, data) => updateRow(index, { title: data.value })} /></label> : null}
-          {row.mode === "create" ? <><label>{preview.annualWorkPlan ? "Основной исполнитель («Бажарувчи»)" : "Ответственный / исполнитель"}<WorkspaceSelect value={row.assigneeId} onChange={(event) => { updateRow(index, { assigneeId: event.target.value, coAssigneeIds: row.coAssigneeIds.filter((id) => id !== event.target.value), observerIds: row.observerIds.filter((id) => id !== event.target.value) }); setParticipantsReviewed(false); }}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</WorkspaceSelect></label><label>Срок, если указан в плане<input type="date" value={row.dueDate} onChange={(event) => updateRow(index, { dueDate: event.target.value, deadlineManuallyReviewed: Boolean(event.target.value), historicalCompleted: row.historicalCompleted && pastReviewedDate(event.target.value) })} /></label>
-            {preview.annualWorkPlan ? <><label className="task-plan-import-wide">План выполнения · {row.checklist.length} пунктов<textarea value={row.checklist.join("\n")} onChange={(event) => updateRow(index, { checklist: event.target.value.split("\n").map((line) => line.trim()).filter(Boolean) })} rows={Math.min(5, Math.max(2, row.checklist.length))} /></label><label className="task-plan-import-wide">Описание и ожидаемый результат<textarea value={row.description} onChange={(event) => updateRow(index, { description: event.target.value })} rows={3} maxLength={20_000} /></label>{row.greenCompletion ? <label className="task-plan-import-completed"><input type="checkbox" checked={row.historicalCompleted} disabled={!pastReviewedDate(row.dueDate) || (row.deadlineNeedsReview && !row.deadlineManuallyReviewed)} onChange={(event) => updateRow(index, { historicalCompleted: event.target.checked })} />Создать как завершённую (зелёный пункт, срок прошёл)</label> : null}</> : null}
+          {row.mode === "create" ? <><label>{preview.annualWorkPlan ? "Основной исполнитель («Бажарувчи»)" : "Ответственный / исполнитель"}<WorkspaceSelect value={row.assigneeId} onChange={(event) => { updateRow(index, { assigneeId: event.target.value, coAssigneeIds: row.coAssigneeIds.filter((id) => id !== event.target.value), observerIds: row.observerIds.filter((id) => id !== event.target.value) }); setParticipantsReviewed(false); }}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}</WorkspaceSelect></label><label>Срок, если указан в плане<input type="date" value={row.dueDate} onChange={(event) => updateRow(index, { dueDate: event.target.value, deadlineManuallyReviewed: Boolean(event.target.value), historicalCompleted: row.historicalCompleted && pastReviewedDate(event.target.value) })} /></label>
+            {preview.annualWorkPlan ? <><label className="task-plan-import-wide">{interfaceMessage("План выполнения · {0} пунктов", [row.checklist.length])}<textarea value={row.checklist.join("\n")} onChange={(event) => updateRow(index, { checklist: event.target.value.split("\n").map((line) => line.trim()).filter(Boolean) })} rows={Math.min(5, Math.max(2, row.checklist.length))} /></label><label className="task-plan-import-wide">Описание и ожидаемый результат<textarea value={row.description} onChange={(event) => updateRow(index, { description: event.target.value })} rows={3} maxLength={20_000} /></label>{row.greenCompletion ? <label className="task-plan-import-completed"><input type="checkbox" checked={row.historicalCompleted} disabled={!pastReviewedDate(row.dueDate) || (row.deadlineNeedsReview && !row.deadlineManuallyReviewed)} onChange={(event) => updateRow(index, { historicalCompleted: event.target.checked })} />Создать как завершённую (зелёный пункт, срок прошёл)</label> : null}</> : null}
             <div className="task-plan-import-participants">
-              <span>Соисполнители: {row.coAssigneeIds.length
+              <span>{interfaceMessage("Соисполнители: {0}", [row.coAssigneeIds.length
                 ? row.coAssigneeIds.map((id) => activePeople.find((person) => person.id === id)?.name ?? id).join(", ")
-                : "не выбраны"}</span>
-              <Button appearance="secondary" aria-expanded={expandedParticipantsRow === index} onClick={() => setExpandedParticipantsRow((current) => current === index ? null : index)}>Изменить соисполнителей пункта {index + 1}</Button>
-              {expandedParticipantsRow === index ? <label>Соисполнители пункта {index + 1}
+                : "не выбраны"])}</span>
+              <Button appearance="secondary" aria-expanded={expandedParticipantsRow === index} onClick={() => setExpandedParticipantsRow((current) => current === index ? null : index)}>{interfaceMessage("Изменить соисполнителей пункта {0}", [index + 1])}</Button>
+              {expandedParticipantsRow === index ? <label>{interfaceMessage("Соисполнители пункта {0}", [index + 1])}
                 <WorkspaceSelect multiple value={row.coAssigneeIds} onChange={(event) => {
                   const coAssigneeIds = event.currentTarget.selectedOptions.map((option) => option.value).filter((id) => id !== row.assigneeId);
                   updateRow(index, { coAssigneeIds, observerIds: row.observerIds.filter((id) => !coAssigneeIds.includes(id)) });
                   setParticipantsReviewed(false);
-                }}>{activePeople.map((person) => <option key={person.id} value={person.id} disabled={person.id === row.assigneeId}>{person.name}</option>)}</WorkspaceSelect>
+                }}>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id} disabled={person.id === row.assigneeId}>{person.name}</option>)}</WorkspaceSelect>
               </label> : null}
             </div>
             {preview.annualWorkPlan ? <div className="task-plan-import-participants">
-              <span>Наблюдатели («Масъул»): {row.observerIds.length
+              <span>{interfaceMessage("Наблюдатели («Масъул»): {0}", [row.observerIds.length
                 ? row.observerIds.map((id) => activePeople.find((person) => person.id === id)?.name ?? id).join(", ")
-                : "не выбраны"}</span>
-              <Button appearance="secondary" aria-expanded={expandedObserversRow === index} onClick={() => setExpandedObserversRow((current) => current === index ? null : index)}>Изменить наблюдателей пункта {index + 1}</Button>
-              {expandedObserversRow === index ? <label>Наблюдатели пункта {index + 1}<WorkspaceSelect multiple value={row.observerIds} onChange={(event) => {
+                : "не выбраны"])}</span>
+              <Button appearance="secondary" aria-expanded={expandedObserversRow === index} onClick={() => setExpandedObserversRow((current) => current === index ? null : index)}>{interfaceMessage("Изменить наблюдателей пункта {0}", [index + 1])}</Button>
+              {expandedObserversRow === index ? <label>{interfaceMessage("Наблюдатели пункта {0}", [index + 1])}<WorkspaceSelect multiple value={row.observerIds} onChange={(event) => {
                 updateRow(index, { observerIds: event.currentTarget.selectedOptions.map((option) => option.value)
                   .filter((id) => id !== row.assigneeId && !row.coAssigneeIds.includes(id)) });
                 setParticipantsReviewed(false);
-              }}>{activePeople.map((person) => <option key={person.id} value={person.id}
+              }}>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id}
                 disabled={person.id === row.assigneeId || row.coAssigneeIds.includes(person.id)}>{person.name}</option>)}</WorkspaceSelect></label> : null}
             </div> : null}</> : null}
-          {row.mode === "link" ? <label>Существующая задача<WorkspaceSelect value={row.taskId} onChange={(event) => updateRow(index, { taskId: event.target.value })}><option value="">Выберите задачу</option>{tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</WorkspaceSelect></label> : null}
+          {row.mode === "link" ? <label>Существующая задача<WorkspaceSelect value={row.taskId} onChange={(event) => updateRow(index, { taskId: event.target.value })}><option value="">Выберите задачу</option>{tasks.map((task) => <option translate="no" key={task.id} value={task.id}>{task.title}</option>)}</WorkspaceSelect></label> : null}
         </fieldset>)}</div>
         <div className="task-plan-import-footer"><Button appearance="primary" disabled={busy || rows.every((row) => row.mode === "skip")} onClick={() => void confirm()}>{busy ? "Сохраняем…" : "Подтвердить и создать план"}</Button><Button disabled={busy} onClick={onClose}>Отмена</Button></div>
       </> : null}

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 
 import type { WorkdayMe } from "@yuksalish/contracts";
@@ -20,6 +21,7 @@ export function WorkdayControl({ token }: { readonly token: string }) {
 }
 
 function WorkdaySessionControl({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [data, setData] = useState<WorkdayMe>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -64,7 +66,7 @@ function WorkdaySessionControl({ token }: { readonly token: string }) {
   const isWorking = data?.status === "working";
   const label = isWorking ? "Завершить работу" : data?.status === "finished" ? "Начать снова" : "Начать работу";
   const schedule = data
-    ? `График ${timeLabel(data.schedule.startsAt)}–${timeLabel(data.schedule.endsAt)}`
+    ? interfaceMessage("График {0}–{1}", [timeLabel(data.schedule.startsAt), timeLabel(data.schedule.endsAt)])
     : "Рабочий статус";
   const status = !data ? "Загружаем статус" : isWorking ? "Сейчас в работе" : data.status === "approved_absence" ? "Отсутствие оформлено" : data.status === "finished" ? "Работа завершена" : "Работа не начата";
   const action = data?.status === "approved_absence" ? (
@@ -87,7 +89,7 @@ function WorkdaySessionControl({ token }: { readonly token: string }) {
     <div className="workday-control-direct">{action}{feedback}</div>
     <Popover open={popoverOpen} onOpenChange={(_, next) => setPopoverOpen(next.open)} positioning="below-end" trapFocus>
       <PopoverTrigger disableButtonEnhancement>
-        <button type="button" className="workday-control-mobile-trigger" aria-label={`Рабочий день: ${status}`} title={`${data?.status === "approved_absence" ? status : label} · ${schedule}`}
+        <button type="button" className="workday-control-mobile-trigger" aria-label={interfaceMessage("Рабочий день: {0}", [status])} title={`${data?.status === "approved_absence" ? status : label} · ${schedule}`}
           data-action={!data ? "loading" : data.status === "approved_absence" ? "away" : isWorking ? "finish" : "start"} data-working={isWorking || undefined} data-error={Boolean(error) || undefined}>
           <span className="workday-control-glyph" aria-hidden="true">{!data || data.status === "approved_absence" ? <Clock20Regular /> : isWorking ? <Stop20Regular /> : <Play20Regular />}</span><i aria-hidden="true" />
         </button>

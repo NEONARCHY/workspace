@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useEffect, useRef, useState } from "react";
 import { Avatar, Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
@@ -13,6 +14,7 @@ export function ForwardDialog({ source, sources, preview, chats, excludeChatId, 
   readonly sources?: readonly ForwardSource[]; readonly onForwarded?: () => void;
   readonly excludeChatId?: string; readonly onForward: ForwardContentAction; readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,14 +52,14 @@ export function ForwardDialog({ source, sources, preview, chats, excludeChatId, 
   return <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open && !busy) onClose(); }}>
     <DialogSurface className="forward-dialog" aria-label={items.length > 1 ? "Переслать сообщения" : source.kind === "feed" ? "Переслать объявление" : "Переслать сообщение"}><DialogBody>
       <DialogTitle>Переслать в чат</DialogTitle>
-      <DialogContent><p className="forward-dialog-preview">{preview.slice(0, 180)}</p>
+      <DialogContent><p className="forward-dialog-preview" translate="no">{preview.slice(0, 180)}</p>
         <Input expandable={false} contentBefore={<Search20Regular aria-hidden="true" />} aria-label="Найти чат для пересылки" placeholder="Найти чат" value={query} onChange={(_, data) => setQuery(data.value)} />
         <div className="forward-dialog-chats">
           {targets.map(chat => <button type="button" key={chat.id} disabled={busy} onClick={() => void send(chat.id)}>
-            <Avatar name={chat.title} size={40} color="colorful" /><span><strong>{chat.title}</strong><small>{chat.kind === "direct" ? "Личный диалог" : "Рабочий чат"}</small></span>
+            <Avatar name={chat.title} size={40} color="colorful" /><span><strong translate="no">{chat.title}</strong><small>{chat.kind === "direct" ? "Личный диалог" : "Рабочий чат"}</small></span>
           </button>)}
           {!targets.length && <p role="status">Нет доступных чатов для отправки</p>}
-        </div>{busy && <p role="status">Пересылаем{items.length > 1 ? `: ${progress} из ${items.length}` : "…"}</p>}{error && <WorkspaceNotice tone="error" className="forward-error" role="alert">{items.length > 1 ? `Переслано ${progress} из ${items.length}. ` : ""}{error}</WorkspaceNotice>}
+        </div>{busy && <p role="status">{interfaceMessage("Пересылаем{0}", [items.length > 1 ? interfaceMessage(": {0} из {1}", [progress, items.length]) : "…"])}</p>}{error && <WorkspaceNotice tone="error" className="forward-error" role="alert">{items.length > 1 ? interfaceMessage("Переслано {0} из {1}. ", [progress, items.length]) : ""}{error}</WorkspaceNotice>}
       </DialogContent><DialogActions><Button disabled={busy} onClick={onClose}>Отмена</Button></DialogActions>
     </DialogBody></DialogSurface>
   </WorkspaceDialog>;

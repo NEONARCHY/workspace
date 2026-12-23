@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -116,6 +117,7 @@ export function CalendarEventComposer({
   onClose,
   onSubmit,
 }: CalendarEventComposerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [attendeeQuery, setAttendeeQuery] = useState("");
   const [attendeeScope, setAttendeeScope] = useState<EmployeeScope>("central");
   const activePeople = people.filter((person) => !person.status || person.status === "active");
@@ -159,7 +161,7 @@ export function CalendarEventComposer({
                   </div>
                 </RecordSummary>
                 <RecordSummary title="Связанная работа">
-                  <p>{tasks.length ? `Внутренних задач: ${tasks.length}` : "Внутренних задач пока нет."}</p>
+                  <p>{tasks.length ? interfaceMessage("Внутренних задач: {0}", [tasks.length]) : "Внутренних задач пока нет."}</p>
                   <p>{payment ? "Заявка на оплату подготовлена." : "Заявка на оплату не добавлена."}</p>
                 </RecordSummary>
               </>
@@ -256,31 +258,31 @@ export function CalendarEventComposer({
               {tasks.length ? <div className="calendar-composer-tasks">{tasks.map((task, index) => (
                 <div className="calendar-composer-task" key={task.key}>
                   <header>
-                    <strong>Задача {index + 1}</strong>
-                    <Button type="button" appearance="subtle" size="small" aria-label={`Удалить задачу ${index + 1}`} onClick={() => onRemoveTask(task.key)}>Убрать</Button>
+                    <strong>{interfaceMessage("Задача {0}", [index + 1])}</strong>
+                    <Button type="button" appearance="subtle" size="small" aria-label={interfaceMessage("Удалить задачу {0}", [index + 1])} onClick={() => onRemoveTask(task.key)}>Убрать</Button>
                   </header>
                   <div className="record-field-grid">
                     <label className="record-field-wide">
                       <span>Название <b aria-hidden="true">*</b></span>
-                      <Input aria-label={`Название внутренней задачи ${index + 1}`} value={task.title} onChange={(_event, data) => onUpdateTask(task.key, { title: data.value })} />
+                      <Input aria-label={interfaceMessage("Название внутренней задачи {0}", [index + 1])} value={task.title} onChange={(_event, data) => onUpdateTask(task.key, { title: data.value })} />
                     </label>
                     <label>
                       <span>Ответственный</span>
-                      <PersonPicker label={`Ответственный за задачу ${index + 1}`} people={activePeople} departments={departments} value={task.assigneeId} onChange={(id) => onUpdateTask(task.key, { assigneeId: id })} disabled={busy} />
+                      <PersonPicker label={interfaceMessage("Ответственный за задачу {0}", [index + 1])} people={activePeople} departments={departments} value={task.assigneeId} onChange={(id) => onUpdateTask(task.key, { assigneeId: id })} disabled={busy} />
                     </label>
                     <label>
                       <span>Срок</span>
-                      <WorkspaceDateTimePicker ariaLabel={`Срок внутренней задачи ${index + 1}`} value={task.dueAt} onChange={(value) => onUpdateTask(task.key, { dueAt: value })} />
+                      <WorkspaceDateTimePicker ariaLabel={interfaceMessage("Срок внутренней задачи {0}", [index + 1])} value={task.dueAt} onChange={(value) => onUpdateTask(task.key, { dueAt: value })} />
                     </label>
                     <label>
                       <span>Приоритет</span>
-                      <Select aria-label={`Приоритет внутренней задачи ${index + 1}`} variant="priority" value={task.priority} onChange={(event) => onUpdateTask(task.key, { priority: event.target.value as WorkspaceTask["priority"] })}>
+                      <Select aria-label={interfaceMessage("Приоритет внутренней задачи {0}", [index + 1])} variant="priority" value={task.priority} onChange={(event) => onUpdateTask(task.key, { priority: event.target.value as WorkspaceTask["priority"] })}>
                         {Object.entries(priorityLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                       </Select>
                     </label>
                     <label className="record-field-wide">
                       <span>Описание</span>
-                      <Textarea aria-label={`Описание внутренней задачи ${index + 1}`} resize="vertical" value={task.description} onChange={(_event, data) => onUpdateTask(task.key, { description: data.value })} />
+                      <Textarea aria-label={interfaceMessage("Описание внутренней задачи {0}", [index + 1])} resize="vertical" value={task.description} onChange={(_event, data) => onUpdateTask(task.key, { description: data.value })} />
                     </label>
                   </div>
                 </div>

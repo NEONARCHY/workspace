@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
@@ -25,17 +26,18 @@ function Metric({ icon, label, value }: { readonly icon: ReactNode; readonly lab
   return <div className="context-metric">{icon}<span>{label}</span><strong>{value}</strong></div>;
 }
 function WeatherDetail({ place }: { readonly place: PlaceWeather }) {
+  const interfaceMessage = useInterfaceMessages();
   const weather = place.weather, air = place.air, quality = airQuality(air?.usAqi);
   return <>
     <div className="context-weather-hero"><ContextWeatherIcon weather={weather} size={50} /><div>
       <strong>{number(weather?.temperature)}<small>°C</small></strong><p>{weatherDescription(weather)}</p>
-      <span>Ощущается как {number(weather?.feelsLike)}° · {place.city}</span></div></div>
+      <span>{interfaceMessage("Ощущается как {0}° · {1}", [number(weather?.feelsLike), place.city])}</span></div></div>
     <div className="context-metrics">
-      <Metric icon={<Wind size={18} aria-hidden />} label="Ветер" value={`${number(weather?.windSpeed)} м/с · ${windDirection(weather?.windDirection)}`} />
-      <Metric icon={<Wind size={18} aria-hidden />} label="Порывы" value={`${number(weather?.windGusts)} м/с`} />
+      <Metric icon={<Wind size={18} aria-hidden />} label="Ветер" value={interfaceMessage("{0} м/с · {1}", [number(weather?.windSpeed), windDirection(weather?.windDirection)])} />
+      <Metric icon={<Wind size={18} aria-hidden />} label="Порывы" value={interfaceMessage("{0} м/с", [number(weather?.windGusts)])} />
       <Metric icon={<Droplets size={18} aria-hidden />} label="Влажность" value={`${number(weather?.humidity, 0)}%`} />
-      <Metric icon={<Gauge size={18} aria-hidden />} label="Давление" value={`${number(weather?.pressure, 0)} гПа`} />
-      <Metric icon={<CloudRain size={18} aria-hidden />} label="Осадки" value={`${number(weather?.precipitation)} мм`} />
+      <Metric icon={<Gauge size={18} aria-hidden />} label="Давление" value={interfaceMessage("{0} гПа", [number(weather?.pressure, 0)])} />
+      <Metric icon={<CloudRain size={18} aria-hidden />} label="Осадки" value={interfaceMessage("{0} мм", [number(weather?.precipitation)])} />
       <Metric icon={<Cloud size={18} aria-hidden />} label="Облачность" value={`${number(weather?.cloudCover, 0)}%`} />
       <Metric icon={<Thermometer size={18} aria-hidden />} label="Сегодня · мин / макс" value={`${number(weather?.todayMin)}° / ${number(weather?.todayMax)}°`} />
       <Metric icon={<Sunrise size={18} aria-hidden />} label="Восход / закат" value={`${contextTime(weather?.sunrise)} / ${contextTime(weather?.sunset)}`} />
@@ -43,13 +45,14 @@ function WeatherDetail({ place }: { readonly place: PlaceWeather }) {
     <section className="context-air" data-tone={quality.tone} aria-label="Качество воздуха">
       <div className="context-air-title"><Leaf size={19} aria-hidden /><span><b>Качество воздуха</b><small>US AQI · {quality.label}</small></span><strong>{number(air?.usAqi, 0)}</strong></div>
       <div className="context-air-pollutants"><span>PM2.5 <b>{number(air?.pm25)}</b></span><span>PM10 <b>{number(air?.pm10)}</b></span><span>O₃ <b>{number(air?.ozone)}</b></span><span>NO₂ <b>{number(air?.nitrogenDioxide)}</b></span></div>
-      <small>Концентрации в мкг/м³ · данные на {contextTime(air?.asOf, true)}</small>
+      <small>{interfaceMessage("Концентрации в мкг/м³ · данные на {0}", [contextTime(air?.asOf, true)])}</small>
     </section>
-    <p className="context-source-note">Погода на {contextTime(weather?.asOf, true)}. Модельная оценка по координатам {place.city}, не измерение городского датчика и не среднее по всей области.</p>
+    <p className="context-source-note">{interfaceMessage("Погода на {0}. Модельная оценка по координатам {1}, не измерение городского датчика и не среднее по всей области.", [contextTime(weather?.asOf, true), place.city])}</p>
   </>;
 }
 
 export function TopbarInsights({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const rates = useContextSnapshot(token, loadExchangeRates, 15 * 60_000);
   const weather = useContextSnapshot(token, loadUzbekistanWeather, 10 * 60_000);
   const [open, setOpen] = useState<"rates" | "weather">();
@@ -92,8 +95,8 @@ export function TopbarInsights({ token }: { readonly token: string }) {
     (kind === "rates" ? currencyTrigger : weatherTrigger).current?.focus({ preventScroll: true });
   };
   const row = (place: PlaceWeather) => <button key={place.id} id={`${placePrefix}-${place.id}`} type="button"
-    className="context-place-row" aria-label={`Погода: ${place.region}`} onClick={() => setSelectedPlace(place.id)}>
-    <ContextWeatherIcon weather={place.weather} /><span><b>{place.region}</b><small>{place.city} · ветер {number(place.weather?.windSpeed)} м/с</small></span>
+    className="context-place-row" aria-label={interfaceMessage("Погода: {0}", [place.region])} onClick={() => setSelectedPlace(place.id)}>
+    <ContextWeatherIcon weather={place.weather} /><span><b>{place.region}</b><small>{interfaceMessage("{0} · ветер {1} м/с", [place.city, number(place.weather?.windSpeed)])}</small></span>
     <span className="context-place-reading"><strong>{number(place.weather?.temperature, 0)}°</strong><small>AQI {number(place.air?.usAqi, 0)}</small></span><ChevronRight size={16} aria-hidden /></button>;
   return <div className="topbar-insights">
     <Popover surfaceMotion={null} open={open === "rates"} onOpenChange={(event, data) => {
@@ -101,7 +104,7 @@ export function TopbarInsights({ token }: { readonly token: string }) {
       if (!data.open && "key" in event && event.key === "Escape") close("rates");
     }} positioning={{ position: "below", align: "end", offset: 8, autoSize: "height", overflowBoundaryPadding: 12 }} trapFocus>
       <PopoverTrigger disableButtonEnhancement><button ref={currencyTrigger} type="button" className="context-trigger context-currency-trigger" data-satin-excluded data-stale={staleRates || undefined}
-        aria-label={`Курсы валют: 1 USD — ${usd ? number(Number(usd.rateUzs), 2) : "нет данных"} UZS${staleRates ? ". Данные устарели" : ""}`} aria-expanded={open === "rates"}>
+        aria-label={interfaceMessage("Курсы валют: 1 USD — {0} UZS{1}", [usd ? number(Number(usd.rateUzs), 2) : "нет данных", staleRates ? ". Данные устарели" : ""])} aria-expanded={open === "rates"}>
         <CircleDollarSign size={18} aria-hidden /><span><small>USD <ArrowRight size={11} aria-hidden /> UZS</small><strong>{usd ? number(Number(usd.rateUzs), 2) : rates.pending ? <SkeletonBlock width="80px" height="16px" /> : "Нет данных"}</strong></span><ChevronDown size={13} aria-hidden /></button></PopoverTrigger>
       {/* Explicit overflow keeps Fluent autoSize from adding a second scrollbar. */}
       <PopoverSurface className="topbar-context-surface" data-surface-resize-motion="off" style={{ overflowY: "hidden" }} aria-label="Курсы валют">
@@ -113,11 +116,11 @@ export function TopbarInsights({ token }: { readonly token: string }) {
           </div><div className="context-converter ws-skeleton-copy"><SkeletonBlock width="160px" /><SkeletonBlock height="36px" /><SkeletonBlock width="65%" height="24px" /></div></LoadingSkeleton>}
           {staleRates && rates.value && <p className="context-notice">Показаны последние сохранённые курсы. Источник сейчас недоступен.</p>}
           {rates.value && <>
-            <p className="context-source-note">Действуют с {formatRussianDate(new Date(`${rates.value.effectiveDate}T12:00:00+05:00`))} · за 1 единицу валюты</p>
+            <p className="context-source-note">{interfaceMessage("Действуют с {0} · за 1 единицу валюты", [formatRussianDate(new Date(`${rates.value.effectiveDate}T12:00:00+05:00`))])}</p>
             <div className="context-rate-list" role="group" aria-label="Валюта для пересчёта">{rates.value.rates.map(rate => <button key={rate.code} type="button" aria-pressed={currency === rate.code} onClick={() => setCurrency(rate.code)} className="context-rate-row">
               <b>{rate.code}</b><span>{currencyNames[rate.code] ?? rate.code}</span><strong>{number(Number(rate.rateUzs), 2)} <small>UZS</small></strong>
               <small className="context-rate-change" data-positive={rate.changeUzs != null && Number(rate.changeUzs) > 0 || undefined}>{rate.changeUzs == null ? "—" : `${Number(rate.changeUzs) > 0 ? "+" : ""}${number(Number(rate.changeUzs), 2)}`}</small></button>)}</div>
-            <div className="context-converter"><label htmlFor={`${placePrefix}-amount`}>Пересчитать {currency} → UZS</label><Input id={`${placePrefix}-amount`} type="text" inputMode="decimal" aria-label={`Сумма в ${currency}`} aria-invalid={parsedAmount === undefined} value={amount} onChange={(_, data) => setAmount(data.value)} />
+            <div className="context-converter"><label htmlFor={`${placePrefix}-amount`}>{interfaceMessage("Пересчитать {0} → UZS", [currency])}</label><Input id={`${placePrefix}-amount`} type="text" inputMode="decimal" aria-label={interfaceMessage("Сумма в {0}", [currency])} aria-invalid={parsedAmount === undefined} value={amount} onChange={(_, data) => setAmount(data.value)} />
               <output aria-live="polite">{parsedAmount !== undefined && selectedRate ? `${number(parsedAmount * Number(selectedRate.rateUzs), 2)} UZS` : "Введите сумму от 0 до 1 млрд, до 4 знаков после запятой"}</output></div>
             <p className="context-source-note">Справочный пересчёт по курсу ЦБ. Курсы покупки и продажи банков могут отличаться.</p>
           </>}
@@ -130,7 +133,7 @@ export function TopbarInsights({ token }: { readonly token: string }) {
       if (!data.open && "key" in event && event.key === "Escape") close("weather");
     }} positioning={{ position: "below", align: "end", offset: 8, autoSize: "height", overflowBoundaryPadding: 12 }} trapFocus>
       <PopoverTrigger disableButtonEnhancement><button ref={weatherTrigger} type="button" className="context-trigger context-weather-trigger" data-satin-excluded data-stale={staleWeather || undefined}
-        aria-label={`Погода в Ташкенте: ${number(tashkent?.weather?.temperature)} градусов${staleWeather ? ". Данные устарели" : ""}`} aria-expanded={open === "weather"}>
+        aria-label={interfaceMessage("Погода в Ташкенте: {0} градусов{1}", [number(tashkent?.weather?.temperature), staleWeather ? ". Данные устарели" : ""])} aria-expanded={open === "weather"}>
         <ContextWeatherIcon weather={tashkent?.weather} /><span><small>Ташкент</small><strong>{tashkent?.weather ? `${number(tashkent.weather.temperature, 0)}°` : weather.pending ? <SkeletonBlock width="30px" height="16px" /> : "—"}</strong></span><ChevronDown size={13} aria-hidden /></button></PopoverTrigger>
       <PopoverSurface className="topbar-context-surface context-weather-surface" data-surface-resize-motion="off" style={{ overflowY: "hidden" }} aria-label="Погода Узбекистана">
         <div className="context-panel-head"><div><span className="context-kicker">Сейчас · Узбекистан</span><h2>{detail?.region ?? "Погода по областям"}</h2></div><button type="button" className="context-icon-action" aria-label="Закрыть погоду" onClick={() => close("weather")}><X size={19} aria-hidden /></button></div>

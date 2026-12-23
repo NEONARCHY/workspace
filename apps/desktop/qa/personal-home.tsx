@@ -60,4 +60,5 @@ function Demo() {
     </EmployeeProfileProvider>
   </FluentProvider>;
 }
+setInterfaceLocale("ru");
 createRoot(document.getElementById("root")!).render(<Demo />);

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -108,6 +109,7 @@ function replaceDepartment(
 }
 
 export function EmployeesView({ token, currentUser, allowAdministration, allowChatAdministration, onInvite, onCreateChat, onChatCreated, onDepartmentChanged, onDepartmentDeleted, onEmployeeChanged }: EmployeesViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [directory, setDirectory] = useState<DirectoryBootstrap>();
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [employeeQuery, setEmployeeQuery] = useState("");
@@ -329,8 +331,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       }
       showFeedback(
         saved.status === "active"
-          ? `${saved.name}: доступ восстановлен.`
-          : `${saved.name}: статус «${employeeStatusLabel(saved.status)}» сохранён, активные сеансы отозваны.`,
+          ? interfaceMessage("{0}: доступ восстановлен.", [saved.name])
+          : interfaceMessage("{0}: статус «{1}» сохранён, активные сеансы отозваны.", [saved.name, employeeStatusLabel(saved.status)]),
       );
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : "Не удалось изменить состояние сотрудника", true);
@@ -397,7 +399,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       setPositionActive(next?.isActive ?? true);
       setPositionCanReopen(next?.canReopenCompletedTasks === true);
       setEmployeePositionId((current) => current === pendingPositionDelete.id ? "" : current);
-      showFeedback(`Должность «${pendingPositionDelete.name}» удалена. Связь с сотрудниками снята.`);
+      showFeedback(interfaceMessage("Должность «{0}» удалена. Связь с сотрудниками снята.", [pendingPositionDelete.name]));
       setPendingPositionDelete(undefined);
     } catch (error) {
       showFeedback(error instanceof Error ? error.message : "Не удалось удалить должность", true);
@@ -425,8 +427,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
     setSelectedEmployeeIds((current) => new Set([...current].filter((id) => failedIds.has(id))));
     setBulkPanel(null);
     showFeedback(failedIds.size
-      ? `Обновлено: ${saved.length}. Не удалось обновить: ${failedIds.size}. Повторите операцию для оставшихся сотрудников.`
-      : `${kind === "position" ? "Должность" : "Роль"} обновлена для ${saved.length} сотрудников.`, failedIds.size > 0);
+      ? interfaceMessage("Обновлено: {0}. Не удалось обновить: {1}. Повторите операцию для оставшихся сотрудников.", [saved.length, failedIds.size])
+      : interfaceMessage("{0} обновлена для {1} сотрудников.", [kind === "position" ? "Должность" : "Роль", saved.length]), failedIds.size > 0);
     setBusy(false);
   };
 
@@ -475,8 +477,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
           {canTerminate && <Button disabled>Уволенные</Button>}
           <EmployeeScopeSwitch value={employeeScopeFilter} onChange={setEmployeeScopeFilter} label="Показывать сотрудников" />
           <Input className="employee-search" contentBefore={<Search20Regular />} aria-label="Поиск сотрудников" placeholder="Имя, логин, должность или подразделение" value={employeeQuery} onChange={(_, data) => setEmployeeQuery(data.value)} />
-          <label>Роль<Select aria-label="Фильтр по роли сотрудника" disabled><option>Все роли</option></Select></label>
-          <label>Состояние<Select aria-label="Фильтр состояния сотрудников" disabled><option>Все сотрудники</option></Select></label>
+          <label>Роль<Select aria-label="Фильтр по роли сотрудника" disabled><option value="Все роли">Все роли</option></Select></label>
+          <label>Состояние<Select aria-label="Фильтр состояния сотрудников" disabled><option value="Все сотрудники">Все сотрудники</option></Select></label>
         </div>
         {!feedback && <EmployeeRecords loading token={token} employees={[]} departments={[]} filterKey="loading" selectedIds={selectedEmployeeIds} onOpen={selectEmployee} onToggle={toggleEmployee} onTogglePage={toggleEmployees} />}
         {feedback ? <WorkspaceNotice tone="error" className="directory-feedback" role="alert">{feedback}</WorkspaceNotice> : null}
@@ -511,8 +513,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
         <div>
           <h1>{showDismissed ? "Уволенные сотрудники" : "Сотрудники"}</h1>
           <p>{showDismissed
-            ? `${directory.employees.filter(employee => employee.status === "archived").length} уволенных сотрудников · рабочая история сохранена`
-            : `${directory.employees.filter(employee => employee.status !== "archived").length} учётных записей · ${directory.positions.filter(item => item.isActive).length} активных должностей`}</p>
+            ? interfaceMessage("{0} уволенных сотрудников · рабочая история сохранена", [directory.employees.filter(employee => employee.status === "archived").length])
+            : interfaceMessage("{0} учётных записей · {1} активных должностей", [directory.employees.filter(employee => employee.status !== "archived").length, directory.positions.filter(item => item.isActive).length])}</p>
         </div>
         {canManage && onInvite && !showDismissed && <Button className="ws-section-header-primary" appearance="primary" icon={<Add24Regular />} onClick={onInvite}>Пригласить сотрудника</Button>}
       </WorkspaceSectionHeader>
@@ -611,10 +613,10 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             <Checkbox
               checked={visibleSelection}
               disabled={!visibleEmployees.length}
-              label={`Выбрать всех (${visibleEmployees.length})`}
+              label={interfaceMessage("Выбрать всех ({0})", [visibleEmployees.length])}
               onChange={(_, data) => toggleEmployees(visibleEmployees.map((employee) => employee.id), data.checked === true)}
             />
-            <small>Показано: {selectedVisibleCount} из {visibleEmployees.length}</small>
+            <small>{interfaceMessage("Показано: {0} из {1}", [selectedVisibleCount, visibleEmployees.length])}</small>
           </div>
         </aside>
       ) : null}
@@ -690,7 +692,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                     <EmployeeScopeSwitch value={managerScope} onChange={(scope) => { setManagerScope(scope); setDirectManagerUserId(""); }} label="Группа руководителей" disabled={busy || !canManage || selectedEmployee.role === "superadmin"} />
                     <Select aria-label="Непосредственный руководитель" disabled={busy || !canManage || selectedEmployee.role === "superadmin"} value={directManagerUserId} onChange={(event) => setDirectManagerUserId(event.target.value)}>
                       <option value="">Не назначен</option>
-                      {directory.employees.filter((employee) => employee.id !== selectedEmployee.id && employee.status === "active" && employeeScope(employee.departmentId, directory.departments) === managerScope).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+                      {directory.employees.filter((employee) => employee.id !== selectedEmployee.id && employee.status === "active" && employeeScope(employee.departmentId, directory.departments) === managerScope).map((employee) => <option translate="no" key={employee.id} value={employee.id}>{employee.name}</option>)}
                     </Select>
                   </div>
                 </Field>
@@ -754,7 +756,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
                 onClick={() => selectPosition(position)}
               >
                 <span>{position.name}</span>
-                <small>{position.assignedUsersCount} назначено{position.isActive ? "" : " · отключена"}</small>
+                <small>{interfaceMessage("{0} назначено{1}", [position.assignedUsersCount, position.isActive ? "" : " · отключена"])}</small>
               </button>
             ))}
           </div>
@@ -838,10 +840,10 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             <DialogContent>
               <p className="employee-status-lead">
                 {employeeStatusAction === "active"
-                  ? `${selectedEmployee.name} снова сможет войти в Workspace. Исторические задачи и переписка останутся без изменений.`
+                  ? interfaceMessage("{0} снова сможет войти в Workspace. Исторические задачи и переписка останутся без изменений.", [selectedEmployee.name])
                   : employeeStatusAction === "blocked"
-                    ? `Доступ ${selectedEmployee.name} будет остановлен немедленно, а все активные сеансы — отозваны. Учётная запись останется в списке.`
-                     : `${selectedEmployee.name} потеряет доступ и исчезнет из общего списка. Запись останется в «Уволенные», задачи, согласования и история сохранятся.`}
+                    ? interfaceMessage("Доступ {0} будет остановлен немедленно, а все активные сеансы — отозваны. Учётная запись останется в списке.", [selectedEmployee.name])
+                     : interfaceMessage("{0} потеряет доступ и исчезнет из общего списка. Запись останется в «Уволенные», задачи, согласования и история сохранятся.", [selectedEmployee.name])}
               </p>
               <Field label="Основание" required hint="Минимум 12 символов. Причина будет записана в аудит.">
                 <Textarea aria-label="Основание изменения состояния сотрудника" resize="vertical" maxLength={500} value={employeeStatusReason} disabled={busy} onChange={(_, data) => setEmployeeStatusReason(data.value)} />
@@ -864,8 +866,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             <DialogContent>
               <p className="employee-bulk-lead">
                 {bulkPanel === "chat"
-                  ? `В группу войдут ${selectedColleagues.length} коллег и вы станете её владельцем.`
-                  : `Изменение будет применено к ${bulkPanel === "role" ? roleEditableSelectedEmployees.length : editableSelectedEmployees.length} сотрудникам.`}
+                  ? interfaceMessage("В группу войдут {0} коллег и вы станете её владельцем.", [selectedColleagues.length])
+                  : interfaceMessage("Изменение будет применено к {0} сотрудникам.", [bulkPanel === "role" ? roleEditableSelectedEmployees.length : editableSelectedEmployees.length])}
               </p>
               {bulkPanel === "position" ? (
                 <Field label="Новая должность">
@@ -907,7 +909,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
       <ConfirmActionDialog
         open={pendingPositionDelete !== undefined}
         title="Удалить должность?"
-        message={`Должность «${pendingPositionDelete?.name ?? ""}» будет удалена.${pendingPositionDelete?.assignedUsersCount ? ` Она будет снята у ${pendingPositionDelete.assignedUsersCount} ${pendingPositionDelete.assignedUsersCount === 1 ? "сотрудника" : "сотрудников"}.` : ""}`}
+        message={interfaceMessage("Должность «{0}» будет удалена.{1}", [pendingPositionDelete?.name ?? "", pendingPositionDelete?.assignedUsersCount ? interfaceMessage(" Она будет снята у {0} {1}.", [pendingPositionDelete.assignedUsersCount, pendingPositionDelete.assignedUsersCount === 1 ? "сотрудника" : "сотрудников"]) : ""])}
         busy={busy}
         onCancel={() => setPendingPositionDelete(undefined)}
         onConfirm={confirmPositionDelete}

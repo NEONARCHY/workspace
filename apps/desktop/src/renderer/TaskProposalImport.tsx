@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult,
   TaskProposalImportWrite, WorkspacePerson, WorkspaceTask } from "@yuksalish/contracts";
@@ -43,6 +44,7 @@ export function TaskProposalImportLauncher(props: Props) {
 export function TaskProposalImportDialog({ token, people: directory, tasks, context, onClose, onSubmitted, initialAliases }: Props & {
   readonly context: TaskProposalImportContext; readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const people = directory.filter(person => person.status === "active");
   const input = useRef<HTMLInputElement>(null);
   const requestId = useRef(crypto.randomUUID());
@@ -119,12 +121,12 @@ export function TaskProposalImportDialog({ token, people: directory, tasks, cont
   const sourceDeadline = selected?.source.deadlineText;
   return <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open) close(); }}>
     <DialogSurface className="record-composer-dialog proposal-import-dialog" aria-label="Импорт запросов на постановку задач">
-      <header className="proposal-import-header"><div><small>ЗАДАЧИ · СОГЛАСОВАНИЕ</small><h2>Импорт запросов</h2><p>Председатель: {context.chairName}. Задачи появятся только после его личного одобрения.</p></div>
+      <header className="proposal-import-header"><div><small>ЗАДАЧИ · СОГЛАСОВАНИЕ</small><h2>Импорт запросов</h2><p>{interfaceMessage("Председатель: {0}. Задачи появятся только после его личного одобрения.", [(context.chairName) ?? ""])}</p></div>
         <Button disabled={busy} onClick={close}>Закрыть</Button></header>
       <div className="proposal-import-scroll">
         {error ? <WorkspaceNotice tone="error">{error}{uncertain ? " Результат не подтверждён; повтор использует тот же пакет." : ""}</WorkspaceNotice> : null}
         {result ? <section className="proposal-import-receipt" role="status"><DocumentTable20Regular /><h3>Пакет сохранён</h3>
-          <p>{result.proposals.length} заявок · ожидают решения: {result.proposals.filter(row => row.status === "pending").length}</p>
+          <p>{interfaceMessage("{0} заявок · ожидают решения: {1}", [result.proposals.length, result.proposals.filter(row => row.status === "pending").length])}</p>
           <p>{result.reused ? "Открыт уже сохранённый пакет. Повторные заявки не созданы." : "Исполнители получат задачи после одобрения председателем."}</p>
           <ol>{result.proposals.map(row => <li key={row.id}>{row.task.title}</li>)}</ol></section> : <>
           <div className="proposal-import-file"><DocumentTable20Regular /><div><strong>{preview?.sourceName ?? "Выберите список задач"}</strong>
@@ -141,23 +143,23 @@ export function TaskProposalImportDialog({ token, people: directory, tasks, cont
             <Button disabled={locked} onClick={() => setDrafts(rows => rows.map(row => row.included && row.source.deadlineText && !row.dueAt ? { ...row, deadlineAcknowledged: true } : row))}>Сроки из файла оставить в описаниях</Button>
             <p>Точные сроки председатель сможет указать при одобрении.</p>
             {stage === "names" ? <section className="proposal-import-names"><h3>Кто указан в файле</h3><p>Короткие имена — только подсказки. Проверьте каждого сотрудника; выбор применяется ко всем его упоминаниям.</p>
-              {hints.map(hint => <div key={hint} className="proposal-import-name"><span>{hint}</span><PersonPicker token={token} label={`Сопоставить ${hint}`} people={people} value={mapping[hint] ?? ""} disabled={locked}
+              {hints.map(hint => <div key={hint} className="proposal-import-name"><span>{hint}</span><PersonPicker token={token} label={interfaceMessage("Сопоставить {0}", [hint])} people={people} value={mapping[hint] ?? ""} disabled={locked}
                 onChange={id => { setMapping(current => ({ ...current, [hint]: id })); setMappingConfirmed(false); }} /></div>)}
               <Checkbox disabled={locked} label="Я проверил сопоставления сотрудников" checked={mappingConfirmed} onChange={(_, data) => setMappingConfirmed(data.checked === true)} />
               <Button disabled={locked} onClick={() => setStage("rows")}>Проверить строки</Button></section> : <div className="proposal-import-review">
               <aside className="proposal-import-list"><Checkbox label="Только строки с вопросами" checked={onlyProblems} onChange={(_, data) => setOnlyProblems(data.checked === true)} />
                 {drafts.map((row, index) => onlyProblems && !problems[index]?.length ? null : <button type="button" key={row.source.sourceKey} disabled={locked} aria-pressed={index === selectedIndex} onClick={() => setSelectedIndex(index)}>
                   <span>{row.source.numberHint || index + 1}. {row.title || "Без названия"}</span><small>{!row.included ? "Исключена" : problems[index]?.length ? problems[index]?.join(" · ") : "Готова к отправке"}</small></button>)}</aside>
-              {selected ? <section className="proposal-import-editor" aria-label={`Проверка строки ${selected.source.numberHint || selectedIndex + 1}`}>
+              {selected ? <section className="proposal-import-editor" aria-label={interfaceMessage("Проверка строки {0}", [selected.source.numberHint || selectedIndex + 1])}>
                 <div className="proposal-import-row-heading"><strong>{selected.source.sourceKey}</strong><Checkbox label="Включить в пакет" checked={selected.included} disabled={locked} onChange={(_, data) => patch({ included: data.checked === true })} /></div>
                 {selected.source.warnings.map(warning => <WorkspaceNotice key={warning} tone="warning">{warning}</WorkspaceNotice>)}
                 {problems[selectedIndex]?.length ? <WorkspaceNotice tone="warning">{problems[selectedIndex]?.join(". ")}</WorkspaceNotice> : null}
                 <Field label="Название" required><Input aria-label="Название заявки" value={selected.title} disabled={locked} maxLength={240} onChange={(_, data) => patch({ title: data.value, duplicateAcknowledged: false })} /></Field>
                 <Field label="Описание"><Textarea aria-label="Описание заявки" value={selected.description} disabled={locked} resize="vertical" rows={6} onChange={(_, data) => patch({ description: data.value })} /></Field>
-                <Field label="Ответственный" required={!selected.assigneeDeferred} hint={`В файле: ${selected.source.assigneeHint || "не указан"}`}><PersonPicker token={token} people={people} label="Ответственный заявки" value={importAssignee(selected, mapping)} disabled={locked || selected.assigneeDeferred} onChange={id => patch({ assigneeOverride: id })} /></Field>
+                <Field label="Ответственный" required={!selected.assigneeDeferred} hint={interfaceMessage("В файле: {0}", [selected.source.assigneeHint || "не указан"])}><PersonPicker token={token} people={people} label="Ответственный заявки" value={importAssignee(selected, mapping)} disabled={locked || selected.assigneeDeferred} onChange={id => patch({ assigneeOverride: id })} /></Field>
                 <Checkbox disabled={locked} label="Ответственного назначит председатель при одобрении" checked={selected.assigneeDeferred} onChange={(_, data) => patch({ assigneeDeferred: data.checked === true })} />
                 <div><strong>Соисполнители</strong><p>{selected.source.coexecutorHints.length ? selected.source.coexecutorHints.map(hint => `${hint}: ${people.find(person => person.id === mapping[hint])?.name ?? "не сопоставлен"}`).join("; ") : "В файле не указаны"}</p></div>
-                <Field label="Срок" hint={sourceDeadline ? `В файле: ${sourceDeadline}. Время не придумываем.` : "Без срока, если в файле он не указан"}><WorkspaceDateTimePicker ariaLabel="Срок заявки" value={selected.dueAt} onChange={value => patch({ dueAt: value })} disabled={locked} /></Field>
+                <Field label="Срок" hint={sourceDeadline ? interfaceMessage("В файле: {0}. Время не придумываем.", [sourceDeadline]) : "Без срока, если в файле он не указан"}><WorkspaceDateTimePicker ariaLabel="Срок заявки" value={selected.dueAt} onChange={value => patch({ dueAt: value })} disabled={locked} /></Field>
                 {sourceDeadline ? <Checkbox disabled={locked} label="Оставить без точного срока; сохранить исходный срок в описании" checked={selected.deadlineAcknowledged} onChange={(_, data) => patch({ deadlineAcknowledged: data.checked === true, dueAt: data.checked ? "" : selected.dueAt })} /> : null}
                 {selected.source.note ? <div className="proposal-import-source-note"><strong>Примечание из файла</strong><p>{selected.source.note}</p></div> : null}
                 {duplicateInFile(selected) || matchingTaskTitles(selected.title, tasks).length ? <><WorkspaceNotice tone="warning">Найдено совпадающее название в файле или доступных задачах. Проверьте, нужна ли отдельная заявка.</WorkspaceNotice>
@@ -169,7 +171,7 @@ export function TaskProposalImportDialog({ token, people: directory, tasks, cont
       </div>
       <footer className="proposal-import-footer"><span>{result ? "Заявки доступны в разделе постановки задач" : "Пока это проверка данных. Рабочие задачи не создаются."}</span>
         {result ? <Button appearance="primary" onClick={close}>Готово</Button> : <Button appearance="primary" disabled={busy || !preview || (!uncertain && (!mappingConfirmed || incomplete > 0 || !included.length))} onClick={() => { void submit(); }}>
-          {uncertain ? "Повторить тот же пакет" : `Отправить председателю${included.length ? ` · ${included.length}` : ""}`}</Button>}</footer>
+          {uncertain ? "Повторить тот же пакет" : interfaceMessage("Отправить председателю{0}", [included.length ? ` · ${included.length}` : ""])}</Button>}</footer>
     </DialogSurface>
   </WorkspaceDialog>;
 }

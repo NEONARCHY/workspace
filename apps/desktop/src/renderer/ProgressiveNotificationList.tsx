@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { ReactNode } from "react";
 import { Button } from "@fluentui/react-components";
 import type { WorkspaceNotification } from "@yuksalish/contracts";
@@ -11,14 +12,15 @@ export function ProgressiveNotificationList({ items, children }: {
   readonly items: readonly WorkspaceNotification[];
   readonly children: (item: WorkspaceNotification) => ReactNode;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const { stream, sentinel, shown, hasMore, loadMore } = useProgressiveList(items.length, "notifications", ".notification-open");
 
   return <div className="notification-stream" ref={stream}>
     {items.slice(0, shown).map(children)}
     {hasMore ? <div className="notification-load-more" ref={sentinel}>
-      <span aria-live="polite">Показано {shown} из {items.length}</span>
+      <span aria-live="polite">{interfaceMessage("Показано {0} из {1}", [shown, items.length])}</span>
       <Button onClick={() => loadMore(true)}>
-        Показать ещё {Math.min(NOTIFICATION_BATCH_SIZE, items.length - shown)}
+        {interfaceMessage("Показать ещё {0}", [Math.min(NOTIFICATION_BATCH_SIZE, items.length - shown)])}
       </Button>
     </div> : null}
   </div>;

@@ -28,7 +28,7 @@ export function CalendarZoomDetails({ meeting, people, onOpen }: {
         {!meeting.participantIds.length && "Не указаны"}
       </dd></div>
     </dl>
-    {meeting.description && <div className="calendar-detail-description"><span>Описание</span><p>{meeting.description}</p></div>}
+    {meeting.description && <div className="calendar-detail-description"><span>Описание</span><p translate="no">{meeting.description}</p></div>}
     {meeting.status === "cancelled" && <span className="calendar-cancelled">Конференция отменена</span>}
     {onOpen && <div className="calendar-form-actions"><Button appearance="primary" onClick={onOpen}>Открыть в Zoom-конференциях</Button></div>}
   </div>;

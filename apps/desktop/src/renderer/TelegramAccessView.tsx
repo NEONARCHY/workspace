@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { Input } from "./WorkspaceInput";
@@ -38,6 +39,7 @@ const PersonAccessRow = memo(function PersonAccessRow({
   readonly departments?: readonly WorkspaceDepartment[];
   readonly onSaved: (person: TelegramAccessPerson) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [telegramId, setTelegramId] = useState(person.telegramId ?? "");
   const [selected, setSelected] = useState<readonly TelegramBotKey[]>(person.botKeys);
   const [hisobotScope, setHisobotScope] = useState<"central" | "hudud">(person.hisobotScope ?? "central");
@@ -158,7 +160,7 @@ const PersonAccessRow = memo(function PersonAccessRow({
             <option value="hudud">Территориальное подразделение</option>
           </WorkspaceSelect>
         </label>
-        {managedDepartment ? <p className="telegram-access-scope-note">Контур определяется подразделением «{managedDepartment.name}» и обновляется автоматически. Для региона без узнаваемого названия выберите регион ниже.</p> : null}
+        {managedDepartment ? <p className="telegram-access-scope-note">{interfaceMessage("Контур определяется подразделением «{0}» и обновляется автоматически. Для региона без узнаваемого названия выберите регион ниже.", [managedDepartment.name])}</p> : null}
         {hisobotScope === "hudud" ? <label>Регион
           <WorkspaceSelect value={hisobotRegion} onChange={(event) => setHisobotRegion(event.target.value)} disabled={busy}>
             {regions.map((region) => <option key={region} value={region}>{region}</option>)}

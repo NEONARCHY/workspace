@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { annualReport2026NotificationTarget } from "@yuksalish/contracts";
 import { ReportsSection } from "./AnnualReportsView";
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
@@ -74,7 +75,7 @@ import type {
   WorkspaceTaskUpdateInput,
 } from "@yuksalish/contracts";
 import { moduleKeys } from "@yuksalish/contracts";
-import { setInterfaceLocale } from "@yuksalish/i18n";
+import { setInterfaceLocale, translateText } from "@yuksalish/i18n";
 import { Button } from "@fluentui/react-components";
 import {
   Alert24Regular,
@@ -115,6 +116,7 @@ import { SectionJump } from "./SectionJump";
 import { ConnectionIndicator, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { CompanyLogo } from "./CompanyLogo";
 import { WorkspaceSubscriptionNotice } from "./WorkspaceSubscriptionNotice";
+import { localizedNotificationCopy } from "./notification-localization";
 import { effectiveRuntimeModules, isSaasBuild, runtimeReadOnly, workspaceDisplayName } from "./workspace-runtime";
 import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 import { isAuthenticationRejection } from "./workspace-api";
@@ -445,6 +447,7 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 }
 
 export function App() {
+  const interfaceMessage = useInterfaceMessages();
   useTabFocusMode();
   const [embeddedSection] = useState(() => workspacePlatform.kind === "web"
     ? embeddedMobileSection(new URLSearchParams(window.location.search)) : undefined);
@@ -970,10 +973,11 @@ export function App() {
         || (notification.kind !== "hisobot" && notification.isReminder && !preferences.remindersEnabled)
       ) continue;
       if (notification.desktopDeliveredAt || notification.readAt || notification.resolvedAt || isObsoleteHisobotNotification(notification)) continue;
+      const copy = localizedNotificationCopy(notification, workspace.personalPreferences.locale);
       void deliverNotificationOnce(session.user.id, notification.id, () => workspacePlatform.showNotification({
         id: notification.id,
         title: workspaceDisplayName(),
-        body: `${notification.title}\n${notification.body}`,
+        body: `${copy.title}\n${copy.body}`,
         section: notification.section,
         entityId: notification.entityId ?? undefined,
       })).then((shown) => {
@@ -1001,7 +1005,7 @@ export function App() {
         reportError(error);
       });
     }
-  }, [reportError, session, workspace.notificationPreferences, workspace.notifications]);
+  }, [reportError, session, workspace.notificationPreferences, workspace.notifications, workspace.personalPreferences.locale]);
 
   useEffect(() => {
     if (session === undefined) return;
@@ -1579,7 +1583,7 @@ export function App() {
     try {
       const nextDraft = await publishWorkspaceWorkflow(session.accessToken, workflow.id);
       setWorkspace((current) => ({ ...current, workflow: nextDraft }));
-      setConnectionDetail(`Маршрут версии ${workflow.version} опубликован`);
+      setConnectionDetail(interfaceMessage("Маршрут версии {0} опубликован", [workflow.version]));
       return nextDraft;
     } catch (error) {
       reportError(error);
@@ -1604,7 +1608,7 @@ export function App() {
     try {
       const nextDraft = await publishWorkspaceWorkflow(session.accessToken, workflow.id);
       setWorkspace((current) => ({ ...current, [key]: nextDraft }));
-      setConnectionDetail(`Маршрут версии ${workflow.version} опубликован`);
+      setConnectionDetail(interfaceMessage("Маршрут версии {0} опубликован", [workflow.version]));
       return nextDraft;
     } catch (error) {
       reportError(error);
@@ -2436,7 +2440,7 @@ export function App() {
               );
             }} />}
           <div className="rail-bottom">
-            <button className="rail-profile" type="button" aria-label={`Открыть профиль: ${displayCurrentUser.name}`} aria-haspopup="dialog" onClick={() => { closeBrowserMenu(); setProfileUserId(workspace.currentUser.id); }}>
+            <button className="rail-profile" type="button" aria-label={interfaceMessage("Открыть профиль: {0}", [displayCurrentUser.name])} aria-haspopup="dialog" onClick={() => { closeBrowserMenu(); setProfileUserId(workspace.currentUser.id); }}>
               <ProfileAvatar person={displayCurrentUser} token={session.accessToken} size={32} />
               <span>{displayCurrentUser.name}</span>
             </button>
@@ -2448,7 +2452,7 @@ export function App() {
           {!embeddedWorkspace && <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
-              ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: `Задача · ${task.project}`, icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
+              ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: interfaceMessage("Задача · {0}", [task.project]), icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
               ...(canView("messenger") ? displayChats.map(chat => ({ id: `chat:${chat.id}`, label: chat.title, context: "Рабочий чат", icon: <Chat24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "messenger", entityId: chat.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("messenger"); } })) : []),
             ]} onNavigate={(key) => {
               if (key === "settings") { setAccountOpen(true); return; }
@@ -2549,7 +2553,7 @@ export function App() {
                   const shown = await workspacePlatform.showNotification({
                     id: `workspace-test-${Date.now()}`,
                     title: workspaceDisplayName(),
-                    body: "Проверка системных уведомлений",
+                    body: translateText("Проверка системных уведомлений", workspace.personalPreferences.locale),
                     section: "notifications",
                     testOnly: true,
                   });

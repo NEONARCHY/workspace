@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { memo, useCallback, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Badge, useRestoreFocusTarget } from "@fluentui/react-components";
@@ -80,6 +81,7 @@ const TaskRecordRow = memo(function TaskRecordRow({ task, selected, compact, peo
   restoreFocusTarget?: string; onSelect: (id: string) => void; ownTask: boolean;
   deadlineTone: ReturnType<typeof taskDeadlineTone>; overdue: boolean; plan?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const participants = compact ? task.participants.slice(0, 1) : task.participants;
   const extraParticipants = task.participants.length - participants.length;
   return <tr role="row" data-deadline={deadlineTone} className={`task-row record-row ${selected ? "selected" : ""}`} onClick={event => {
@@ -89,8 +91,8 @@ const TaskRecordRow = memo(function TaskRecordRow({ task, selected, compact, peo
   }}>
     <td role="cell" className="record-title">
       <span className="list-row-hover-wash" aria-hidden="true" />
-      <button data-tabster={restoreFocusTarget} className="record-open" type="button" aria-haspopup="dialog" aria-label={`Открыть задачу: ${task.title}`} onClick={() => onSelect(task.id)}><strong>{task.title}</strong></button>
-      <div className="record-secondary">{task.checklistTotal > 0 && <span>Чек-лист {task.checklistDone}/{task.checklistTotal}</span>}{task.comments.length > 0 && <span>Обсуждение · {task.comments.length}</span>}{task.cycle && <span>Повторяется</span>}</div>
+      <button data-tabster={restoreFocusTarget} className="record-open" type="button" aria-haspopup="dialog" aria-label={interfaceMessage("Открыть задачу: {0}", [task.title])} onClick={() => onSelect(task.id)}><strong translate="no">{task.title}</strong></button>
+      <div className="record-secondary">{task.checklistTotal > 0 && <span>{interfaceMessage("Чек-лист {0}/{1}", [task.checklistDone, task.checklistTotal])}</span>}{task.comments.length > 0 && <span>{interfaceMessage("Обсуждение · {0}", [task.comments.length])}</span>}{task.cycle && <span>Повторяется</span>}</div>
       {pendingTaskDeadlineRequest(task) ? <Badge className="task-deadline-request-badge" appearance="tint" color="warning">{ownTask ? "Перенос срока · ждёт вашего решения" : "Запрошен перенос срока"}</Badge> : null}
       {task.checklistTotal > 0 ? <span className="task-record-progress" aria-hidden="true"><i style={{ width: `${Math.round(task.checklistDone / task.checklistTotal * 100)}%` }} /></span> : null}
     </td>
@@ -99,7 +101,7 @@ const TaskRecordRow = memo(function TaskRecordRow({ task, selected, compact, peo
       <div className="task-participant-group" aria-label="Участники задачи">
         <TaskParticipantAvatar person={peopleById.get(task.assigneeId)} role="Исполнитель" token={token} />
         {participants.map(({ userId, role }) => <TaskParticipantAvatar key={`${userId}-${role}`} person={peopleById.get(userId)} role={role === "co_assignee" ? "Соисполнитель" : "Наблюдатель"} token={token} />)}
-        {extraParticipants > 0 && <button className="record-participant-more" type="button" aria-label={`Ещё ${extraParticipants} участников задачи`} onClick={() => onSelect(task.id)}>+{extraParticipants}</button>}
+        {extraParticipants > 0 && <button className="record-participant-more" type="button" aria-label={interfaceMessage("Ещё {0} участников задачи", [extraParticipants])} onClick={() => onSelect(task.id)}>+{extraParticipants}</button>}
       </div>
     </td>
     <td role="cell" className="record-status">

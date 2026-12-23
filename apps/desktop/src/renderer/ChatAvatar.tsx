@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { ChatAvatarIconKey, ChatSummary, WorkspacePerson } from "@yuksalish/contracts";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { Building2, BriefcaseBusiness, CalendarDays, Compass, FileText, FolderKanban, Globe2, Plane, Sparkles, Star, Target, UsersRound } from "lucide-react";
@@ -43,9 +44,10 @@ export function ChatAvatar({ chat, currentUserId, people, token, size = 40 }: {
 export function ChatIconPicker({ value, onChange, disabled = false }: {
   readonly value: ChatAvatarIconKey; readonly onChange: (key: ChatAvatarIconKey) => void; readonly disabled?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   return <div className="chat-icon-picker" role="group" aria-label="Иконка чата">
     {chatAvatarOptions.map(({ key, label, icon: Icon }) => <button type="button" key={key} title={label}
-      aria-label={`Иконка: ${label}`} aria-pressed={value === key} disabled={disabled} onClick={() => onChange(key)}>
+      aria-label={interfaceMessage("Иконка: {0}", [label])} aria-pressed={value === key} disabled={disabled} onClick={() => onChange(key)}>
       <Icon size={24} strokeWidth={1.8} aria-hidden="true" />
     </button>)}
   </div>;

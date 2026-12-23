@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate, formatRussianTime } from "./date-time-format";
 import type { CalendarEvent, WorkspacePerson, ZoomMeeting } from "@yuksalish/contracts";
 import { useRestoreFocusTarget } from "@fluentui/react-components";
@@ -15,6 +16,7 @@ export function CalendarSchedule({ items, showDates = false, periodStart, curren
   readonly onZoom: (meeting: ZoomMeeting) => void;
   readonly disabled?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const eventFocusTarget = useRestoreFocusTarget();
   const renderCard = (item: CalendarScheduleItem) => {
       const start = new Date(item.record.startsAt);
@@ -39,8 +41,8 @@ export function CalendarSchedule({ items, showDates = false, periodStart, curren
           }}>
           <span className="calendar-agenda-time"><CalendarIcon zoom={item.kind === "zoom"} iconKey={item.kind === "event" ? item.record.iconKey : undefined} />{time}</span>
           <strong>{item.title}</strong>
-          <small>{item.kind === "zoom" ? `Zoom-конференция · ${employeeDisplayName(item.record.organizerName)}` : item.record.location || person?.name || "Мероприятие"}</small>
-          <span className="calendar-agenda-meta">Участников: {ids.length}{pending ? " · Нужно подтвердить участие" : ""}</span>
+          <small>{item.kind === "zoom" ? interfaceMessage("Zoom-конференция · {0}", [employeeDisplayName(item.record.organizerName)]) : item.record.location || person?.name || "Мероприятие"}</small>
+          <span className="calendar-agenda-meta">{interfaceMessage("Участников: {0}{1}", [ids.length, pending ? " · Нужно подтвердить участие" : ""])}</span>
           {actualDay !== lastDay && <span className="calendar-agenda-meta">{formatRussianDate(start)} — {formatRussianDate(new Date(end.getTime() - 1))}</span>}
           {item.record.status === "cancelled" && <em>Отменено</em>}
         </button>
@@ -50,7 +52,7 @@ export function CalendarSchedule({ items, showDates = false, periodStart, curren
   return <div className="calendar-tile-days">{calendarScheduleGroups(items, periodStart).map(group => {
     const label = formatRussianDate(new Date(`${group.day}T00:00:00`), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     return <section className="calendar-schedule-day" key={group.day} aria-label={label}>
-      <header><h3 className="calendar-schedule-date">{label}</h3><span>Показано: {group.items.length}</span></header>
+      <header><h3 className="calendar-schedule-date">{label}</h3><span>{interfaceMessage("Показано: {0}", [group.items.length])}</span></header>
       <div className="calendar-schedule-tiles">{group.items.map(renderCard)}</div>
     </section>;
   })}</div>;
