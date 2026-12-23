@@ -1,7 +1,9 @@
 import { navigationKeys, type NavigationKey, type PersonalPreferences } from "@yuksalish/contracts";
 
+import { defaultLocale } from "@yuksalish/i18n";
+
 export const defaultPersonalPreferences: PersonalPreferences = {
-  pinnedChatIds: [], archivedChatIds: [], navigationOrder: navigationKeys, locale: "ru", revision: 0,
+  pinnedChatIds: [], archivedChatIds: [], navigationOrder: navigationKeys, locale: defaultLocale, revision: 0,
 };
 
 export function normalizeNavigation(order: readonly NavigationKey[]): NavigationKey[] {

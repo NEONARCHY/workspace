@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock, SkeletonTableRows } from "./LoadingSkeleton";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -23,7 +24,7 @@ interface MembersViewProps {
 const genderLabel: Record<string, string> = { male: "Мужской", female: "Женский" };
 const displayName = (member: MemberDirectoryItem) =>
   [member.firstName, member.lastName].filter(Boolean).join(" ") || member.username || `Член №${member.id}`;
-const dateText = (value?: string | null) => value ? russianDateTimeFormatter({ dateStyle: "medium" }).format(new Date(value)) : "—";
+const dateText = (value?: string | null) => value ? workspaceDateTimeFormatter({ dateStyle: "medium" }).format(new Date(value)) : "—";
 
 function recentMembersStart(generatedAt?: string | null) {
   const reference = generatedAt ? new Date(generatedAt) : new Date();
@@ -77,6 +78,7 @@ const MembersRecords = memo(function MembersRecords({ members, filterKey, onOpen
 });
 
 export function MembersView({ registry, loading, error, onRefresh }: MembersViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [regionId, setRegionId] = useState("all");
   const [sphereId, setSphereId] = useState("all");
@@ -136,7 +138,7 @@ export function MembersView({ registry, loading, error, onRefresh }: MembersView
   if (registry && !registry.configured) return <section className="workspace-view workspace-queue members-view members-state"><WorkspaceSectionHeader motif="members"><div><h1>Работа с членами</h1><p>Реестр и региональный состав</p></div></WorkspaceSectionHeader><p>Интеграция с реестром ещё не настроена. Администратор должен подключить защищённый read-only API на хостинге.</p></section>;
 
   return <section className="workspace-view workspace-queue members-view" aria-label="Работа с членами">
-    <WorkspaceSectionHeader motif="members" className="section-toolbar members-toolbar"><div><h1>Работа с членами</h1>{registry ? <p>{registry.members.length.toLocaleString("ru-RU")} членов в реестре · данные обновляются безопасно с хостинга</p> : <LoadingSkeleton layout="lines" rows={1} />}</div><div className="toolbar-actions"><Button icon={<ArrowClockwise20Regular />} disabled={loading} onClick={onRefresh}>{loading ? "Обновляем…" : "Обновить"}</Button></div></WorkspaceSectionHeader>
+    <WorkspaceSectionHeader motif="members" className="section-toolbar members-toolbar"><div><h1>Работа с членами</h1>{registry ? <p>{interfaceMessage("{0} членов в реестре · данные обновляются безопасно с хостинга", [registry.members.length.toLocaleString("ru-RU")])}</p> : <LoadingSkeleton layout="lines" rows={1} />}</div><div className="toolbar-actions"><Button icon={<ArrowClockwise20Regular />} disabled={loading} onClick={onRefresh}>{loading ? "Обновляем…" : "Обновить"}</Button></div></WorkspaceSectionHeader>
     <div className="members-summary" aria-label="Сводка текущей выборки"><div><strong>{registry ? visible.length.toLocaleString("ru-RU") : <SkeletonBlock width="48px" height="28px" />}</strong><span>в текущей выборке</span></div><div><strong>{registry ? selectionStats.regions : <SkeletonBlock width="48px" height="28px" />}</strong><span>регионов</span></div><div><strong>{registry ? selectionStats.active.toLocaleString("ru-RU") : <SkeletonBlock width="48px" height="28px" />}</strong><span>активных</span></div></div>
     <section className="members-regional-ranking" aria-labelledby="members-regional-ranking-title">
       <div className="members-ranking-heading"><div><h2 id="members-regional-ranking-title">Рейтинг регионов</h2><p>Состав по регионам с учётом текущих фильтров.</p></div><strong>{registry ? visible.length.toLocaleString("ru-RU") : <SkeletonBlock width="48px" height="28px" />}</strong></div>
@@ -147,7 +149,7 @@ export function MembersView({ registry, loading, error, onRefresh }: MembersView
     </section>
     <div className="members-search-row">
       <Input className="employee-search" contentBefore={<Search20Regular />} aria-label="Поиск членов" placeholder="Имя, логин, телефон или Telegram ID" value={query} onChange={(_, data) => setQuery(data.value)} />
-      <Button className="members-filter-toggle" aria-label="Фильтры реестра" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(value => !value)}>Фильтры{filterCount ? ` · ${filterCount}` : ""}</Button>
+      <Button className="members-filter-toggle" aria-label="Фильтры реестра" aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(value => !value)}>{interfaceMessage("Фильтры{0}", [filterCount ? ` · ${filterCount}` : ""])}</Button>
     </div>
     <div id={filtersId} className="record-list-controls members-controls" data-expanded={filtersOpen}>
       <label>Регион<Select aria-label="Фильтр по региону" value={regionId} onChange={(event) => setRegionId(event.target.value)}><option value="all">Все регионы</option>{registry?.regions.map((item) => <option key={item.id} value={item.id}>{item.nameRu}</option>)}</Select></label>
@@ -158,7 +160,7 @@ export function MembersView({ registry, loading, error, onRefresh }: MembersView
       {filtersApplied ? <Button appearance="subtle" onClick={clearFilters}>Сбросить фильтры</Button> : null}
     </div>
     <div className="members-content"><MembersRecords loading={!registry} members={visible} filterKey={`${query}:${regionId}:${sphereId}:${gender}:${createdFrom}:${createdTo}`} onOpen={setSelected} />
-      {selected ? <aside className="member-inspector" aria-label={`Карточка: ${displayName(selected)}`}><div><Avatar name={displayName(selected)} size={48} color="colorful" /><span><h2>{displayName(selected)}</h2><p>{selected.username ? `@${selected.username}` : `ID ${selected.id}`}</p></span></div><dl><dt>Регион</dt><dd>{selected.regionNameRu ?? "Не указан"}</dd><dt>Сфера</dt><dd>{selected.sphereNameRu ?? "Не указана"}</dd><dt>Пол</dt><dd>{genderLabel[selected.gender ?? ""] ?? "Не указан"}</dd><dt>Дата регистрации</dt><dd>{dateText(selected.createdAt)}</dd><dt>Телефон</dt><dd>{selected.phone ?? "Не указан"}</dd><dt>Статус</dt><dd>{selected.status === "active" ? "Активен" : selected.status}</dd></dl><Button appearance="subtle" onClick={() => setSelected(undefined)}>Закрыть карточку</Button></aside> : null}
+      {selected ? <aside className="member-inspector" aria-label={interfaceMessage("Карточка: {0}", [displayName(selected)])}><div><Avatar name={displayName(selected)} size={48} color="colorful" /><span><h2>{displayName(selected)}</h2><p>{selected.username ? `@${selected.username}` : `ID ${selected.id}`}</p></span></div><dl><dt>Регион</dt><dd>{selected.regionNameRu ?? "Не указан"}</dd><dt>Сфера</dt><dd>{selected.sphereNameRu ?? "Не указана"}</dd><dt>Пол</dt><dd>{genderLabel[selected.gender ?? ""] ?? "Не указан"}</dd><dt>Дата регистрации</dt><dd>{dateText(selected.createdAt)}</dd><dt>Телефон</dt><dd>{selected.phone ?? "Не указан"}</dd><dt>Статус</dt><dd>{selected.status === "active" ? "Активен" : selected.status}</dd></dl><Button appearance="subtle" onClick={() => setSelected(undefined)}>Закрыть карточку</Button></aside> : null}
     </div>
   </section>;
 }

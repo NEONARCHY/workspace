@@ -1,5 +1,6 @@
 import { FluentProvider } from "@fluentui/react-components";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { setInterfaceLocale } from "@yuksalish/i18n";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { downloadBlob } from "./download-blob";
 import { workItemFileLink } from "./work-item-file-link";
@@ -22,8 +23,8 @@ const file = { id: fileId, name: "Отчёт.txt", contentType: "text/plain", by
 const upload = "#workspaceFiles=upload&ownerType=project&ownerId=" + ownerId;
 const download = "#workspaceFiles=download&ownerType=task&ownerId=" + ownerId + "&fileId=" + fileId;
 
-beforeEach(() => vi.resetAllMocks());
-afterEach(cleanup);
+beforeEach(() => { vi.resetAllMocks(); setInterfaceLocale("ru"); });
+afterEach(() => { cleanup(); setInterfaceLocale("uz_latn"); });
 
 it("accepts a single exact target for upload or download", () => {
   expect(workItemFileLink(upload)).toEqual({ owner: "project", id: ownerId });

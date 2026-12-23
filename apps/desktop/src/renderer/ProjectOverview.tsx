@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useMemo, useRef } from "react";
 import { Button } from "@fluentui/react-components";
 import { ArrowLeft20Regular, ArrowRight20Regular, Board24Regular, Warning20Regular } from "@fluentui/react-icons";
@@ -59,9 +60,10 @@ function ProjectWorkIssues({row, peopleById, onOpen}: {
   readonly peopleById: ReadonlyMap<string, WorkspacePerson>;
   readonly onOpen: (target: ProjectOverviewTarget) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   if (!row.detailsLoaded) return <div className="project-portfolio-issue-links">
-    {row.overdue > 0 && <Button appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>Просрочено работ: {row.overdue}</Button>}
-    {row.rejected > 0 && <Button appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>Отклонено работ: {row.rejected}</Button>}
+    {row.overdue > 0 && <Button appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>{interfaceMessage("Просрочено работ: {0}", [row.overdue])}</Button>}
+    {row.rejected > 0 && <Button appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>{interfaceMessage("Отклонено работ: {0}", [row.rejected])}</Button>}
   </div>;
   return <>{([["Просрочено работ:", row.overdueItems], ["Отклонено работ:", row.rejectedItems]] as const).map(([label, items]) => items.length > 0 &&
     <details className="project-portfolio-work-issues" key={label}>
@@ -84,6 +86,7 @@ function ProjectWorkIssues({row, peopleById, onOpen}: {
 }
 
 export function ProjectOverview({hub, people, token, now, asOf, refreshing, state, onChange, onOpen, onBudget, onBack, onPage, onDeadlinePage}: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const title = useRef<HTMLHeadingElement>(null);
   const register = useRef<HTMLElement>(null);
   const registerTitle = useRef<HTMLHeadingElement>(null);
@@ -117,7 +120,7 @@ export function ProjectOverview({hub, people, token, now, asOf, refreshing, stat
     <header className="project-portfolio-intro"><div><p className="view-kicker"><Board24Regular aria-hidden="true" /> Портфель проектов</p>
       <h2 ref={title} tabIndex={-1}>Обзор проектов</h2><p>Бюджеты, сроки и ответственность по всему портфелю.</p></div>
       <Button icon={<ArrowLeft20Regular />} onClick={onBack}>К рабочему пространству</Button></header>
-    <div className="project-portfolio-meta"><span>По доступным вам проектам</span><span role="status">{refreshing ? "Обновляем обзор…" : <>Обновлено: {formatRussianDateTime(new Date(asOf), {dateStyle: "short", timeStyle: "short"})}</>}</span></div>
+    <div className="project-portfolio-meta"><span>По доступным вам проектам</span><span role="status">{refreshing ? "Обновляем обзор…" : <>{interfaceMessage("Обновлено: {0}", [formatRussianDateTime(new Date(asOf), {dateStyle: "short", timeStyle: "short"})])}</>}</span></div>
     <div className="project-portfolio-metrics" role="group" aria-label="Срезы портфеля проектов">
       {slices.map(([key, label, description]) => <button type="button" key={key} data-slice={key} aria-pressed={state.slice === key}
         className="project-portfolio-metric" onClick={() => showResults({slice: key})}><span>{label}</span><strong>{counts[key]}</strong><small>{description}</small></button>)}
@@ -126,7 +129,7 @@ export function ProjectOverview({hub, people, token, now, asOf, refreshing, stat
       <div className="project-portfolio-section-title"><div><h3>Плановый бюджет портфеля</h3><p>Выберите валюту, чтобы увидеть проекты.</p></div><span>Без пересчёта валют</span></div>
       <div className="project-portfolio-currencies">{budgets.map(budget => <button type="button" key={budget.currency} aria-pressed={state.currency === budget.currency}
         onClick={() => showResults({currency: state.currency === budget.currency ? "all" : budget.currency})}><span>{budget.currency}</span><strong>{formatMoney(budget.amount, budget.currency)}</strong>
-        <small>В активных проектах: {formatMoney(hub.portfolio ? BigInt(hub.portfolio.budgets.find(row => row.currency === budget.currency)?.activeAmount ?? "0") : activeBudgets.get(budget.currency) ?? 0n, budget.currency)}</small></button>)}
+        <small>{interfaceMessage("В активных проектах: {0}", [formatMoney(hub.portfolio ? BigInt(hub.portfolio.budgets.find(row => row.currency === budget.currency)?.activeAmount ?? "0") : activeBudgets.get(budget.currency) ?? 0n, budget.currency)])}</small></button>)}
         {!budgets.length && <p className="project-portfolio-empty">Бюджеты появятся вместе с проектами.</p>}</div>
       <p className="project-portfolio-note">Это план проектов. Фактические расходы и остатки доступны в бюджете каждого проекта.</p>
     </section>
@@ -150,16 +153,16 @@ export function ProjectOverview({hub, people, token, now, asOf, refreshing, stat
         <div className="project-portfolio-section-title"><div><h3>Кто ведёт проекты</h3><p>Выберите число, чтобы открыть проекты сотрудника.</p></div></div>
         <div className="project-portfolio-team-scroll"><table className="project-portfolio-team"><thead><tr><th>Сотрудник</th><th>Руководит</th><th>Участвует</th><th>Открытых работ</th></tr></thead>
           <tbody>{team.map(member => <tr key={member.id} data-selected={state.personId === member.id}><td><span className="project-portfolio-member"><TaskPersonAvatar person={peopleById.get(member.id)} token={token} size={28} /><strong>{peopleById.get(member.id)?.name ?? "Сотрудник недоступен"}</strong></span></td>
-            <td><Button appearance="subtle" aria-label={`Руководит проектами: ${peopleById.get(member.id)?.name ?? "Сотрудник недоступен"}`} aria-pressed={state.personId === member.id && state.personRole === "manager"} onClick={() => showResults({personId: member.id, personRole: "manager"})}>{member.managing}</Button></td>
-            <td><Button appearance="subtle" aria-label={`Участвует в проектах: ${peopleById.get(member.id)?.name ?? "Сотрудник недоступен"}`} aria-pressed={state.personId === member.id && state.personRole === "participant"} onClick={() => showResults({personId: member.id, personRole: "participant"})}>{member.participating}</Button></td>
-            <td><span>{member.openWorks}</span>{member.overdueWorks > 0 && <small className="project-portfolio-late">Просрочено: {member.overdueWorks}</small>}</td></tr>)}</tbody></table>
+            <td><Button appearance="subtle" aria-label={interfaceMessage("Руководит проектами: {0}", [peopleById.get(member.id)?.name ?? "Сотрудник недоступен"])} aria-pressed={state.personId === member.id && state.personRole === "manager"} onClick={() => showResults({personId: member.id, personRole: "manager"})}>{member.managing}</Button></td>
+            <td><Button appearance="subtle" aria-label={interfaceMessage("Участвует в проектах: {0}", [peopleById.get(member.id)?.name ?? "Сотрудник недоступен"])} aria-pressed={state.personId === member.id && state.personRole === "participant"} onClick={() => showResults({personId: member.id, personRole: "participant"})}>{member.participating}</Button></td>
+            <td><span>{member.openWorks}</span>{member.overdueWorks > 0 && <small className="project-portfolio-late">{interfaceMessage("Просрочено: {0}", [member.overdueWorks])}</small>}</td></tr>)}</tbody></table>
           {!team.length && <p className="project-portfolio-empty">Команда появится вместе с проектами.</p>}</div>
         <p className="project-portfolio-note">Участие учитывает менеджеров и исполнителей работ. Открытые работы — только в активных проектах.</p>
       </section>
     </div>
     <section className="project-portfolio-register" aria-label="Проекты портфеля" ref={register}>
       <div className="project-portfolio-section-title"><div><h3 ref={registerTitle} tabIndex={-1}>{slices.find(([key]) => key === state.slice)?.[1] ?? "Всего проектов"}</h3>
-        <p aria-live="polite">Найдено: {hub.pagination?.total ?? visible.length}{state.currency !== "all" && <> · {state.currency}</>}{selectedPerson && <> · {selectedPerson} · <span>{state.personRole === "manager" ? "Руководит" : "Участвует"}</span></>}</p></div>
+        <p aria-live="polite">{interfaceMessage("Найдено: {0}", [hub.pagination?.total ?? visible.length])}{state.currency !== "all" && <> · {state.currency}</>}{selectedPerson && <> · {selectedPerson} · <span>{state.personRole === "manager" ? "Руководит" : "Участвует"}</span></>}</p></div>
         <Button appearance="subtle" onClick={() => onChange(initialProjectPortfolioState)}>Сбросить фильтры</Button></div>
       <div className="project-portfolio-toolbar"><Input type="search" aria-label="Поиск в обзоре проектов" value={state.query} placeholder="Проект, код или сотрудник" onChange={event => onChange({...state, query: event.target.value})} />
         <WorkspaceSelect aria-label="Срез проектов в обзоре" value={state.slice} onChange={event => { const value = slices.find(([key]) => key === event.target.value)?.[0]; if (value) onChange({...state, slice: value}); }}>
@@ -173,16 +176,16 @@ export function ProjectOverview({hub, people, token, now, asOf, refreshing, stat
           <Button className="project-portfolio-title-button" appearance="subtle" onClick={() => onOpen({projectId: row.project.id})}>{row.project.title}</Button>
           {row.lateProject && <p className="project-portfolio-attention"><Warning20Regular aria-hidden="true" /><span>Срок проекта прошёл</span></p>}
           <ProjectWorkIssues row={row} peopleById={peopleById} onOpen={onOpen} />
-          {row.workstreamCount > 0 ? row.detailsLoaded ? <details><summary><span>Направления</span> · {row.workstreamCount}</summary><div className="project-portfolio-streams">{row.workstreams.map(stream => <Button appearance="subtle" key={stream.id} onClick={() => onOpen({projectId: row.project.id, workstreamId: stream.id})}>{stream.title}</Button>)}</div></details> : <Button appearance="subtle" className="project-portfolio-stream-link" onClick={() => onOpen({projectId: row.project.id})}>Направления · {row.workstreamCount}</Button> : <p className="project-portfolio-note">Направления не добавлены</p>}
+          {row.workstreamCount > 0 ? row.detailsLoaded ? <details><summary><span>Направления</span> · {row.workstreamCount}</summary><div className="project-portfolio-streams">{row.workstreams.map(stream => <Button appearance="subtle" key={stream.id} onClick={() => onOpen({projectId: row.project.id, workstreamId: stream.id})}>{stream.title}</Button>)}</div></details> : <Button appearance="subtle" className="project-portfolio-stream-link" onClick={() => onOpen({projectId: row.project.id})}>{interfaceMessage("Направления · {0}", [row.workstreamCount])}</Button> : <p className="project-portfolio-note">Направления не добавлены</p>}
         </div>
         <div className="project-portfolio-project-people"><ProjectPerson person={peopleById.get(row.project.managerUserId)} label="Руководитель" token={token} />
           {row.participantIds.length > 0 && <details><summary><span>Участники проекта</span> · {row.participantIds.length}</summary><div className="project-portfolio-roster">{row.participantIds.map(id => <ProjectPerson key={id} person={peopleById.get(id)} label={row.project.responsibleUserIds.includes(id) ? "Менеджер проекта" : "Исполнитель работ"} token={token} />)}</div></details>}
         </div>
         <div className="project-portfolio-project-facts"><dl><div><dt>Плановый бюджет</dt><dd>{formatMoney(row.project.budget, row.project.currency)}</dd></div><div><dt>Период проекта</dt><dd>{calendarDate(row.project.startDate)} — {calendarDate(row.project.endDate)}</dd></div></dl>
-          {row.progressTotal > 0 ? <div className="project-portfolio-progress"><span>Выполнено работ: {row.completed} / {row.progressTotal}</span><progress aria-label={`Выполнение работ: ${row.project.title}`} value={row.completed} max={row.progressTotal} /></div> : <p className="project-portfolio-note">Нет работ для расчёта прогресса</p>}
-          <Button className="project-portfolio-budget-link" appearance="subtle" aria-label={`Бюджет проекта: ${row.project.title}`} onClick={() => onBudget(row.project.id)}>Бюджет и расходы</Button>
+          {row.progressTotal > 0 ? <div className="project-portfolio-progress"><span>{interfaceMessage("Выполнено работ: {0} / {1}", [row.completed, row.progressTotal])}</span><progress aria-label={interfaceMessage("Выполнение работ: {0}", [row.project.title])} value={row.completed} max={row.progressTotal} /></div> : <p className="project-portfolio-note">Нет работ для расчёта прогресса</p>}
+          <Button className="project-portfolio-budget-link" appearance="subtle" aria-label={interfaceMessage("Бюджет проекта: {0}", [row.project.title])} onClick={() => onBudget(row.project.id)}>Бюджет и расходы</Button>
         </div>
-        <Button shape="circular" className="ws-navigation-arrow" icon={<ArrowRight20Regular />} aria-label={`Открыть проект: ${row.project.title}`} onClick={() => onOpen({projectId: row.project.id})} />
+        <Button shape="circular" className="ws-navigation-arrow" icon={<ArrowRight20Regular />} aria-label={interfaceMessage("Открыть проект: {0}", [row.project.title])} onClick={() => onOpen({projectId: row.project.id})} />
       </article>)}{!visible.length && <p className="project-portfolio-empty">{portfolio.rows.length ? "По выбранным фильтрам проектов нет." : "Проектов пока нет. Создайте первый проект — он появится в обзоре."}</p>}</div>
       {hub.pagination && onPage && <ProjectPageNavigation page={hub.pagination} label="Проекты портфеля" busy={refreshing} onChange={onPage} />}
       <p className="project-portfolio-note">Прогресс — выполненные работы из всех, кроме отменённых. Завершение проекта учитывается отдельно. Проекты без даты окончания не считаются просроченными по сроку проекта.</p>

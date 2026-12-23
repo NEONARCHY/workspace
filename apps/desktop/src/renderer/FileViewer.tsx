@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle, Spinner } from "@fluentui/react-components";
 import { Input } from "./WorkspaceInput";
@@ -69,6 +70,7 @@ export function LocalFileViewer({ file, files, onClose, onLoadOffice }: {
 }
 
 function FileViewer<T extends FileViewerSource>({ attachment, onClose, onLoad, onLoadOffice, onDownload, downloadLabel, onEdit, editLabel }: Props<T>) {
+  const interfaceMessage = useInterfaceMessages();
   const kind = fileViewerKind(attachment);
   const [url, setUrl] = useState("");
   const [mediaBlob, setMediaBlob] = useState<Blob>();
@@ -140,7 +142,7 @@ function FileViewer<T extends FileViewerSource>({ attachment, onClose, onLoad, o
     }
   };
   const size = attachment.byteSize > 0
-    ? attachment.byteSize < 1024 * 1024 ? `${Math.ceil(attachment.byteSize / 1024)} КБ` : `${(attachment.byteSize / 1024 / 1024).toFixed(1)} МБ`
+    ? attachment.byteSize < 1024 * 1024 ? interfaceMessage("{0} КБ", [Math.ceil(attachment.byteSize / 1024)]) : interfaceMessage("{0} МБ", [(attachment.byteSize / 1024 / 1024).toFixed(1)])
     : "";
   const columnName = (index: number): string => {
     let name = "";
@@ -171,12 +173,12 @@ function FileViewer<T extends FileViewerSource>({ attachment, onClose, onLoad, o
           {url && kind === "video" && <video ref={videoRef} src={url} controls playsInline preload="metadata" aria-label={attachment.fileName} onError={() => setError("Видеоформат не поддерживается браузером. Скачайте оригинал.")} />}
           {url && mediaBlob && kind === "audio" && <div className="file-viewer-audio-stage"><div className="file-viewer-audio-art" aria-hidden="true">♪</div><InlineAudioPlayer url={url} blob={mediaBlob} fileName={attachment.fileName} onError={() => setError("Аудиоформат не поддерживается браузером. Скачайте оригинал.")} /></div>}
           {office?.kind === "word" && <article className="file-viewer-document" style={{ fontSize: `${zoom}em` }} aria-label="Содержимое Word">{visibleBlocks.map((block, index) => block.kind === "paragraph" ? <p key={index}>{block.text || "\u00a0"}</p> : <table key={index}><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>)}{!visibleBlocks.length && <p role="status">{query.trim() ? "Совпадений не найдено" : "В документе нет текстового содержимого"}</p>}</article>}
-          {office?.kind === "excel" && <><table className="file-viewer-grid" aria-label={`Лист ${office.sheets[sheet]}`}><thead><tr><th scope="col">№</th>{Array.from({length: Math.max(0, ...office.rows.map(row => row.length))}, (_, index) => <th scope="col" key={index}>{columnName(index)}</th>)}</tr></thead><tbody>{visibleRows.map(({row, index}) => <tr key={offset + index}><th scope="row">{offset + index + 1}</th>{row.map((cell, col) => <td key={col}>{cell}</td>)}</tr>)}</tbody></table>{!visibleRows.length && <p role="status">{query.trim() ? "В загруженных строках совпадений нет" : "Лист пуст"}</p>}</>}
+          {office?.kind === "excel" && <><table className="file-viewer-grid" aria-label={interfaceMessage("Лист {0}", [office.sheets[sheet]])}><thead><tr><th scope="col">№</th>{Array.from({length: Math.max(0, ...office.rows.map(row => row.length))}, (_, index) => <th scope="col" key={index}>{columnName(index)}</th>)}</tr></thead><tbody>{visibleRows.map(({row, index}) => <tr key={offset + index}><th scope="row">{offset + index + 1}</th>{row.map((cell, col) => <td key={col}>{cell}</td>)}</tr>)}</tbody></table>{!visibleRows.length && <p role="status">{query.trim() ? "В загруженных строках совпадений нет" : "Лист пуст"}</p>}</>}
           {kind === "unsupported" && <div className="file-viewer-state"><strong>Просмотр этого формата недоступен</strong><p>Для Word и Excel используйте DOCX и XLSX. Можно скачать исходный файл.</p></div>}
         </>}
       </DialogContent>
       <footer className="file-viewer-footer"><span>{error ? "Просмотр недоступен · оригинал можно скачать" : wordPdf ? "Страничный просмотр Word · оригинал не изменяется · возможна замена отсутствующих шрифтов" : office?.truncated ? "Показана часть содержимого. Полная версия — в оригинале." : kind === "word" || kind === "excel" ? "Упрощённый режим чтения · оформление может отличаться от оригинала" : "Режим просмотра · оригинал не изменяется"}</span>
-        {office?.kind === "excel" && <div><Button appearance="subtle" icon={<ArrowLeft20Regular />} aria-label="Предыдущие строки" disabled={offset === 0 || busy} onClick={() => setOffset(value => Math.max(0, value - 200))} /><span>{office.rows.length ? `${offset + 1}–${offset + office.rows.length}` : "0"} из {office.totalRows}</span><Button appearance="subtle" icon={<ArrowRight20Regular />} aria-label="Следующие строки" disabled={offset + 200 >= office.totalRows || busy} onClick={() => setOffset(value => value + 200)} /></div>}
+        {office?.kind === "excel" && <div><Button appearance="subtle" icon={<ArrowLeft20Regular />} aria-label="Предыдущие строки" disabled={offset === 0 || busy} onClick={() => setOffset(value => Math.max(0, value - 200))} /><span>{interfaceMessage("{0} из {1}", [office.rows.length ? `${offset + 1}–${offset + office.rows.length}` : "0", office.totalRows])}</span><Button appearance="subtle" icon={<ArrowRight20Regular />} aria-label="Следующие строки" disabled={offset + 200 >= office.totalRows || busy} onClick={() => setOffset(value => value + 200)} /></div>}
       </footer>
     </DialogBody></DialogSurface>
   </WorkspaceDialog>;

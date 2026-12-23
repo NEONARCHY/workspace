@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 import type { AnnualReport, AnnualReportOverview, MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
 import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
 import type {
@@ -1005,7 +1006,7 @@ async function boundedRequest<T>(url: string, options: RequestInit, read: (respo
           const payload = await response.json().catch(() => null) as { detail?: unknown; code?: unknown; message?: unknown } | null;
           const detail = payload?.detail && typeof payload.detail === "object" ? payload.detail as { code?: unknown; message?: unknown } : payload;
           const code = typeof detail?.code === "string" ? detail.code : undefined;
-          const message = typeof payload?.detail === "string" ? payload.detail : typeof detail?.message === "string" ? detail.message : `Сервер вернул ошибку ${response.status}`;
+          const message = typeof payload?.detail === "string" ? payload.detail : typeof detail?.message === "string" ? detail.message : formatInterfaceMessage("Сервер вернул ошибку {0}", [response.status]);
           if (code === "subscription_read_only") markRuntimeReadOnly();
           throw new ApiHttpError(response.status, message, code);
         }

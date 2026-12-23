@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
@@ -82,6 +83,7 @@ function ReportingDaysControl({ token, today, onTodayChange }: {
 }
 
 const ReportCard = memo(function ReportCard({ report }: { readonly report: HisobotReport }) {
+  const interfaceMessage = useInterfaceMessages();
   return <article className="hisobot-report-card">
     <div className="hisobot-report-topline">
       <span className="hisobot-report-date"><CalendarLtr24Regular /> {dateLabel(report.reportDate)}</span>
@@ -90,17 +92,18 @@ const ReportCard = memo(function ReportCard({ report }: { readonly report: Hisob
     <h3>{report.reportScope === "hudud" ? report.regionName ?? employeeDisplayName(report.fullName) : employeeDisplayName(report.fullName)}</h3>
     <p className="hisobot-report-byline">{report.reportScope === "hudud" ? `${employeeDisplayName(report.fullName)} · ` : ""}{report.position}</p>
     <p className="hisobot-report-content">{report.content}</p>
-    <div className="hisobot-report-foot">Отправлено {formatRussianTime(new Date(report.submittedAt), { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" })}{report.isLate ? " · опоздавший (после 18:30)" : ""}</div>
+    <div className="hisobot-report-foot">{interfaceMessage("Отправлено {0}{1}", [formatRussianTime(new Date(report.submittedAt), { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" }), report.isLate ? " · опоздавший (после 18:30)" : ""])}</div>
   </article>;
 });
 
 const UnitReportCard = memo(function UnitReportCard({ report }: { readonly report: HisobotUnitReport }) {
+  const interfaceMessage = useInterfaceMessages();
   return <article className="hisobot-report-card">
     <div className="hisobot-report-topline"><span className="hisobot-report-date"><CalendarLtr24Regular /> {dateLabel(report.reportDate)}</span><span className="hisobot-source">Отчёт отдела</span></div>
     <h3>{report.departmentName}</h3>
-    <p className="hisobot-report-byline">Отправил: {report.reporterName} · {report.reporterPosition}</p>
+    <p className="hisobot-report-byline">{interfaceMessage("Отправил: {0} · {1}", [report.reporterName, report.reporterPosition])}</p>
     <p className="hisobot-report-content">{report.content}</p>
-    <div className="hisobot-report-foot">Отправлено {formatRussianTime(new Date(report.submittedAt), { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" })}{report.isLate ? " · опоздавший (после 18:30)" : ""}</div>
+    <div className="hisobot-report-foot">{interfaceMessage("Отправлено {0}{1}", [formatRussianTime(new Date(report.submittedAt), { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tashkent" }), report.isLate ? " · опоздавший (после 18:30)" : ""])}</div>
   </article>;
 });
 
@@ -109,6 +112,7 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
   readonly incomingDraft?: HisobotDraftHandoff;
   readonly onDraftHandled?: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [profile, setProfile] = useState<HisobotProfile>();
   const [history, setHistory] = useState<readonly HisobotReport[]>([]);
   const [unitHistory, setUnitHistory] = useState<readonly HisobotUnitReport[]>([]);
@@ -359,7 +363,7 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
 
       {tab === "today" ? <div className="hisobot-today-layout">
         <div className="hisobot-panel hisobot-compose">
-          <div className="hisobot-panel-heading"><span><DocumentBulletList24Regular /> Отчёт за {dateLabel(profile.today)}</span><strong>{profile.todayReport || ownUnitReport ? "Получен" : "Ожидается"}</strong></div>
+          <div className="hisobot-panel-heading"><span><DocumentBulletList24Regular />{interfaceMessage(" Отчёт за {0}", [dateLabel(profile.today)])}</span><strong>{profile.todayReport || ownUnitReport ? "Получен" : "Ожидается"}</strong></div>
           <p className="hisobot-panel-description">{profile.reportScope === "hudud" ? `${profile.regionName} · ` : "Центральный аппарат · "}{employeeDisplayName(profile.fullName)}</p>
           {!ownUnitReport ? <>
             {(profile.activityDraft || pendingDraftText !== undefined) && <section className="hisobot-activity-draft" aria-label="Черновик по действиям в Workspace">
@@ -367,22 +371,22 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
               <div><strong>Черновик по вашим действиям в Workspace</strong><p>{profile.activityDraft?.activityCount === 0 && !pendingDraftText
                 ? "Подтверждённых действий за сегодня пока нет. Добавьте выполненную работу вручную."
                 : "Проверьте готовый текст и дополните работу вне системы. Ваш текущий текст не заменяется."}</p>
-                {Boolean(profile.activityDraft?.omittedCount) && <p>Не включено из-за ограничения длины: {profile.activityDraft?.omittedCount} действий.</p>}
+                {Boolean(profile.activityDraft?.omittedCount) && <p>{interfaceMessage("Не включено из-за ограничения длины: {0} действий.", [(profile.activityDraft?.omittedCount) ?? ""])}</p>}
                 {offeredDraft && <details><summary>Показать готовый текст</summary><pre>{offeredDraft}</pre></details>}
               </div>
               <button type="button" onClick={useActivityDraft} disabled={!offeredDraft || !profile.canSubmit || busy || content.includes(offeredDraft)}>{content.trim() ? "Добавить к моему тексту" : "Использовать черновик"}</button>
             </section>}
             <label htmlFor="hisobot-report-text">{profile.todayReport ? "Чтобы исправить или дополнить, измените полный текст отчёта:" : "Опишите выполненные задачи одним текстовым сообщением:"}</label>
             <textarea ref={reportTextRef} id="hisobot-report-text" data-satin-excluded value={content} onChange={(event) => { setContent(event.target.value); markDirty(true); }} disabled={!profile.canSubmit || busy} placeholder={"1. Текст первой выполненной задачи.\n2. Текст второй выполненной задачи.\n3. Текст третьей выполненной задачи."} />
-            <div className="hisobot-compose-footer"><span>{content.trim().length} символов</span><div className="hisobot-compose-actions"><button type="button" className="hisobot-copy-action" onClick={() => void copyReport()} disabled={busy || !content.trim()}>Скопировать</button><button type="button" onClick={() => void save()} disabled={!profile.canSubmit || busy || content.trim().length < 3 || content.length > 20_000 || !dirty}>{busy ? "Сохраняем…" : profile.todayReport ? "Сохранить изменения" : "Отправить отчёт"}</button></div></div>
+            <div className="hisobot-compose-footer"><span>{interfaceMessage("{0} символов", [content.trim().length])}</span><div className="hisobot-compose-actions"><button type="button" className="hisobot-copy-action" onClick={() => void copyReport()} disabled={busy || !content.trim()}>Скопировать</button><button type="button" onClick={() => void save()} disabled={!profile.canSubmit || busy || content.trim().length < 3 || content.length > 20_000 || !dirty}>{busy ? "Сохраняем…" : profile.todayReport ? "Сохранить изменения" : "Отправить отчёт"}</button></div></div>
             {notice ? <p className="hisobot-success" role="status">{notice}</p> : null}
           </> : null}
           {profile.unit?.isLead && !profile.todayReport ? <section className="hisobot-unit-compose" aria-label="Отчёт от лица отдела или подразделения">
             <div className="hisobot-panel-heading"><span><DocumentBulletList24Regular /> {profile.reportScope === "hudud" ? "Отчёт от лица подразделения" : "Отчёт от лица отдела"}</span><strong>{ownUnitReport ? "Получен" : "Ожидается"}</strong></div>
-            <p className="hisobot-panel-description">{profile.unit.name} · это ваш единственный отчёт за день, он засчитывается всей команде.</p>
+            <p className="hisobot-panel-description">{interfaceMessage("{0} · это ваш единственный отчёт за день, он засчитывается всей команде.", [profile.unit.name])}</p>
             <label htmlFor="hisobot-unit-report-text">{ownUnitReport ? "Чтобы исправить отчёт команды, измените его полный текст:" : "Опишите выполненные командой задачи:"}</label>
             <textarea id="hisobot-unit-report-text" data-satin-excluded value={unitContent} onChange={(event) => { setUnitContent(event.target.value); markUnitDirty(true); }} disabled={!profile.canSubmitUnit || busy} placeholder={"1. Первая выполненная задача команды.\n2. Вторая выполненная задача команды."} />
-            <div className="hisobot-compose-footer"><span>{unitContent.trim().length} символов</span><button type="button" onClick={() => void saveUnit()} disabled={!profile.canSubmitUnit || busy || unitContent.trim().length < 3 || unitContent.length > 20_000 || !unitDirty}>{busy ? "Сохраняем…" : ownUnitReport ? "Сохранить отчёт команды" : profile.reportScope === "hudud" ? "Отправить отчёт от лица подразделения" : "Отправить отчёт от лица отдела"}</button></div>
+            <div className="hisobot-compose-footer"><span>{interfaceMessage("{0} символов", [unitContent.trim().length])}</span><button type="button" onClick={() => void saveUnit()} disabled={!profile.canSubmitUnit || busy || unitContent.trim().length < 3 || unitContent.length > 20_000 || !unitDirty}>{busy ? "Сохраняем…" : ownUnitReport ? "Сохранить отчёт команды" : profile.reportScope === "hudud" ? "Отправить отчёт от лица подразделения" : "Отправить отчёт от лица отдела"}</button></div>
           </section> : null}
         </div>
         <aside className="hisobot-panel hisobot-status">
@@ -396,7 +400,7 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
       </div> : null}
 
       {tab === "history" ? <div className="hisobot-list-page">
-        <div className="hisobot-list-heading"><h2>Мои отчёты</h2><span>{history.length + unitHistory.length} записей</span></div>
+        <div className="hisobot-list-heading"><h2>Мои отчёты</h2><span>{interfaceMessage("{0} записей", [history.length + unitHistory.length])}</span></div>
         {history.length || unitHistory.length ? <div className="hisobot-report-grid">{history.map((report) => <ReportCard key={report.id} report={report} />)}{unitHistory.map((report) => <UnitReportCard key={report.id} report={report} />)}</div> : <p className="hisobot-empty">История пока пуста. Старые текстовые отчёты появятся здесь после синхронизации бота.</p>}
         {!historyFullyLoaded && history.length >= 100 ? <button type="button" className="hisobot-load-more" onClick={() => void loadOlder()} disabled={busy}>Показать более ранние отчёты</button> : null}
       </div> : null}
@@ -404,7 +408,7 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
       {tab === "days" && profile.canManageReportingDays ? <ReportingDaysControl token={token} today={profile.today} onTodayChange={() => refresh(true)} /> : null}
 
       {tab === "team" && profile.managementAccess ? <div className="hisobot-list-page">
-        <div className="hisobot-list-heading"><h2>Отчёты сотрудников</h2><span>{teamPending ? "Загрузка…" : `${visibleTeam.length + visibleTeamUnits.length} записей`}</span></div>
+        <div className="hisobot-list-heading"><h2>Отчёты сотрудников</h2><span>{teamPending ? "Загрузка…" : interfaceMessage("{0} записей", [visibleTeam.length + visibleTeamUnits.length])}</span></div>
         <div className="hisobot-filters">
           <label><span>С даты</span><WorkspaceDateTimePicker mode="date" ariaLabel="Начало периода" value={startDate} onChange={setStartDate} /></label>
           <label><span>По дату</span><WorkspaceDateTimePicker mode="date" ariaLabel="Конец периода" value={endDate} min={startDate} onChange={setEndDate} /></label>

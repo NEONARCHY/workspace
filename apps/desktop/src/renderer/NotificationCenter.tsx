@@ -1,4 +1,6 @@
-import { formatRussianDateTime } from "./date-time-format";
+import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
+import { localizedNotificationCopy } from "./notification-localization";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 
@@ -82,15 +84,14 @@ function NotificationIcon({ kind }: { readonly kind: NotificationKind }) {
   return <CalendarLtr24Regular />;
 }
 
-const timeFormat = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "short" });
+
 function timeLabel(value: string): string {
   const date = new Date(value);
   const today = new Date();
   if (date.toDateString() === today.toDateString()) {
-    return timeFormat.format(date);
+    return workspaceDateTimeFormatter({ hour: "2-digit", minute: "2-digit" }).format(date);
   }
-  return dateFormat.format(date);
+  return workspaceDateTimeFormatter({ day: "2-digit", month: "short" }).format(date);
 }
 
 export function NotificationCenter({
@@ -106,6 +107,8 @@ export function NotificationCenter({
   absenceRequests = [],
   onAbsenceAction,
 }: NotificationCenterProps) {
+  const interfaceMessage = useInterfaceMessages();
+  const locale = useInterfaceLocale();
   const undo = useUndoActions();
   const pending = undo.pending;
   const available = useMemo(() => notifications.filter(item => !pending.some(action => action.scope === "notification" && action.id === item.id)), [notifications, pending]);
@@ -127,7 +130,11 @@ export function NotificationCenter({
     contextRef.current?.scrollIntoView?.({ block: "nearest" });
     contextRef.current?.focus({ preventScroll: true });
   }, [contextId]);
+  const localized = useMemo(() => new Map(
+    available.map(item => [item.id, localizedNotificationCopy(item, locale)]),
+  ), [available, locale]);
   const context = available.find(item => item.id === contextId);
+  const contextCopy = context && localized.get(context.id);
   const unreadCount = available.filter((item) => !item.readAt).length;
   const attentionCount = available.filter(
     (item) => item.requiresAction && !item.resolvedAt,
@@ -139,11 +146,13 @@ export function NotificationCenter({
       if (filter === "attention" && (!item.requiresAction || item.resolvedAt)) return false;
       if (filter === "unread" && item.readAt) return false;
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
-      return !normalized
-        || item.title.toLocaleLowerCase("ru-RU").includes(normalized)
-        || item.body.toLocaleLowerCase("ru-RU").includes(normalized);
+      if (!normalized) return true;
+      const copy = localized.get(item.id);
+      return [item.title, item.body, copy?.title, copy?.body].some(
+        text => text?.toLocaleLowerCase("ru-RU").includes(normalized),
+      );
     });
-  }, [filter, kindFilter, available, query]);
+  }, [filter, kindFilter, available, query, localized]);
   const availableKinds = useMemo(
     () => [...new Set(available.map((item) => item.kind))],
     [available],
@@ -212,9 +221,9 @@ export function NotificationCenter({
           <strong>{available.length}</strong><span><b>Вся история</b><small>Доступные события</small></span>
         </button>
         <div className="notification-progress-card" role="group" aria-label="Прочтение уведомлений">
-          <span><b>Прочитано уведомлений</b><small>{available.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${available.length} просмотрены`}</small></span>
+          <span><b>Прочитано уведомлений</b><small>{available.length === 0 ? "Пока нет уведомлений" : interfaceMessage("{0} из {1} просмотрены", [readCount, available.length])}</small></span>
           <strong>{available.length === 0 ? "—" : `${readPercent}%`}</strong>
-          <i role="progressbar" aria-label="Доля прочитанных уведомлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={readPercent} aria-valuetext={available.length === 0 ? "Пока нет уведомлений" : `${readCount} из ${available.length} прочитаны`}><span style={{ width: `${readPercent}%` }} /></i>
+          <i role="progressbar" aria-label="Доля прочитанных уведомлений" aria-valuemin={0} aria-valuemax={100} aria-valuenow={readPercent} aria-valuetext={available.length === 0 ? "Пока нет уведомлений" : interfaceMessage("{0} из {1} прочитаны", [readCount, available.length])}><span style={{ width: `${readPercent}%` }} /></i>
         </div>
       </div>
 
@@ -253,8 +262,9 @@ export function NotificationCenter({
               <span>Новые события появятся здесь автоматически.</span>
             </div></div>
           ) : <ProgressiveNotificationList key={JSON.stringify([filter, kindFilter, query])} items={visible}>
-          {notification => (
-            <SwipeRow key={notification.id} className="notification-swipe" label={`Удалить: ${notification.title}`} disabled={!onDelete}
+          {notification => {
+            const copy = localized.get(notification.id) ?? notification;
+            return <SwipeRow key={notification.id} className="notification-swipe" label={interfaceMessage("Удалить: {0}", [copy.title])} disabled={!onDelete}
               onAction={() => { if (onDelete) undo.enqueue({ id: notification.id, scope: "notification", label: "Уведомление удалено", commit: () => onDelete(notification) }); }}>
             <article
               className={`notification-row priority-${notification.priority} ${notification.readAt ? "read" : "unread"}`}
@@ -274,8 +284,8 @@ export function NotificationCenter({
                   {notification.requiresAction && !notification.resolvedAt ? <em>нужно действие</em> : null}
                   {notification.resolvedAt ? <em className="resolved">выполнено</em> : null}
                 </span>
-                <b>{notification.title}</b>
-                <p>{notification.body}</p>
+                <b translate="no">{copy.title}</b>
+                <p translate="no">{copy.body}</p>
                 <span className="notification-open-label">Открыть рабочий контекст →</span>
               </button>
               <div className="notification-row-tail">
@@ -287,11 +297,11 @@ export function NotificationCenter({
                       {request.allowedActions.includes("reject") ? <Button size="small" onClick={() => void onOpen(notification)}>Отклонить…</Button> : null}
                     </span>
                   )) : null}
-                <Button appearance="subtle" size="small" aria-label={`Контекст: ${notification.title}`} aria-pressed={contextId === notification.id} onClick={event => { contextTrigger.current = event.currentTarget; setContextId(notification.id); }}>Подробнее</Button>
+                <Button appearance="subtle" size="small" aria-label={interfaceMessage("Контекст: {0}", [copy.title])} aria-pressed={contextId === notification.id} onClick={event => { contextTrigger.current = event.currentTarget; setContextId(notification.id); }}>Подробнее</Button>
                 <time dateTime={notification.occurredAt}>{timeLabel(notification.occurredAt)}</time>
                 {!notification.readAt ? (
                   <button
-                    aria-label={`Отметить прочитанным: ${notification.title}`}
+                    aria-label={interfaceMessage("Отметить прочитанным: {0}", [copy.title])}
                     className="notification-read-action"
                     type="button"
                     onClick={() => void onMarkRead(notification)}
@@ -301,15 +311,20 @@ export function NotificationCenter({
                 ) : null}
               </div>
             </article>
-            </SwipeRow>
-          )}
+            </SwipeRow>;
+          }}
           </ProgressiveNotificationList>}
         </div>
 
         <aside className="notification-settings" aria-label="Настройки уведомлений">
           {context ? <section ref={contextRef} tabIndex={-1} className="notification-context" key={context.id} aria-label="Контекст уведомления">
             <div><span>{kindLabels[context.kind]}</span><button type="button" aria-label="Закрыть контекст уведомления" onClick={() => { setContextId(undefined); contextTrigger.current?.focus(); }}>×</button></div>
-            <h2>{context.title}</h2><p>{context.body}</p><small>{formatRussianDateTime(new Date(context.occurredAt))}</small>
+            <h2 translate="no">{contextCopy?.title ?? context.title}</h2>
+            <p translate="no">{contextCopy?.body ?? context.body}</p>
+            <small>{workspaceDateTimeFormatter({
+              year: "numeric", month: "numeric", day: "numeric",
+              hour: "numeric", minute: "numeric", second: "numeric",
+            }).format(new Date(context.occurredAt))}</small>
             <Button appearance="primary" onClick={() => void onOpen(context)}>Открыть в разделе</Button>
           </section> : null}
           <div className="notification-settings-title">

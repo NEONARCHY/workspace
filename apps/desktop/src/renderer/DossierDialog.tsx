@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DossierDetail, DossierFields, DossierHistory, WorkspacePerson } from "@yuksalish/contracts";
@@ -20,6 +21,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
   readonly token: string; readonly userId: string; readonly people: readonly WorkspacePerson[];
   readonly onClose: () => void; readonly onSaved?: (record: DossierDetail) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const prefix = useId();
   const [record, setRecord] = useState<DossierDetail>();
   const [fields, setFields] = useState<DossierFields>();
@@ -90,7 +92,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
         {!record && !error ? <p role="status">Загружаем личную анкету…</p> : null}
         {record && fields ? <>
           <header className="dossier-identity"><TaskPersonAvatar person={people.find((p) => p.id === userId)} fallbackName={record.fullName} token={token} size={48} /><div className="dossier-identity-copy"><h2>{record.fullName}</h2><p>{record.jobTitle ?? "Должность не указана"}</p><small>ФИО, должность и фотография берутся из профиля. Кадровое назначение здесь не меняется.</small></div><Badge appearance="tint">{record.status === "saved" ? "Сохранена" : record.status === "draft" ? "Черновик" : "Не заполнена"}</Badge></header>
-          <p className="dossier-privacy">Личная анкета · {record.permissions.canEdit ? "Можно редактировать" : "Только просмотр"}. Сохранение не означает проверку кадровиком.</p>
+          <p className="dossier-privacy">{interfaceMessage("Личная анкета · {0}. Сохранение не означает проверку кадровиком.", [record.permissions.canEdit ? "Можно редактировать" : "Только просмотр"])}</p>
           {record.permissions.canEdit ? <DossierImportSection token={token} userId={userId} fullName={record.fullName} disabled={busy || downloading} onApply={change} /> : null}
           <form id={`${prefix}-form`} onSubmit={(event) => { event.preventDefault(); void save("saved"); }}>
             <fieldset disabled={busy || downloading || !record.permissions.canEdit} className="dossier-form">
@@ -99,13 +101,13 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
                 <Field label="Место рождения"><Input maxLength={300} value={fields.birthPlace} onChange={(_, data) => change({ birthPlace: data.value })} /></Field>
               </div></section>
               <section className="dossier-section"><h3>Образование</h3>
-                {fields.education.map((row, index) => <div className="dossier-entry" key={index}><h4>Образование {index + 1}</h4><div className="dossier-grid">
+                {fields.education.map((row, index) => <div className="dossier-entry" key={index}><h4>{interfaceMessage("Образование {0}", [index + 1])}</h4><div className="dossier-grid">
                   <Field label="Учебное заведение"><Input required maxLength={300} value={row.institution} onChange={(_, data) => change({ education: fields.education.map((item, i) => i === index ? { ...item, institution: data.value } : item) })} /></Field>
                   <Field label="Год начала обучения"><Input type="number" min={1900} max={2100} value={row.startYear?.toString() ?? ""} onChange={(_, data) => change({ education: fields.education.map((item, i) => i === index ? { ...item, startYear: data.value ? Number(data.value) : null } : item) })} /></Field>
                   <Field label="Год окончания"><Input type="number" min={1900} max={2100} value={row.graduationYear?.toString() ?? ""} onChange={(_, data) => change({ education: fields.education.map((item, i) => i === index ? { ...item, graduationYear: data.value ? Number(data.value) : null } : item) })} /></Field>
                   <Field label="Специальность"><Input maxLength={300} value={row.specialty} onChange={(_, data) => change({ education: fields.education.map((item, i) => i === index ? { ...item, specialty: data.value } : item) })} /></Field>
                   <Field label="Квалификация"><Input maxLength={200} value={row.qualification} onChange={(_, data) => change({ education: fields.education.map((item, i) => i === index ? { ...item, qualification: data.value } : item) })} /></Field>
-                </div><Button type="button" appearance="subtle" onClick={() => change({ education: fields.education.filter((_, i) => i !== index) })}>Удалить образование {index + 1}</Button></div>)}
+                </div><Button type="button" appearance="subtle" onClick={() => change({ education: fields.education.filter((_, i) => i !== index) })}>{interfaceMessage("Удалить образование {0}", [index + 1])}</Button></div>)}
                 {!fields.education.length ? <p>Учебные заведения пока не добавлены.</p> : null}
                 {record.permissions.canEdit ? <Button type="button" disabled={fields.education.length >= 20} onClick={() => change({ education: [...fields.education, { institution: "", startYear: null, graduationYear: null, specialty: "", qualification: "" }] })}>Добавить образование</Button> : null}
               </section>
@@ -114,13 +116,13 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
                 <Field label="Учёная степень"><Input maxLength={300} value={fields.academicDegree} onChange={(_, data) => change({ academicDegree: data.value })} /></Field>
               </div><Field label="Награды"><Textarea resize="vertical" maxLength={3000} value={fields.awards} onChange={(_, data) => change({ awards: data.value })} /></Field></section>
               <section className="dossier-section"><h3>Трудовая деятельность</h3>
-                {fields.employment.map((row, index) => <div className="dossier-entry" key={index}><h4>Место работы {index + 1}</h4><div className="dossier-grid">
+                {fields.employment.map((row, index) => <div className="dossier-entry" key={index}><h4>{interfaceMessage("Место работы {0}", [index + 1])}</h4><div className="dossier-grid">
                   <Field label="Начало работы"><Input type="date" value={row.startDate ?? ""} onChange={(_, data) => change({ employment: fields.employment.map((item, i) => i === index ? { ...item, startDate: data.value || null } : item) })} /></Field>
                   <Field label="Окончание работы (пусто — по настоящее время)"><Input type="date" value={row.endDate ?? ""} onChange={(_, data) => change({ employment: fields.employment.map((item, i) => i === index ? { ...item, endDate: data.value || null } : item) })} /></Field>
                   <Field label="Организация"><Input maxLength={300} value={row.organization} onChange={(_, data) => change({ employment: fields.employment.map((item, i) => i === index ? { ...item, organization: data.value } : item) })} /></Field>
                   <Field label="Должность в этот период"><Textarea resize="vertical" maxLength={1000} value={row.position} onChange={(_, data) => change({ employment: fields.employment.map((item, i) => i === index ? { ...item, position: data.value } : item) })} /></Field>
                   <Field label="Период как в Word (если заполнен — используется вместо дат)"><Input maxLength={100} value={row.period ?? ""} onChange={(_, data) => change({ employment: fields.employment.map((item, i) => i === index ? { ...item, period: data.value } : item) })} /></Field>
-                </div><Button type="button" appearance="subtle" onClick={() => change({ employment: fields.employment.filter((_, i) => i !== index) })}>Удалить место работы {index + 1}</Button></div>)}
+                </div><Button type="button" appearance="subtle" onClick={() => change({ employment: fields.employment.filter((_, i) => i !== index) })}>{interfaceMessage("Удалить место работы {0}", [index + 1])}</Button></div>)}
                 {!fields.employment.length ? <p>Периоды работы пока не добавлены.</p> : null}
                 {record.permissions.canEdit ? <Button type="button" disabled={fields.employment.length >= 50} onClick={() => change({ employment: [...fields.employment, { startDate: null, endDate: null, period: "", organization: "", position: "" }] })}>Добавить место работы</Button> : null}
               </section>
@@ -128,16 +130,16 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
               <section className="dossier-section"><h3>Дополнительные сведения</h3><Field label="Дополнительная информация"><Textarea resize="vertical" maxLength={6000} value={fields.additionalInfo} onChange={(_, data) => change({ additionalInfo: data.value })} /></Field></section>
             </fieldset>
           </form>
-          <details className="dossier-section"><summary>История изменений · {history.length}</summary>
-            {historyError ? <WorkspaceNotice tone="warning">Не удалось загрузить историю. Закройте и откройте анкету для повтора.</WorkspaceNotice> : history.length ? <ol className="dossier-history">{history.map((entry) => <li key={entry.revision}><strong>Версия {entry.revision} · {entry.actorName}</strong><span>{formatRussianDateTime(new Date(entry.createdAt))}</span><small>{entry.changedFields.map((name) => fieldLabels[name] ?? name).join(", ")}</small></li>)}</ol> : <p>Сохранённых изменений пока нет.</p>}
+          <details className="dossier-section"><summary>{interfaceMessage("История изменений · {0}", [history.length])}</summary>
+            {historyError ? <WorkspaceNotice tone="warning">Не удалось загрузить историю. Закройте и откройте анкету для повтора.</WorkspaceNotice> : history.length ? <ol className="dossier-history">{history.map((entry) => <li key={entry.revision}><strong>{interfaceMessage("Версия {0} · {1}", [entry.revision, entry.actorName])}</strong><span>{formatRussianDateTime(new Date(entry.createdAt))}</span><small>{entry.changedFields.map((name) => fieldLabels[name] ?? name).join(", ")}</small></li>)}</ol> : <p>Сохранённых изменений пока нет.</p>}
           </details>
-          <p className="dossier-next-stage">Word и PDF формируются из одного макета: основная справка с фото и таблица родственников на отдельной странице. Скачивается сохранённая версия. {dirty ? "Сначала сохраните изменения." : !record.revision ? "Сначала сохраните анкету или черновик." : "При большом объёме данных документ продолжится на следующих страницах."}</p>
+          <p className="dossier-next-stage">{interfaceMessage("Word и PDF формируются из одного макета: основная справка с фото и таблица родственников на отдельной странице. Скачивается сохранённая версия. {0}", [dirty ? "Сначала сохраните изменения." : !record.revision ? "Сначала сохраните анкету или черновик." : "При большом объёме данных документ продолжится на следующих страницах."])}</p>
         </> : null}
       </DialogContent>
       <div className="dossier-feedback" ref={feedbackRef} tabIndex={-1}>
         {downloading ? <p role="status">Готовим файл для скачивания…</p> : null}
         {error ? <WorkspaceNotice tone="error" role="alert" actions={!record ? <Button onClick={() => { setError(undefined); setRetry((value) => value + 1); }}>Повторить</Button> : undefined}>{error}</WorkspaceNotice> : null}
-        {success ? <WorkspaceNotice tone="success" role="status">Объективка сохранена. Версия {record?.revision}.</WorkspaceNotice> : null}
+        {success ? <WorkspaceNotice tone="success" role="status">{interfaceMessage("Объективка сохранена. Версия {0}.", [(record?.revision) ?? ""])}</WorkspaceNotice> : null}
         {discard ? <WorkspaceNotice tone="warning" role="alert" actions={<><Button onClick={onClose}>Закрыть без сохранения</Button><Button onClick={() => setDiscard(false)}>Продолжить редактирование</Button></>}>Есть несохранённые изменения.</WorkspaceNotice> : null}
       </div>
       <DialogActions>

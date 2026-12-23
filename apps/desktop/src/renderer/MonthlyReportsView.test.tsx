@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { setInterfaceLocale } from "@yuksalish/i18n";
 import type { MonthlyCycle, MonthlyOverview } from "@yuksalish/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MonthlyReportDashboard, MonthlyReportPrompts, MonthlyReportsView } from "./MonthlyReportsView";
@@ -127,6 +128,8 @@ describe("monthly reporting", () => {
     fireEvent.click(screen.getByRole("button"));
     expect(open).toHaveBeenCalledOnce();
     expect(screen.getByText("Сдали 1 · не сдали 2 · всего 3")).toBeInTheDocument();
+    act(() => setInterfaceLocale("uz_latn"));
+    expect(screen.getByText("Topshirganlar: 1 · topshirmaganlar: 2 · jami: 3")).toBeInTheDocument();
   });
 
   it("does not interrupt an existing dialog and shows the reminder once per employee/day", async () => {

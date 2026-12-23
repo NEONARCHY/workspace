@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useCallback, useEffect, useState } from "react";
 import { Button, DialogSurface, Input, Textarea } from "@fluentui/react-components";
@@ -44,6 +45,7 @@ function instant(value: string): string | null {
 }
 
 export function ProjectImportDialog({ token, currentUserId, people, projectId, onClose, onCreated }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [registry, setRegistry] = useState<readonly ProjectDocumentImport[]>([]);
   const [draft, setDraft] = useState<ProjectDocumentImport>();
   const [content, setContent] = useState<ProjectImportContent>();
@@ -143,7 +145,7 @@ export function ProjectImportDialog({ token, currentUserId, people, projectId, o
     window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   });
   const sources = (values: readonly ProjectImportSource[]) => values.length ? <details className="project-import-sources">
-    <summary>Источники · {values.length}</summary>
+    <summary>{interfaceMessage("Источники · {0}", [values.length])}</summary>
     {values.map((source, index) => <div key={index}><Button size="small" disabled={busy} onClick={() => void download(source.documentId)}>
       {draft?.documents.find((value) => value.id === source.documentId)?.name ?? "Документ"}</Button>
       <span>{source.locator}</span>{source.excerpt ? <p>{source.excerpt}</p> : null}</div>)}
@@ -184,17 +186,17 @@ export function ProjectImportDialog({ token, currentUserId, people, projectId, o
                 setError("Лимит: 25 файлов, 25 МиБ на файл и 100 МиБ на пакет.");
               } else { setFiles((current) => [...current, ...added]); setError(""); }
             }} />
-          {files.map((file, index) => <div className="project-import-file" key={index}><span>{file.name}</span>
+          {files.map((file, index) => <div className="project-import-file" key={index}><span translate="no">{file.name}</span>
             <Button size="small" disabled={busy} onClick={() => setFiles((current) => current.filter((_, candidate) => candidate !== index))}>Убрать</Button></div>)}
           <label className="project-import-check"><input type="checkbox" checked={consent} disabled={busy}
             onChange={(event) => setConsent(event.target.checked)} />Разрешаю передать эти документы настроенному сервису ИИ (Gemini) для анализа.</label>
           <Button appearance="primary" disabled={busy || !consent || (!files.length && !draft?.documents.length)}
             onClick={() => void uploadAndAnalyze()}>{draft?.state === "failed" ? "Повторить анализ" : "Разобрать документы"}</Button>
         </> : null}
-        {draft?.documents.length ? <details open={!ready && !archive}><summary>Исходные документы · {draft.documents.length}</summary>
-          {draft.documents.map((document) => <div className="project-import-file" key={document.id}><span>{document.name} · {Math.ceil(document.size / 1024)} КиБ</span>
+        {draft?.documents.length ? <details open={!ready && !archive}><summary>{interfaceMessage("Исходные документы · {0}", [draft.documents.length])}</summary>
+          {draft.documents.map((document) => <div className="project-import-file" key={document.id}><span>{interfaceMessage("{0} · {1} КиБ", [document.name, Math.ceil(document.size / 1024)])}</span>
             <Button size="small" disabled={busy} onClick={() => void download(document.id)}>Скачать</Button></div>)}</details> : null}
-        {pending ? <p role="status">Документы {draft.state === "queued" ? "ожидают обработки" : "анализируются"}. Можно закрыть окно и вернуться к черновику позже.</p> : null}
+        {pending ? <p role="status">{interfaceMessage("Документы {0}. Можно закрыть окно и вернуться к черновику позже.", [draft.state === "queued" ? "ожидают обработки" : "анализируются"])}</p> : null}
         {draft?.state === "failed" ? <WorkspaceNotice tone="error" role="alert">{draft.error}</WorkspaceNotice> : null}
         {(ready || archive) && content ? <>
           <nav className="project-import-tabs" aria-label="Части шаблона">{([
@@ -216,15 +218,15 @@ export function ProjectImportDialog({ token, currentUserId, people, projectId, o
               <label>Область плана<WorkspaceSelect value={content.project.scope} onChange={(event) => passport("scope", event.target.value === "consortium" ? "consortium" : "yuksalish")}>
                 <option value="yuksalish">Только Yuksalish</option><option value="consortium">Весь консорциум</option></WorkspaceSelect></label>
               <label>Менеджер<WorkspaceSelect value={manager} onChange={(event) => { setManager(event.target.value); setReviewed(false); }}>
-                {people.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
+                {people.map((person) => <option translate="no" value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
               <label>Доступ<WorkspaceSelect value={access} onChange={(event) => { setAccess(event.target.value === "open" ? "open" : "closed"); setReviewed(false); }}>
                 <option value="closed">Закрытый</option><option value="open">Открытый</option></WorkspaceSelect></label>
               <label>Другие ответственные<WorkspaceSelect multiple aria-label="Ответственные проекта" value={responsibles}
                 onChange={(event) => { setResponsibles(event.currentTarget.selectedOptions.map((option) => option.value)); setReviewed(false); }}>
-                {people.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
+                {people.map((person) => <option translate="no" value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
             </div> : null}
             {tab === "plan" ? <>{content.directions.map((direction, index) => <section className="project-import-block" key={index}>
-              <label>Направление {index + 1}<Input value={direction.title} onChange={(_, data) => edit({ ...content,
+              <label>{interfaceMessage("Направление {0}", [index + 1])}<Input value={direction.title} onChange={(_, data) => edit({ ...content,
                 directions: content.directions.map((value, at) => at === index ? { ...value, title: data.value } : value) })} /></label>
               <label>Описание направления<Textarea value={direction.description} onChange={(_, data) => edit({ ...content,
                 directions: content.directions.map((value, at) => at === index ? { ...value, description: data.value } : value) })} /></label>
@@ -244,9 +246,9 @@ export function ProjectImportDialog({ token, currentUserId, people, projectId, o
                     <option value="">Уточнить</option><option>UZS</option><option>USD</option><option>EUR</option></WorkspaceSelect></label>
                   <label>Точное начало<Input type="datetime-local" value={localTime(work.startsAt)} onChange={(_, data) => item(index, child, { startsAt: instant(data.value) })} /></label>
                   <label>Точное завершение<Input type="datetime-local" value={localTime(work.dueAt)} onChange={(_, data) => item(index, child, { dueAt: instant(data.value) })} /></label>
-                  <label>Исполнители<WorkspaceSelect multiple aria-label={`Исполнители: ${work.title}`} value={work.assigneeUserIds}
+                  <label>Исполнители<WorkspaceSelect multiple aria-label={interfaceMessage("Исполнители: {0}", [work.title])} value={work.assigneeUserIds}
                     onChange={(event) => item(index, child, { assigneeUserIds: event.currentTarget.selectedOptions.map((option) => option.value) })}>
-                    {people.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
+                    {people.map((person) => <option translate="no" value={person.id} key={person.id}>{person.name}</option>)}</WorkspaceSelect></label>
                 </div>
                 {work.kind === "event" && !work.startsAt && !work.dueAt ? <p>Создадим плановую работу без публикации в календарь. Точное время можно уточнить позже.</p> : null}
                 {sources(work.sources)}

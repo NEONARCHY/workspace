@@ -7,6 +7,7 @@ import type { AIReferentLetter, ApprovalRequestSummary, CalendarEvent, CalendarE
 import { initialChats, initialMessages, initialTasks, people } from "./test-fixtures/demo-data";
 import { homeEfficiency, homeRecognition } from "./test-fixtures/personal-home-fixture";
 import { changeField } from "./test-fixtures/rich-editor";
+import { defaultPersonalPreferences } from "./personal-organization";
 
 // Shared real-app harness. Each isolated suite registers identical cleanup.
 // Each suite preloads only the real workflow modules it exercises, not every
@@ -396,6 +397,7 @@ export function mockServer(
         user: currentUser,
       });
     }
+    if (url.endsWith("/auth/sessions")) return response([]);
     if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
       const activeWorkflow = serverOptions.restrictPaymentCreators
         ? {
@@ -407,6 +409,7 @@ export function mockServer(
         : testWorkflow;
       return response({
         currentUser,
+        personalPreferences: { ...defaultPersonalPreferences, locale: "ru" },
         canCreatePaymentRequests: !serverOptions.restrictPaymentCreators,
         people,
         departments: [],

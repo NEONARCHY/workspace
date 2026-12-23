@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,6 +34,7 @@ const initialDraft: AIReferentManualRecipientInput = {
 };
 
 export function AIReferentAddressBook({ token, readOnly }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [entries, setEntries] = useState<readonly AIReferentRecipient[]>([]);
   const [draft, setDraft] = useState<AIReferentManualRecipientInput>(initialDraft);
   const [loading, setLoading] = useState(true);
@@ -78,7 +80,7 @@ export function AIReferentAddressBook({ token, readOnly }: Props) {
 
   const remove = async (entry: AIReferentRecipient) => {
     if (busyRef.current || readOnly || !entry.id.startsWith("manual-")) return;
-    if (!window.confirm(`Убрать «${entry.name}» из общего справочника? Уже созданные письма не изменятся.`)) return;
+    if (!window.confirm(interfaceMessage("Убрать «{0}» из общего справочника? Уже созданные письма не изменятся.", [entry.name]))) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
@@ -101,7 +103,7 @@ export function AIReferentAddressBook({ token, readOnly }: Props) {
       <span className="ai-referent-eyebrow">Общий справочник</span>
       <h2>Адресная книга</h2>
       <p>Добавленные здесь организации видят все сотрудники в поиске получателя — и в Workspace, и в Telegram-боте.</p>
-    </div><span className="ai-referent-page-aside">{entries.length} добавлено администраторами</span></div>
+    </div><span className="ai-referent-page-aside">{interfaceMessage("{0} добавлено администраторами", [entries.length])}</span></div>
     <div className="ai-referent-address-layout">
       <form className="ai-referent-address-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
         <h3>Новый адресат</h3>
@@ -117,7 +119,7 @@ export function AIReferentAddressBook({ token, readOnly }: Props) {
           }}>
           {categoryKeys.map((key) => <option key={key} value={key}>{categoryNames[key]}</option>)}
         </WorkspaceSelect></label>
-        <div className="ai-referent-address-form-footer"><span>Канал: {route}</span>
+        <div className="ai-referent-address-form-footer"><span>{interfaceMessage("Канал: {0}", [route])}</span>
           <Button appearance="primary" type="submit" disabled={readOnly || busy || !draft.name.trim() || !draft.address.trim()}>
             {busy ? "Сохраняем…" : "Сохранить"}
           </Button></div>
@@ -130,7 +132,7 @@ export function AIReferentAddressBook({ token, readOnly }: Props) {
         {entries.map((entry) => <div className="ai-referent-address-row" key={entry.id}>
           <span className="ai-referent-address-mark" aria-hidden="true">{entry.name.slice(0, 1)}</span>
           <span className="ai-referent-address-copy"><strong>{entry.name}</strong><small>{entry.addresses[0]} · {entry.route === "exat" ? "E-XAT" : "Webmail"}</small></span>
-          {!readOnly ? <Button appearance="subtle" disabled={busy} aria-label={`Удалить адрес ${entry.name}`}
+          {!readOnly ? <Button appearance="subtle" disabled={busy} aria-label={interfaceMessage("Удалить адрес {0}", [entry.name])}
             onClick={() => void remove(entry)}>Удалить</Button> : null}
         </div>)}
       </div>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field } from "@fluentui/react-components";
 import { Attach20Regular } from "@fluentui/react-icons";
@@ -17,6 +18,7 @@ export function DocumentRegistrationDialog({ token, direction, canRegister, onCl
   readonly onClose: () => void;
   readonly onRegistered: (detail: IncomingDocumentDetail) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const formId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const numberInput = useRef<HTMLInputElement>(null);
@@ -111,8 +113,8 @@ export function DocumentRegistrationDialog({ token, direction, canRegister, onCl
               {fileError ? <WorkspaceNotice tone="error">{fileError}</WorkspaceNotice> : null}
               {files.length ? <ul aria-label="Прикреплённые файлы">{files.map((file, index) => (
                 <li key={index}>
-                  <span>{file.name}</span>
-                  <Button type="button" appearance="subtle" size="small" disabled={busy} aria-label={`Убрать файл ${file.name}`}
+                  <span translate="no">{file.name}</span>
+                  <Button type="button" appearance="subtle" size="small" disabled={busy} aria-label={interfaceMessage("Убрать файл {0}", [file.name])}
                     onClick={() => changeFiles(files.filter((_, position) => position !== index))}>Убрать</Button>
                 </li>
               ))}</ul> : null}

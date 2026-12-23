@@ -3,8 +3,8 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0150_project_attachments"
-down_revision = "0149_leadership_suggestions"
+revision = "0151_project_attachments"
+down_revision = "0150_default_interface_locale"
 branch_labels = None
 depends_on = None
 

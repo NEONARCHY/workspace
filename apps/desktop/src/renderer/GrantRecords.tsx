@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -22,6 +23,7 @@ export function GrantRecords({ grants, people, token, selectedId, filterKey, sta
   readonly compact?: boolean;
   readonly compactToolsTarget?: HTMLElement | null;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [sort, setSort] = useState<TableSort>({ key: "", descending: false });
   const focusTarget = useRestoreFocusTarget();
   const byId = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
@@ -52,8 +54,8 @@ export function GrantRecords({ grants, people, token, selectedId, filterKey, sta
             event.currentTarget.querySelector<HTMLButtonElement>(".record-open")?.focus(); onSelect(grant.id);
           }
         }}>
-          <td className="record-title"><button {...focusTarget} className="record-open" type="button" aria-haspopup="dialog" onClick={() => onSelect(grant.id)}><strong>{grant.title}</strong></button>
-            <div className="record-secondary">{!compact && <span>{statusLabels[grant.status]}</span>}{grant.checklist.length > 0 && <span>Чек-лист {grant.checklist.filter((item) => item.completed).length}/{grant.checklist.length}</span>}</div>
+          <td className="record-title"><button {...focusTarget} className="record-open" type="button" aria-haspopup="dialog" onClick={() => onSelect(grant.id)}><strong translate="no">{grant.title}</strong></button>
+            <div className="record-secondary">{!compact && <span>{statusLabels[grant.status]}</span>}{grant.checklist.length > 0 && <span>{interfaceMessage("Чек-лист {0}/{1}", [grant.checklist.filter((item) => item.completed).length, grant.checklist.length])}</span>}</div>
           </td>
           <td className="record-owners"><div className="grant-record-owners">
             {grant.workflowVersion === 3 ? <span className="grants-owner">Историческая заявка</span> : <>
@@ -63,7 +65,7 @@ export function GrantRecords({ grants, people, token, selectedId, filterKey, sta
           </div></td>
           <td className="record-participants"><div className="task-participant-group" aria-label="Участники гранта"><TaskParticipantAvatar person={byId.get(grant.assigneeId)} fallbackName={grant.historicalParticipantNames?.[grant.assigneeId]} role="Исполнитель" token={token} />
             {(compact ? grant.coAssigneeIds.slice(0, 1) : grant.coAssigneeIds).map((id) => <TaskParticipantAvatar key={id} person={byId.get(id)} fallbackName={grant.historicalParticipantNames?.[id]} role="Соисполнитель" token={token} />)}
-            {compact && grant.coAssigneeIds.length > 1 && <button className="record-participant-more" type="button" aria-label={`Ещё ${grant.coAssigneeIds.length - 1} участников гранта`} onClick={() => onSelect(grant.id)}>+{grant.coAssigneeIds.length - 1}</button>}</div></td>
+            {compact && grant.coAssigneeIds.length > 1 && <button className="record-participant-more" type="button" aria-label={interfaceMessage("Ещё {0} участников гранта", [grant.coAssigneeIds.length - 1])} onClick={() => onSelect(grant.id)}>+{grant.coAssigneeIds.length - 1}</button>}</div></td>
           <td className="record-status"><Badge className="record-status-badge" data-status={grant.status} appearance="tint" color={grant.status === "completed" ? "success" : grant.status === "launch_rejected" ? "danger" : "brand"}>{statusLabels[grant.status]}</Badge>
             {grant.allowedActions.some((action) => ["approve", "approve_launch", "approve_deadline"].includes(action)) && <small className="grant-record-decision">Нужно ваше решение</small>}</td>
           <td className={`record-deadline${overdue ? " overdue" : ""}`}>

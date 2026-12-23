@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 /** Adapted from projects/survey's profiling/aggregation/filtering workflow.
  * Pure deterministic functions. No AI, localStorage, demo data or response transmission.
  */
@@ -42,7 +43,7 @@ export function buildSurveyDataset(workbook: SurveyWorkbook, configuration: Pick
     rows.push({ sourceRow: configuration.headerRow + index + 2, values });
   });
   const questions = Array.from({ length: width }, (_, column) => {
-    const label = header[column]?.trim() || `Столбец ${column + 1} (без заголовка)`;
+    const label = header[column]?.trim() || formatInterfaceMessage("Столбец {0} (без заголовка)", [column + 1]);
     const guessed = detect(rows.map((row) => row.values[column] ?? "").filter((value) => !surveyMissing(value, configuration)), label);
     return { column, label, ...guessed, type: configuration.types[String(column)] ?? guessed.type };
   });

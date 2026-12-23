@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useState } from "react";
 import type {
@@ -91,6 +92,7 @@ function PeoplePicker({
   readonly single?: boolean;
   readonly disabled?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<EmployeeScope>("central");
   const found = people.filter((person) =>
@@ -126,7 +128,7 @@ function PeoplePicker({
             <span className="chat-person-identity">
               <ProfileAvatar person={person} token={token} size={36} />
               <span>
-                <strong>{person.name}</strong>
+                <strong translate="no">{person.name}</strong>
                 <small>{person.jobTitle || "Сотрудник"}</small>
               </span>
             </span>
@@ -134,7 +136,7 @@ function PeoplePicker({
         ))}
         {!found.length && <p className="muted">Сотрудники не найдены</p>}
       </div>
-      <small>Выбрано: {selected.length}</small>
+      <small>{interfaceMessage("Выбрано: {0}", [selected.length])}</small>
     </div>
   );
 }
@@ -152,12 +154,13 @@ function MemberEditor({
   readonly onSave: (member: ChatMember) => void;
   readonly onCancel: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [draft, setDraft] = useState(member);
   return (
     <div
       className="chat-member-editor"
       role="region"
-      aria-label={`Права: ${name}`}
+      aria-label={interfaceMessage("Права: {0}", [name])}
     >
       <Field label="Роль в группе">
         <Select
@@ -247,6 +250,7 @@ export function ChatManagement({
   readonly onRequestLeave?: (chat: ChatSummary) => void;
   readonly allowDelete?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [title, setTitle] = useState(chat?.title ?? "");
   const [description, setDescription] = useState(chat?.description ?? "");
   const [avatarIconKey, setAvatarIconKey] = useState<ChatAvatarIconKey>("team");
@@ -360,7 +364,7 @@ export function ChatManagement({
                 className="chat-members-section"
                 aria-label="Участники группы"
               >
-                <h3>Участники · {chat.members.length}</h3>
+                <h3>{interfaceMessage("Участники · {0}", [chat.members.length])}</h3>
                 {chat.members.map((member) => (
                   <div className="chat-member" key={member.userId}>
                     <div className="chat-member-heading">
@@ -389,7 +393,7 @@ export function ChatManagement({
                             <Button
                               size="small"
                               disabled={busy}
-                              aria-label={`Права: ${personName(member.userId)}`}
+                              aria-label={interfaceMessage("Права: {0}", [personName(member.userId)])}
                               onClick={() => setEditing(member.userId)}
                             >
                               Права
@@ -482,8 +486,8 @@ export function ChatManagement({
               <div className="chat-confirmation" role="alert">
                 <p>
                   {confirmation.type === "transfer"
-                    ? `Передать владение сотруднику ${personName(confirmation.userId)}? Вы станете администратором и больше не сможете назначать права.`
-                    : `${personName(confirmation.userId)} потеряет доступ к переписке и файлам группы. Продолжить?`}
+                    ? interfaceMessage("Передать владение сотруднику {0}? Вы станете администратором и больше не сможете назначать права.", [personName(confirmation.userId)])
+                    : interfaceMessage("{0} потеряет доступ к переписке и файлам группы. Продолжить?", [personName(confirmation.userId)])}
                 </p>
                 <Button
                   disabled={busy}

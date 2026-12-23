@@ -1,5 +1,6 @@
 // Development-only fixture. The smoke runner intercepts every API request.
 import { createRoot } from "react-dom/client";
+import { setInterfaceLocale } from "@yuksalish/i18n";
 import { Combobox, Dropdown, FluentProvider, Input, Option, Select, Textarea } from "@fluentui/react-components";
 import { AIReferentView } from "../src/renderer/AIReferentView";
 import { applyColorTheme } from "../src/renderer/color-theme";
@@ -62,5 +63,7 @@ function Fixture() {
   </FluentProvider>;
 }
 
+// The browser smoke tests use Russian names to identify controls.
+setInterfaceLocale("ru");
 applyColorTheme(theme);
 void loadRendererStyles().then(() => createRoot(document.getElementById("root")!).render(<Fixture />));

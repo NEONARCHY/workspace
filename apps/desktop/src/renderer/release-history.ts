@@ -1,3 +1,4 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
 import { formatRussianDate } from "./date-time-format";
 import { compareReleaseVersions } from "./release-versions.mts";
 
@@ -22,7 +23,7 @@ export function orderedReleaseEntries(entries: readonly ReleaseTimelineEntry[]):
 export function bundledReleaseEntries(): readonly ReleaseTimelineEntry[] {
   return orderedReleaseEntries([
     ...__YUKSALISH_UPDATE_ENTRIES__.map(entry => ({
-      ...entry, id: `update:${entry.id}`, title: `Обновление ${entry.version}`,
+      ...entry, id: `update:${entry.id}`, title: formatInterfaceMessage("Обновление {0}", [entry.version]),
     })),
     ...__YUKSALISH_RELEASE_HISTORY__.map(entry => ({ ...entry, id: `release:${entry.version}` })),
   ]);

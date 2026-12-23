@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { DecisionStatus } from "./TeamDecisionFrame";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { WindowedArchiveList } from "./WindowedArchiveList";
@@ -126,6 +127,7 @@ const exampleTripFacts = {
 };
 
 export function TripApprovalsView({ token, focusRequestId, archiveCounts, requests, people, departments, currentUser, onCreate, onUpdate, onDelete, onAction, onLoadBriefOffice, onDownloadDocument, onOpenChat, renderTripChat, workflow, positions = [], canManageWorkflow = false, onSaveWorkflow, onPublishWorkflow, assistantDraft, dialogOnly = false, onDialogClose }: TripApprovalsViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const boardPan = useMiddleMousePan<HTMLDivElement>();
   const participantSummaryPrefix = useId();
   const peopleById = useMemo(() => new Map(people.map((person) => [person.id, person])), [people]);
@@ -248,7 +250,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
     const { employeeIds } = request;
     if (employeeIds.length === 0) return null;
     const names = employeeIds.map(personName);
-    const label = `Участники (${employeeIds.length}): ${names.join(", ")}`;
+    const label = interfaceMessage("Участники ({0}): {1}", [employeeIds.length, names.join(", ")]);
     const overflow = employeeIds.length - tripParticipantAvatarLimit;
     return <span className="trip-participant-summary" role="img" aria-label={label} title={names.join(", ")}>
       <span id={participantSummaryId(request)} hidden>{label}</span>
@@ -494,17 +496,17 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             const items = boardGroups.get(column.key) ?? [];
             return <SpatialLane id={column.key} key={column.key} data-stage-key={column.key} className="approval-column trip-column"
               style={{ "--approval-stage-color": column.color, "--approval-stage-ink": "#111111" } as CSSProperties}
-              aria-label={`${columnLabel}: ${items.length} поездок`}>
-              <header><strong title={columnLabel}>{columnLabel}</strong><span className="approval-column-count" aria-label={`${items.length} поездок`}>{items.length}</span></header>
-              <div className="approval-column-total" aria-label={`${items.length} поездок на этапе «${columnLabel}»`}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
+              aria-label={interfaceMessage("{0}: {1} поездок", [columnLabel, items.length])}>
+              <header><strong title={columnLabel}>{columnLabel}</strong><span className="approval-column-count" aria-label={interfaceMessage("{0} поездок", [items.length])}>{items.length}</span></header>
+              <div className="approval-column-total" aria-label={interfaceMessage("{0} поездок на этапе «{1}»", [items.length, columnLabel])}><span>Поездок на этапе</span><strong>{items.length}</strong></div>
               <ProgressiveRecordList items={items} boardLane={column.key} resetKey={recordsResetKey}
-                className="approval-column-stack" focusSelector=".approval-card-open" tabIndex={0} aria-label={`Поездки на этапе «${columnLabel}»`}
+                className="approval-column-stack" focusSelector=".approval-card-open" tabIndex={0} aria-label={interfaceMessage("Поездки на этапе «{0}»", [columnLabel])}
                 empty={<div className="approval-column-empty">Нет поездок</div>}>
                 {(request) => {
                   const forward = request.allowedActions.find((action) => action === "submit" || action === "resubmit" || action === "approve" || action === "complete");
                   const movable = !busy && displayTripColumns.some((target) => { const action = tripDropAction(request, target.key, isAdministrator); return action && !((action === "submit" || action === "resubmit") && needsBriefForSubmission(request)); });
                   return <SpatialCard id={request.id} lane={column.key} label={request.destination} disabled={!movable} key={request.id} data-trip-id={request.id} className={`approval-board-card trip-board-card ${movable ? "movable" : ""}`}>
-                    <button type="button" className="approval-card-open" aria-label={`Открыть поездку ${request.number}: ${request.destination}`} aria-describedby={participantSummaryId(request)} onClick={() => openRequest(request.id)}>
+                    <button type="button" className="approval-card-open" aria-label={interfaceMessage("Открыть поездку {0}: {1}", [request.number, request.destination])} aria-describedby={participantSummaryId(request)} onClick={() => openRequest(request.id)}>
                       <span className="approval-card-topline"><span>{request.number}</span>{request.status === "needs_revision" ? <em>Доработка</em> : null}</span>
                       <strong className="trip-list-title" title={request.destination}>{request.destination}</strong>
                       <span className="approval-card-project">{dateLabel(request.startDate)} — {dateLabel(request.endDate)}</span>
@@ -512,7 +514,7 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
                       {participantSummary(request)}
                       <span className="approval-card-meta"><span>{request.stageLabel}</span></span>
                     </button>
-                    <footer><span>{movable ? "Можно перенести" : request.statusLabel}</span>{request.chatId && onOpenChat ? <Button size="small" className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={`Открыть чат поездки ${request.number}`} onClick={() => onOpenChat(request.chatId!)} /> : null}{forward ? <Button size="small" appearance="subtle" disabled={busy || ((forward === "submit" || forward === "resubmit") && needsBriefForSubmission(request))} aria-label={`${forward === "submit" && request.workflowVersion === 3 ? "Отправить первому заместителю" : actionLabels[forward]}: ${request.number}`} onClick={() => void act(request, forward)}>{moveLabels[forward]}</Button> : null}</footer>
+                    <footer><span>{movable ? "Можно перенести" : request.statusLabel}</span>{request.chatId && onOpenChat ? <Button size="small" className="context-chat-button" appearance="subtle" icon={<Chat24Regular />} aria-label={interfaceMessage("Открыть чат поездки {0}", [request.number])} onClick={() => onOpenChat(request.chatId!)} /> : null}{forward ? <Button size="small" appearance="subtle" disabled={busy || ((forward === "submit" || forward === "resubmit") && needsBriefForSubmission(request))} aria-label={`${forward === "submit" && request.workflowVersion === 3 ? "Отправить первому заместителю" : actionLabels[forward]}: ${request.number}`} onClick={() => void act(request, forward)}>{moveLabels[forward]}</Button> : null}</footer>
                   </SpatialCard>;
                 }}
               </ProgressiveRecordList>
@@ -564,10 +566,10 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             <dl className="bp7-facts"><div><dt>Инициатор</dt><dd>{personLink(selected.requesterUserId, <><PersonAvatar person={people.find((person) => person.id === selected.requesterUserId)} token={token} size={28} /><span>{personName(selected.requesterUserId)}</span></>, "trip-person")}</dd></div><div><dt>Период</dt><dd>{selected.startDate} — {selected.endDate}</dd></div></dl>
             <div className="trip-employees"><h3>Сотрудники</h3>{selected.employeeIds.map((id) => <span key={id}>{personLink(id, <><PersonAvatar person={people.find((person) => person.id === id)} token={token} size={28} /><span>{personName(id)}</span></>, "trip-employee-link trip-person")}</span>)}</div>
             {((selected.workflowVersion ?? 1) >= 2 || selected.hrProcessingRequired || selected.status === "approved") ? <section className="trip-document-panel" aria-label="Документы поездки">
-              <div className="trip-document-heading"><div><h3>Билдирги и приказ</h3><p>{selected.status === "approved" ? "Действующие документы поездки. Номер, серию и дату приказа меняет кадровик. Для остальных изменений используйте переоформление ниже." : "Проверьте текст и PDF билдирги до отправки первому заместителю."}</p></div>{selected.orderNumber ? <Badge appearance="tint" color="success">Приказ № {selected.orderNumber} {selected.orderSeries}</Badge> : null}</div>
+              <div className="trip-document-heading"><div><h3>Билдирги и приказ</h3><p>{selected.status === "approved" ? "Действующие документы поездки. Номер, серию и дату приказа меняет кадровик. Для остальных изменений используйте переоформление ниже." : "Проверьте текст и PDF билдирги до отправки первому заместителю."}</p></div>{selected.orderNumber ? <Badge appearance="tint" color="success">{interfaceMessage("Приказ № {0} {1}", [selected.orderNumber, (selected.orderSeries) ?? ""])}</Badge> : null}</div>
               <dl className="trip-document-facts">{selected.expenseSource ? <div><dt>Источник расходов</dt><dd>{selected.expenseSource}</dd></div> : null}<div><dt>Текст билдирги</dt><dd>{selected.briefText || (selected.briefAttachmentName ? "См. приложенный оригинал" : "Не добавлен")}</dd></div></dl>
               <div className="trip-document-files">
-                {selected.briefAttachmentName ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "attachment")}>Открыть прежний оригинал · {selected.briefAttachmentName}</Button> : null}
+                {selected.briefAttachmentName ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "attachment")}>{interfaceMessage("Открыть прежний оригинал · {0}", [selected.briefAttachmentName])}</Button> : null}
                 {selected.stage === "launch" && selected.briefText?.trim() ? <Button type="button" appearance="primary" disabled={busy} onClick={() => openDocument(selected, "brief-preview")}>Предпросмотр билдирги PDF</Button> : null}
                 {(selected.hasResolution || selected.hasSignedBrief || selected.hrProcessingRequired && selected.stage !== "launch") ? <Button ref={resolutionBriefRef} type="button" disabled={busy} onClick={() => openDocument(selected, "brief")}>{selected.hasResolution ? "Билдирги с резолюцией председателя" : selected.hrProcessingRequired ? "Открыть билдирги PDF" : selected.originalSignatureConfirmed ? "Открыть прежний подписанный оригинал" : "Открыть билдирги PDF"}</Button> : null}
                 {selected.stage === "manager_approval" && !selected.hrProcessingRequired ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "order-preview")}>Предпросмотр приказа</Button> : null}
@@ -595,15 +597,15 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
             {selected.status === "approved" ? <section className="trip-document-panel" aria-label="Переоформление приказа">
               <h3>Переоформление приказа</h3>
               <p>Статус поездки и календарь сохраняются. Новую резолюцию ставит председатель, затем кадровик указывает реквизиты новой версии приказа.</p>
-              {selected.orderRevisionStage ? <p role="status">{selected.orderRevisionStage === "chair" ? "Ожидается новая резолюция председателя." : `Приказ ожидает переоформления у кадровика${selected.orderRevisionHrUserId ? ` · ${personName(selected.orderRevisionHrUserId)}` : ""}.`}</p> : null}
+              {selected.orderRevisionStage ? <p role="status">{selected.orderRevisionStage === "chair" ? "Ожидается новая резолюция председателя." : interfaceMessage("Приказ ожидает переоформления у кадровика{0}.", [selected.orderRevisionHrUserId ? ` · ${personName(selected.orderRevisionHrUserId)}` : ""])}</p> : null}
               {selected.orderRevisionStage === "hr" ? <Button type="button" disabled={busy} onClick={() => openDocument(selected, "revision-brief")}>Открыть новую резолюцию председателя</Button> : null}
               {selected.allowedActions.includes("complete_revision") ? <TripHrOrderForm key={`${selected.id}:revision`} request={selected} busy={busy} revision
                 onComplete={fields => commitAction(selected, "complete_revision", undefined, undefined, fields)} /> : null}
             </section> : null}
-            {selected.documentVersions?.length ? <details className="trip-document-panel"><summary>История документов ({selected.documentVersions?.length})</summary>
+            {selected.documentVersions?.length ? <details className="trip-document-panel"><summary>{interfaceMessage("История документов ({0})", [selected.documentVersions?.length])}</summary>
               <div className="trip-document-files">{selected.documentVersions?.map(version => <Button type="button" key={version.id} disabled={busy}
                 onClick={() => void downloadDocument(selected, "archived", version.id)}>
-                {version.kind === "order" ? `Приказ № ${version.number} ${version.series}${version.issued ? ` от ${formatRussianDate(new Date(`${version.issued}T00:00:00`))}` : ""}` : version.kind === "resolution" ? "Резолюция председателя" : "Билдирги"} · сохранено {formatRussianDateTime(new Date(version.createdAt))}
+                {interfaceMessage("{0} · сохранено {1}", [version.kind === "order" ? interfaceMessage("Приказ № {0} {1}{2}", [version.number, version.series, version.issued ? interfaceMessage(" от {0}", [formatRussianDate(new Date(`${version.issued}T00:00:00`))]) : ""]) : version.kind === "resolution" ? "Резолюция председателя" : "Билдирги", formatRussianDateTime(new Date(version.createdAt))])}
               </Button>)}</div>
             </details> : null}
             {selected.allowedActions.includes("complete") ? <TripHrOrderForm key={selected.id} request={selected} busy={busy}

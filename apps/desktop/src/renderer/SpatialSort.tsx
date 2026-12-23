@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import type { HTMLAttributes, ReactNode } from "react";
 import { DndContext, KeyboardSensor, MouseSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -21,10 +22,11 @@ export function SpatialSort({ ids, children, onMove, verticalIntent = false }: {
 }
 
 export function SpatialSortItem({ id, label, disabled, activation = "grip", children, className = "", ...props }: HTMLAttributes<HTMLDivElement> & { id: string; label: string; disabled: boolean; activation?: "grip" | "item" }) {
+  const interfaceMessage = useInterfaceMessages();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id, disabled });
   const verticalTransform = transform ? { ...transform, x: 0 } : null;
   return <div {...(activation === "item" && !disabled ? { ...attributes, ...listeners, tabIndex: 0, "aria-label": `Переставить: ${label}` } : {})} {...props} ref={setNodeRef} className={`${className} spatial-sort-item ${isDragging ? "is-lifted" : ""}`} style={{ transform: CSS.Transform.toString(verticalTransform), transition, zIndex: isDragging ? 2 : undefined }}>
     {children}
-    {!disabled && activation === "grip" ? <button ref={setActivatorNodeRef} {...attributes} {...listeners} type="button" className="spatial-sort-grip" aria-label={`Переставить: ${label}`}><ReOrderDotsVertical16Regular /></button> : null}
+    {!disabled && activation === "grip" ? <button ref={setActivatorNodeRef} {...attributes} {...listeners} type="button" className="spatial-sort-grip" aria-label={interfaceMessage("Переставить: {0}", [label])}><ReOrderDotsVertical16Regular /></button> : null}
   </div>;
 }

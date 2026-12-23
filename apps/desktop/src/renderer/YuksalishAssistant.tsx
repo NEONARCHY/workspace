@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -136,6 +137,7 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
   readonly onPrepareAction?: (draft: AssistantActionDraft) => void | Promise<void>;
   readonly initialOpen?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(initialOpen);
   const panelId = useId();
   const blockingDialog = useBlockingDialog();
@@ -427,7 +429,7 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
   };
 
   const chatMenu = (chat: AssistantChat) => <MenuPopover className="assistant-chat-menu">
-    <MenuList aria-label={`Действия с чатом: ${chat.title}`}>
+    <MenuList aria-label={interfaceMessage("Действия с чатом: {0}", [chat.title])}>
       <MenuItem disabled={chatControlsDisabled} icon={chat.isPinned ? <PinOff size={16} /> : <Pin size={16} />}
         onClick={() => void toggleChatPin(chat)}>{chat.isPinned ? "Открепить чат" : "Закрепить чат"}</MenuItem>
       <MenuItem className="assistant-chat-delete" disabled={chatControlsDisabled} icon={<Trash2 size={16} />}
@@ -834,7 +836,7 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
                   event.preventDefault();
                   const items = Array.from(chatPickerRef.current?.querySelectorAll<HTMLButtonElement>("[role='option']") ?? []);
                   items[(items.indexOf(event.currentTarget) + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-                }}><MessageCircle size={16} aria-hidden="true" /><span>{chat.title}</span></button>)}
+                }}><MessageCircle size={16} aria-hidden="true" /><span translate="no">{chat.title}</span></button>)}
             </motion.div>}</AnimatePresence>
           </div>
           <button type="button" className="assistant-chat-new" disabled={chatControlsDisabled} onClick={() => void changeChat()}>
@@ -873,7 +875,7 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
                   {item.references.map((reference, index) => <button type="button"
                     key={`${reference.section}:${reference.entityId ?? "list"}:${index}`}
                     onClick={() => onOpenReference?.(reference)} disabled={!onOpenReference}
-                    title={`Открыть в Workspace: ${reference.label}`}>
+                    title={interfaceMessage("Открыть в Workspace: {0}", [reference.label])}>
                     <span>{reference.label}</span><ArrowUpRight size={14} aria-hidden="true" />
                   </button>)}
                 </div> : null}
@@ -912,11 +914,11 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
           <div className="assistant-composer-inner">
             <form className="assistant-composer" onSubmit={(event) => void send(event)}>
               {selectedActionKind && <div className="assistant-draft-context" role="status">
-                <span>Подготовка: {actionLabels[selectedActionKind]}. Обсудим детали, затем откроем форму.</span>
+                <span>{interfaceMessage("Подготовка: {0}. Обсудим детали, затем откроем форму.", [actionLabels[selectedActionKind]])}</span>
                 <button type="button" aria-label="Отменить выбранное действие" onClick={() => setSelectedActionKind(undefined)}><X size={15} /></button>
               </div>}
               {activeDraft?.actionDraft && <div className="assistant-draft-context">
-                <span>Уточняем: {actionLabels[activeDraft.actionDraft.kind].toLocaleLowerCase("ru-RU")}</span>
+                <span>{interfaceMessage("Уточняем: {0}", [actionLabels[activeDraft.actionDraft.kind].toLocaleLowerCase("ru-RU")])}</span>
                 <button type="button" aria-label="Завершить уточнение черновика" onClick={() => setDismissedDraftId(activeDraft.id)}><X size={15} /></button>
               </div>}
               {replyingTo && <div className="assistant-reply-target"><Reply size={16} aria-hidden="true" />
@@ -1027,7 +1029,7 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
       </motion.section>}
     </AnimatePresence>
     <ConfirmActionDialog owner="assistant" open={confirmClear} title="Удалить чат?"
-      message={clearError || `«${chatToDelete?.title ?? "Чат"}» и вся его переписка будут удалены без восстановления. Остальные чаты сохранятся.`}
+      message={clearError || interfaceMessage("«{0}» и вся его переписка будут удалены без восстановления. Остальные чаты сохранятся.", [chatToDelete?.title ?? "Чат"])}
       confirmLabel="Удалить чат" busyLabel="Удаляем…" busy={chatBusy}
       onCancel={() => setChatToDelete(undefined)} onConfirm={deleteSelectedChat} />
   </div>;

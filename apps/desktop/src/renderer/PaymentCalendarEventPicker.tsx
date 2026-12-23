@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { useState } from "react";
 import { Input } from "./WorkspaceInput";
@@ -42,6 +43,7 @@ export function PaymentCalendarEventPicker({
   revision = false,
   onSelect,
 }: PaymentCalendarEventPickerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -77,19 +79,19 @@ export function PaymentCalendarEventPicker({
     </div>
     <div className="payment-event-picker-filters">
       <label className="payment-event-picker-search">Поиск по событию
-        <Input type="search" aria-label={`${prefix}поиск события`} placeholder="Название, описание или место"
+        <Input type="search" aria-label={interfaceMessage("{0}поиск события", [prefix])} placeholder="Название, описание или место"
           value={query} onChange={(_event, data) => setQuery(data.value)} />
       </label>
       <label>Дата с
-        <Input type="date" aria-label={`${prefix}дата события с`} value={dateFrom}
+        <Input type="date" aria-label={interfaceMessage("{0}дата события с", [prefix])} value={dateFrom}
           onChange={(_event, data) => setDateFrom(data.value)} />
       </label>
       <label>Дата по
-        <Input type="date" aria-label={`${prefix}дата события по`} value={dateTo}
+        <Input type="date" aria-label={interfaceMessage("{0}дата события по", [prefix])} value={dateTo}
           onChange={(_event, data) => setDateTo(data.value)} />
       </label>
       <label>Тип события
-        <WorkspaceSelect aria-label={`${prefix}тип события`} value={eventType}
+        <WorkspaceSelect aria-label={interfaceMessage("{0}тип события", [prefix])} value={eventType}
           onChange={(event) => setEventType(event.target.value)}>
           <option value="all">Встречи и мероприятия</option>
           <option value="meeting">Только встречи</option>
@@ -97,7 +99,7 @@ export function PaymentCalendarEventPicker({
         </WorkspaceSelect>
       </label>
       <label>Проект
-        <WorkspaceSelect aria-label={`${prefix}фильтр событий по проекту`}
+        <WorkspaceSelect aria-label={interfaceMessage("{0}фильтр событий по проекту", [prefix])}
           disabled={!projectId} value={projectId ? projectFilter : "all"}
           onChange={(event) => setProjectFilter(event.target.value)}>
           <option value="all">Все доступные</option>
@@ -107,7 +109,7 @@ export function PaymentCalendarEventPicker({
     </div>
     {datesReversed ? <p className="payment-event-picker-hint" role="alert">Дата начала периода позже даты окончания.</p> : null}
     <label className="payment-event-picker-choice">Выберите событие
-      <WorkspaceSelect aria-label={`${prefix}событие календаря`} required value={selectedEventId}
+      <WorkspaceSelect aria-label={interfaceMessage("{0}событие календаря", [prefix])} required value={selectedEventId}
         onChange={(event) => onSelect(
           event.target.value,
           searchableEvents.find((item) => item.id === event.target.value),
@@ -125,7 +127,7 @@ export function PaymentCalendarEventPicker({
     </label>
     <p className="payment-event-picker-hint" role="status">
       {filteredEvents.length
-        ? `Найдено событий: ${filteredEvents.length}`
+        ? interfaceMessage("Найдено событий: {0}", [filteredEvents.length])
         : searchableEvents.length
           ? "По фильтрам ничего не найдено. Измените поиск, даты или проект."
           : "Нет доступных событий. Создайте встречу или мероприятие в календаре."}

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { DossierAccessRule, DossierAccessSettings, WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts";
 import { Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Select, Textarea } from "@fluentui/react-components";
@@ -10,6 +11,7 @@ export function DossierAccessDialog({ token, people, departments, onClose, onSav
   readonly token: string; readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[]; readonly onClose: () => void; readonly onSaved: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [settings, setSettings] = useState<DossierAccessSettings>();
   const [rules, setRules] = useState<readonly DossierAccessRule[]>([]);
   const [grantee, setGrantee] = useState("");
@@ -57,8 +59,8 @@ export function DossierAccessDialog({ token, people, departments, onClose, onSav
           {scope === "employee" ? <Field label="Чья объективка"><PersonPicker people={activePeople} departments={departments} token={token} value={scopeId} onChange={(id) => setScopeId(id ?? "")} label="Сотрудник для области доступа" /></Field> : scope === "department" ? <Field label="Подразделение (без вложенных)"><Select value={scopeId} onChange={(_, data) => setScopeId(data.value)}><option value="">Выберите подразделение</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field> : <p>Все активные сотрудники организации.</p>}
         </div><div className="dossier-rule-checks"><Checkbox label="Просмотр объективки" checked={view} onChange={(_, data) => { setView(data.checked === true); if (!data.checked) setEdit(false); }} /><Checkbox label="Редактирование объективки" checked={edit} onChange={(_, data) => { setEdit(data.checked === true); if (data.checked) setView(true); }} /><Checkbox label="Фотокарточки" checked={photo} onChange={(_, data) => setPhoto(data.checked === true)} /></div>
         <Button disabled={rules.length >= 200} onClick={add}>Добавить правило в список</Button></section>
-        <section className="dossier-section"><h3>Явные правила · {rules.length}</h3>
-          {!rules.length ? <p>Дополнительный доступ не выдан.</p> : <ul className="dossier-rules">{rules.map((r, index) => <li key={`${r.granteeUserId}:${r.scope}:${r.scopeId}`}><div><strong>{people.find((p) => p.id === r.granteeUserId)?.name ?? "Сотрудник"}</strong><span>{r.scope === "all" ? "Вся организация" : r.scope === "employee" ? people.find((p) => p.id === r.scopeId)?.name ?? "Сотрудник" : departments.find((d) => d.id === r.scopeId)?.name ?? "Подразделение"}</span><small>{[r.view && "Просмотр", r.edit && "Редактирование", r.photoRoster && "Фотокарточки"].filter(Boolean).join(" · ")}</small></div><Button onClick={() => { setRules(rules.filter((_, i) => i !== index)); setDirty(true); }}>Убрать правило {index + 1}</Button></li>)}</ul>}
+        <section className="dossier-section"><h3>{interfaceMessage("Явные правила · {0}", [rules.length])}</h3>
+          {!rules.length ? <p>Дополнительный доступ не выдан.</p> : <ul className="dossier-rules">{rules.map((r, index) => <li key={`${r.granteeUserId}:${r.scope}:${r.scopeId}`}><div><strong>{people.find((p) => p.id === r.granteeUserId)?.name ?? "Сотрудник"}</strong><span>{r.scope === "all" ? "Вся организация" : r.scope === "employee" ? people.find((p) => p.id === r.scopeId)?.name ?? "Сотрудник" : departments.find((d) => d.id === r.scopeId)?.name ?? "Подразделение"}</span><small>{[r.view && "Просмотр", r.edit && "Редактирование", r.photoRoster && "Фотокарточки"].filter(Boolean).join(" · ")}</small></div><Button onClick={() => { setRules(rules.filter((_, i) => i !== index)); setDirty(true); }}>{interfaceMessage("Убрать правило {0}", [index + 1])}</Button></li>)}</ul>}
         </section><Field label="Основание изменения доступа"><Textarea required minLength={3} maxLength={500} value={reason} onChange={(_, data) => setReason(data.value)} /></Field><p>Добавление и удаление вступят в силу только после сохранения. История фиксирует автора и основание.</p>
       </fieldset> : null}
     </DialogContent><div className="dossier-feedback">{error ? <WorkspaceNotice tone="error" role="alert" actions={!settings ? <Button onClick={() => setRetry((n) => n + 1)}>Повторить</Button> : undefined}>{error}</WorkspaceNotice> : null}{discard ? <WorkspaceNotice tone="warning" role="alert" actions={<><Button onClick={onClose}>Закрыть без сохранения</Button><Button onClick={() => setDiscard(false)}>Продолжить</Button></>}>Изменения прав ещё не сохранены.</WorkspaceNotice> : null}</div>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TripCertificateMark, TripCertificateState } from "@yuksalish/contracts";
 import {
@@ -14,6 +15,7 @@ export function TripCertificateEditor({ token, requestId, onClose, onSaved }: {
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [draft, setDraft] = useState<TripCertificateState>();
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
@@ -77,7 +79,7 @@ export function TripCertificateEditor({ token, requestId, onClose, onSaved }: {
           {draft ? <form className="trip-certificate-form" id={form}
             onSubmit={event => { event.preventDefault(); void submit(); }}>
             {draft.marks.map((mark, index) => <fieldset key={index} disabled={busy}>
-              <legend>Отметка {index + 1}</legend>
+              <legend>{interfaceMessage("Отметка {0}", [index + 1])}</legend>
               <Field label="Место выбытия"><Input value={mark.departurePlace} maxLength={100}
                 onChange={(_, data) => change(index, "departurePlace", data.value)} /></Field>
               <Field label="Дата выбытия"><Input type="date" value={mark.departureDate ?? ""}

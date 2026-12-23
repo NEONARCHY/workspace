@@ -3,6 +3,7 @@ import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, Dialog
 import { ArrowDownload20Regular } from "@fluentui/react-icons";
 import type { WorkItemFile, WorkItemFilesPage } from "@yuksalish/contracts";
 import { downloadBlob } from "./download-blob";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceFileDropzone } from "./WorkspaceFileDropzone";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -15,6 +16,7 @@ export function WorkItemFilesDialog({ token, target, onClose }: {
   readonly onClose: () => void;
 }) {
   const { owner, id, fileId } = target;
+  const interfaceMessage = useInterfaceMessages();
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   const query = useMemo(() => ({ token, owner, id, fileId, offset, revision }),
@@ -87,7 +89,7 @@ export function WorkItemFilesDialog({ token, target, onClose }: {
       <DialogBody>
         <DialogTitle>{fileId ? "Скачать файл" : owner === "task" ? "Файлы задачи" : "Файлы проекта"}</DialogTitle>
         <DialogContent>
-          {page ? <p>{page.title}</p> : null}
+          {page ? <p translate="no">{page.title}</p> : null}
           {loading ? <Spinner size="small" label="Загружаем файлы…" /> : null}
           {loadError ? <WorkspaceNotice tone="error" role="alert" actions={
             <Button onClick={() => setRevision(value => value + 1)}>Повторить</Button>
@@ -106,10 +108,10 @@ export function WorkItemFilesDialog({ token, target, onClose }: {
             {page.items.map(file => <li key={file.id}><Button
               appearance="subtle"
               icon={<ArrowDownload20Regular />}
-              aria-label={`Скачать ${file.name}`}
+              aria-label={interfaceMessage("Скачать {0}", [file.name])}
               disabled={busy || loading}
               onClick={() => void download(file)}
-            >{file.name}</Button></li>)}
+            ><span translate="no">{file.name}</span></Button></li>)}
           </ul> : page && !loading ? <p>Файлов пока нет.</p> : null}
           {offset > 0 && !loadError ? <Button size="small" disabled={busy || loading}
             onClick={() => setOffset(Math.max(0, offset - 50))}>Назад</Button> : null}

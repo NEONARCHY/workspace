@@ -1,3 +1,6 @@
+import { latinMessageTemplates } from "./latin-message-templates";
+import { latinInterfaceMessages } from "./latin-interface-messages";
+import { latinRemainingMessages } from "./latin-remaining-messages";
 import { personalHomeMessages } from "./personal-home-messages";
 import { grantMessages } from "./grant-messages";
 import { projectOverviewMessages } from "./project-overview-messages";
@@ -7,8 +10,8 @@ export type Locale = (typeof locales)[number];
 
 export const localeNames: Readonly<Record<Locale, string>> = {
   ru: "Русский",
-  uz_cyrl: "Ўзбекча",
-  uz_latn: "O‘zbekcha",
+  uz_cyrl: "Ўзбекча (кирилл)",
+  uz_latn: "O‘zbekcha (lotin)",
 };
 
 const messages = {
@@ -127,6 +130,25 @@ export const productMessages: Readonly<Record<string, Translation>> = {
   "Сменить фото": { uz_cyrl: "Суратни алмаштириш", uz_latn: "Suratni almashtirish" },
   "Загрузка…": { uz_cyrl: "Юкланмоқда…", uz_latn: "Yuklanmoqda…" },
   "Закрыть": { uz_cyrl: "Ёпиш", uz_latn: "Yopish" },
+  "Файлы": { uz_cyrl: "Файллар", uz_latn: "Fayllar" },
+  "Файлы задачи": { uz_cyrl: "Вазифа файллари", uz_latn: "Vazifa fayllari" },
+  "Файлы проекта": { uz_cyrl: "Лойиҳа файллари", uz_latn: "Loyiha fayllari" },
+  "Файлов пока нет.": { uz_cyrl: "Ҳозирча файллар йўқ.", uz_latn: "Hozircha fayllar yo‘q." },
+  "Загружаем файлы…": { uz_cyrl: "Файллар юкланмоқда…", uz_latn: "Fayllar yuklanmoqda…" },
+  "Добавить файл": { uz_cyrl: "Файл қўшиш", uz_latn: "Fayl qo‘shish" },
+  "Выбрать файл": { uz_cyrl: "Файлни танлаш", uz_latn: "Faylni tanlash" },
+  "Прикрепить файл": { uz_cyrl: "Файлни бириктириш", uz_latn: "Faylni biriktirish" },
+  "Скачать файл": { uz_cyrl: "Файлни юклаб олиш", uz_latn: "Faylni yuklab olish" },
+  "Файл прикреплён.": { uz_cyrl: "Файл бириктирилди.", uz_latn: "Fayl biriktirildi." },
+  "Дальше": { uz_cyrl: "Кейингиси", uz_latn: "Keyingisi" },
+  "До 25 МБ для обычного файла": { uz_cyrl: "Оддий файл учун 25 МБ гача", uz_latn: "Oddiy fayl uchun 25 MB gacha" },
+  "Этот файл или запись недоступны.": { uz_cyrl: "Бу файл ёки ёзув мавжуд эмас.", uz_latn: "Bu fayl yoki yozuv mavjud emas." },
+  "Не удалось загрузить список файлов.": { uz_cyrl: "Файллар рўйхатини юклаб бўлмади.", uz_latn: "Fayllar ro‘yxatini yuklab bo‘lmadi." },
+  "Не удалось прикрепить файл.": { uz_cyrl: "Файлни бириктириб бўлмади.", uz_latn: "Faylni biriktirib bo‘lmadi." },
+  "Не удалось скачать файл. Проверьте доступ к записи и повторите.": {
+    uz_cyrl: "Файлни юклаб бўлмади. Ёзувга кириш ҳуқуқини текшириб, қайта урининг.",
+    uz_latn: "Faylni yuklab bo‘lmadi. Yozuvga kirish huquqini tekshirib, qayta urining.",
+  },
   "Сохранить": { uz_cyrl: "Сақлаш", uz_latn: "Saqlash" },
   "Отмена": { uz_cyrl: "Бекор қилиш", uz_latn: "Bekor qilish" },
   "Удалить": { uz_cyrl: "Ўчириш", uz_latn: "O‘chirish" },
@@ -214,11 +236,19 @@ export const productMessages: Readonly<Record<string, Translation>> = {
   "Создать код сброса": { uz_cyrl: "Тиклаш кодини яратиш", uz_latn: "Tiklash kodini yaratish" },
 };
 
-let activeLocale: Locale = "ru";
+export const defaultLocale: Locale = "uz_latn";
+
+export const interfaceLanguageTags: Readonly<Record<Locale, string>> = {
+  ru: "ru",
+  uz_cyrl: "uz-Cyrl",
+  uz_latn: "uz-Latn",
+};
+
+let activeLocale: Locale = defaultLocale;
 
 export function setInterfaceLocale(locale: Locale): void {
-  activeLocale = locales.includes(locale) ? locale : "ru";
-  if (typeof document !== "undefined") document.documentElement.lang = activeLocale.replace("_", "-");
+  activeLocale = locales.includes(locale) ? locale : defaultLocale;
+  if (typeof document !== "undefined") document.documentElement.lang = interfaceLanguageTags[activeLocale];
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("yuksalish:locale", { detail: activeLocale }));
 }
 
@@ -229,5 +259,22 @@ export function translateText(value: string, locale: Locale = activeLocale): str
   const leading = value.match(/^\s*/u)?.[0] ?? "";
   const trailing = value.match(/\s*$/u)?.[0] ?? "";
   const core = value.slice(leading.length, value.length - trailing.length);
-  return `${leading}${productMessages[core]?.[locale] ?? core}${trailing}`;
+  const translation = productMessages[core]?.[locale] ?? (
+    locale === "uz_latn" ? latinInterfaceMessages[core] ?? latinRemainingMessages[core] : undefined
+  );
+  return `${leading}${translation ?? core}${trailing}`;
+}
+
+export type InterfaceMessageTemplate = keyof typeof latinMessageTemplates;
+
+export function formatInterfaceMessage(
+  template: InterfaceMessageTemplate,
+  values: readonly unknown[],
+  locale: Locale = activeLocale,
+): string {
+  const localized = (locale === "uz_latn" ? latinMessageTemplates[template] : undefined) ?? template;
+  return localized.replace(/\{(\d+)\}/gu, (token, index: string) => {
+    const position = Number(index);
+    return position < values.length ? String(values[position]) : token;
+  });
 }
