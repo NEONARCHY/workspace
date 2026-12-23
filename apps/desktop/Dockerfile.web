@@ -17,7 +17,9 @@ COPY packages/i18n packages/i18n
 COPY apps/desktop apps/desktop
 
 ARG YUKSALISH_WEB_BUILD_ID
+ARG VITE_WORKSPACE_SAAS=false
 ENV YUKSALISH_WEB_BUILD_ID=$YUKSALISH_WEB_BUILD_ID
+ENV VITE_WORKSPACE_SAAS=$VITE_WORKSPACE_SAAS
 RUN pnpm --filter @yuksalish/desktop build:web
 
 FROM nginx:1.29-alpine

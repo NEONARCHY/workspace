@@ -3,17 +3,26 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from fastapi import FastAPI
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
-from httpx import Response
-from scripts.saas import manage
+from httpx import ASGITransport, ConnectError, MockTransport, Request, Response
+from pydantic import SecretStr
+from scripts.saas import license_authority, manage
 from scripts.saas.owner_console import SESSION_SECONDS, create_app
+from starlette.websockets import WebSocketDisconnect
+
+from yuksalish_api import saas_middleware
+from yuksalish_api.saas_box_license import BoxLicenseClient
+from yuksalish_api.saas_policy import current_tenant_policy, tenant_can_write
+from yuksalish_api.settings import Settings
 
 ORIGIN = "http://127.0.0.1:8765"
+LICENSE_ORIGIN = "https://licenses.example.invalid"
 WRITE_HEADERS = {"Origin": ORIGIN, "X-Workspace-Owner": "1"}
 
 
@@ -62,6 +71,7 @@ def console(tmp_path: Path) -> Console:
         image="example.invalid/workspace@sha256:" + "a" * 64,
         preview_image="example.invalid/preview@sha256:" + "b" * 64,
         origin=ORIGIN,
+        license_origin=LICENSE_ORIGIN,
         clock=lambda: elapsed,
     )
     return Console(app, tenants, trust_path, advance)
@@ -73,6 +83,110 @@ def login(client: TestClient, owner: str) -> Response:
         json={"owner": owner, "passphrase": passphrase(owner)},
         headers=WRITE_HEADERS,
     )
+
+
+def test_box_admission_tracks_owner_access_and_never_uses_stale_policy(
+    console: Console, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = TestClient(console.app, base_url=ORIGIN)
+    assert login(owner, "owner-a").status_code == 200
+    public_origin = "https://boxed.example.invalid"
+    response = owner.post("/api/owner/organizations", headers=WRITE_HEADERS, json={
+        "slug": "boxed", "origin": public_origin, "companyName": "Test Company",
+        "productName": "Spacy", "boxed": True,
+        "expiresAt": (datetime.now(UTC) + timedelta(days=30)).isoformat(),
+        "enabledModules": ["tasks", "messenger"],
+    })
+    assert response.status_code == 201, response.text
+    assert response.json()["boxed"] is True
+    bundle = console.tenants / "boxed"
+    installed_policy = tmp_path / "installed-policy.json"
+    installed_policy.write_bytes((bundle / "policy" / "saas-policy.json").read_bytes())
+    token = next(
+        line.split("=", 1)[1].strip("'") for line in (bundle / ".env").read_text().splitlines()
+        if line.startswith("YUKSALISH_SAAS_BOX_TOKEN=")
+    )
+    settings = Settings(
+        saas_enabled=True, saas_tenant_id=UUID(response.json()["tenantId"]),
+        saas_policy_path=installed_policy,
+        saas_trusted_public_keys=manage.trusted_keys(console.trust),
+        saas_box_token=SecretStr(token),
+    )
+    authority = license_authority.create_app(
+        tenant_root=console.tenants, public_keys=console.trust, origin=LICENSE_ORIGIN,
+    )
+    public = TestClient(authority, base_url=LICENSE_ORIGIN)
+    assert public.get("/v1/licenses/boxed").status_code == 404
+    assert public.get("/api/owner/organizations").status_code == 404
+    transport = ASGITransport(app=authority)
+    connected = True
+
+    async def route(request: Request) -> Response:
+        if not connected:
+            raise ConnectError("test link unavailable", request=request)
+        return await transport.handle_async_request(request)
+
+    box = BoxLicenseClient(settings, MockTransport(route))
+    app = FastAPI()
+    app.add_middleware(saas_middleware.TenantRuntimeMiddleware, settings=settings, box_license=box)
+    monkeypatch.setattr(saas_middleware, "RECHECK_SECONDS", 0.02)
+
+    @app.get("/api/v1/tasks")
+    def read() -> dict[str, bool]:
+        return {"writable": tenant_can_write(settings, "tasks")}
+
+    @app.api_route("/api/v1/chats", methods=["GET", "POST"])
+    def read_chats() -> dict[str, bool]:
+        return {"writable": tenant_can_write(settings, "messenger")}
+
+    @app.websocket("/api/v1/events")
+    async def events(socket: WebSocket) -> None:
+        await socket.accept()
+        await socket.send_json({"connected": True})
+        await socket.receive_text()
+
+    with TestClient(app, base_url=public_origin) as customer:
+        active = customer.get("/api/v1/tasks")
+        assert active.json() == {"writable": True}
+        assert active.headers["cache-control"] == "no-store"
+        with customer.websocket_connect("wss://boxed.example.invalid/api/v1/events") as socket:
+            assert socket.receive_json() == {"connected": True}
+            paused = owner.patch("/api/owner/organizations/boxed", headers=WRITE_HEADERS, json={
+                "expectedRevision": 1, "accessSuspended": True,
+            })
+            assert paused.status_code == 200, paused.text
+            assert paused.json()["accessSuspended"] is True
+            with pytest.raises(WebSocketDisconnect) as closed:
+                socket.receive_json()
+            assert closed.value.code == 1008
+        suspended = customer.get("/api/v1/tasks")
+        assert suspended.status_code == 403
+        assert suspended.json()["detail"]["code"] == "box_access_suspended"
+        resumed = owner.patch("/api/owner/organizations/boxed", headers=WRITE_HEADERS, json={
+            "expectedRevision": 2, "accessSuspended": False, "enabledModules": ["messenger"],
+        })
+        assert resumed.status_code == 200, resumed.text
+        assert customer.get("/api/v1/tasks").status_code == 403
+        assert customer.get("/api/v1/chats").json() == {"writable": True}
+
+        class ExpiredAuthorityClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + timedelta(days=31)
+
+        monkeypatch.setattr(license_authority, "datetime", ExpiredAuthorityClock)
+        assert customer.get("/api/v1/chats").json() == {"writable": False}
+        expired_write = customer.post("/api/v1/chats")
+        assert expired_write.status_code == 403
+        assert expired_write.json()["detail"]["code"] == "subscription_read_only"
+        connected = False
+        offline = customer.get("/api/v1/tasks")
+        assert offline.status_code == 503
+        assert offline.json()["detail"]["code"] == "box_license_unavailable"
+        local = current_tenant_policy(settings)
+        assert local is not None and local.revision == 1
+        assert customer.portal is not None
+        customer.portal.call(box.aclose)
 
 
 def test_two_owners_share_a_signed_registry(console: Console) -> None:

@@ -227,7 +227,7 @@ def test_missing_policy_never_relies_on_optimization_sensitive_asserts(signed_te
         license_permissions(connection, {"tasks": {"view": True}})
     with pytest.raises(TenantPolicyError, match="unavailable"):
         ensure_licensed_module(connection, "tasks", "view")
-    monkeypatch.setattr(saas_middleware, "current_tenant_policy", lambda _: None)
+    monkeypatch.setattr(saas_middleware, "load_tenant_policy", lambda _: None)
     client, app = app_client(settings)
     assert client.get("/api/v1/tasks").status_code == 503
     assert app.state.calls == 0

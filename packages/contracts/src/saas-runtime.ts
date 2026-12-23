@@ -6,6 +6,7 @@ export interface WorkspaceRuntime {
   readonly serverNow: string;
   readonly subscriptionExpiresAt: string | null;
   readonly readOnly: boolean;
+  readonly onlineLicenseRequired?: boolean;
   readonly entitledModules: readonly string[];
   readonly revision: number;
 }
