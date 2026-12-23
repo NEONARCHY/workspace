@@ -15,6 +15,7 @@ overrides:
   semver@>=6 <6.3.2: 6.3.2
   semver@>=7 <7.8.6: 7.8.6
   follow-redirects: 1.16.2
+  wait-on>axios@>=1.7.6 <1.21.0: 1.21.0
   minimatch: 11.0.10
   glob: 14.0.6
   ws@>=8.0.0 <8.23.0: 8.23.0
@@ -1923,8 +1924,8 @@ packages:
     resolution: {integrity: sha512-Xm7bpRXnDSX2YE2YFfBk2FnF0ep6tmG7xPh8iHee8MIcrgq762Nkce856dYtJYLkuIoYZvGfTs/PbZhideTcEg==}
     engines: {node: '>=4'}
 
-  axios@1.20.0:
-    resolution: {integrity: sha512-r8aOh8j9cGKpgQAqpzrUHnSIc6a59Y3Xf/cv8sy1DrHCkZHzQGEuoq1tARk6qSyDdtQGSDgpb9kFlruzPvrgwg==}
+  axios@1.21.0:
+    resolution: {integrity: sha512-YCzXMB53Q9PZBsh7yN7wtapit4WepwcHS2fP8QhGsBxSz5YtgYobV7GGlWlAJi+RxfU77GQTQi2DSLUma42EYA==}
 
   balanced-match@4.0.4:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
@@ -6074,7 +6075,7 @@ snapshots:
 
   axe-core@4.10.3: {}
 
-  axios@1.20.0:
+  axios@1.21.0:
     dependencies:
       follow-redirects: 1.16.2
       form-data: 4.0.6
@@ -7767,7 +7768,7 @@ snapshots:
 
   wait-on@9.1.0:
     dependencies:
-      axios: 1.20.0
+      axios: 1.21.0
       joi: 18.3.1
       lodash: 4.18.1
       minimist: 1.2.8

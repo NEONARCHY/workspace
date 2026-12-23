@@ -68,7 +68,7 @@ import {
   Send24Filled,
 } from "@fluentui/react-icons";
 import { AttachmentChips } from "./AttachmentPanel";
-import { AttachmentImage } from "./AttachmentImage";
+import { AttachmentImage, attachmentImageFrame } from "./AttachmentImage";
 import { PendingMessageFiles } from "./PendingMessageFiles";
 import { MessageAttachmentsDialog } from "./MessageAttachmentsDialog";
 import { ChatManagement, type ChatActions } from "./ChatManagement";
@@ -95,6 +95,7 @@ import { ZoomInvitationCard } from "./ZoomInvitationCard";
 import { fileViewerKind } from "./file-viewer-kind";
 import { workspaceImageGallery, type GalleryImage } from "./image-gallery";
 import { MessageMetadata } from "./MessageMetadata";
+import { MessageReadReceipts } from "./MessageReadReceipts";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
@@ -990,6 +991,8 @@ function Conversation({
           const mediaOnly = !!onLoadAttachment && !message.deletedAt && !message.forwarded && !message.zoomInvitation
             && messageAttachments.length > 0 && messageAttachments.every(attachment => fileViewerKind(attachment) === "image");
           const mediaCaption = mediaOnly && message.body.trim() !== "Файл" ? message.body : "";
+          const singlePhoto = mediaCaption.trim() && messageAttachments.length === 1 ? messageAttachments[0] : undefined;
+          const photoWidth = singlePhoto ? attachmentImageFrame(singlePhoto, "media").width : 0;
           const documentOnly = !message.deletedAt && !message.forwarded && !message.zoomInvitation
             && messageAttachments.length > 0 && messageAttachments.every(attachment => attachment.mediaKind !== "voice"
               && !["image", "video", "audio"].includes(fileViewerKind(attachment)));
@@ -1050,7 +1053,8 @@ function Conversation({
                   </EmployeeProfileLink>
                 )}
                 <div className="message-content">
-                  <div className={`message-body${message.forwarded || message.zoomInvitation || messageAttachments.length ? " has-rich-content" : ""}${messageAttachments.length ? " has-attachments" : ""}${mediaOnly ? ` is-media-message${mediaCaption || parent || message.mentionUserIds?.length ? " has-media-caption" : ""}` : ""}${documentOnly ? " is-document-message" : ""}${voiceOnly ? " is-voice-message" : ""}${message.zoomInvitation && !message.deletedAt ? " is-conference-message" : ""}`}>
+                  <div style={photoWidth >= 220 ? { width: photoWidth } : undefined}
+                    className={`message-body${message.forwarded || message.zoomInvitation || messageAttachments.length ? " has-rich-content" : ""}${messageAttachments.length ? " has-attachments" : ""}${mediaOnly ? ` is-media-message${mediaCaption || parent || message.mentionUserIds?.length ? " has-media-caption" : ""}` : ""}${documentOnly ? " is-document-message" : ""}${voiceOnly ? " is-voice-message" : ""}${message.zoomInvitation && !message.deletedAt ? " is-conference-message" : ""}`}>
                     {!own && (groupedWithPrevious
                       ? <span className="sr-only">{interfaceMessage("Сообщение от {0}", [personName(message.authorId)])}</span>
                       : <EmployeeProfileLink userId={message.authorId} personName={personName(message.authorId)}><strong>{personName(message.authorId)}</strong></EmployeeProfileLink>)}
@@ -1372,6 +1376,9 @@ function Conversation({
               <ReactionPeople reactions={message.reactions} people={people} token={token} onOpenPersonProfile={(id) => { setContextMenu(undefined); onOpenPersonProfile?.(id); }} />
             </div> : null}
           </div> : null}
+          {own && !message.deletedAt && !message.systemKind && token ? (
+            <MessageReadReceipts key={message.id} token={token} chatId={chat.id} messageId={message.id} people={people} />
+          ) : null}
         </MessageContextMenu>;
       })()}
       {reactionQuick && reactionQuickMessage ? <ReactionDetailsMenu target={reactionQuick} reactions={reactionQuickMessage.reactions ?? []}

@@ -16,13 +16,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatManagement, type ChatActions } from "./ChatManagement";
 import { initialChats, initialMessages, initialTasks, people } from "./test-fixtures/demo-data";
 import { EmbeddedConversation, MessengerView } from "./MessengerView";
-import { loadChatMessagePage, rewriteMessengerDraft } from "./workspace-api";
+import { loadChatMessagePage, loadMessageReadReceipts, rewriteMessengerDraft } from "./workspace-api";
 import type * as WorkspaceApi from "./workspace-api";
 
 vi.mock("./workspace-api", async (importOriginal) => ({
   ...await importOriginal<typeof WorkspaceApi>(),
   rewriteMessengerDraft: vi.fn(),
   loadChatMessagePage: vi.fn(),
+  loadMessageReadReceipts: vi.fn(async () => []),
 }));
 
 function actions(): ChatActions {
@@ -76,6 +77,30 @@ function openMessageMenu(text: string) {
   if (!message) throw new Error(`Message not found: ${text}`);
   fireEvent.contextMenu(message);
 }
+
+it("loads readers only when the author opens their message menu", async () => {
+  const read = vi.mocked(loadMessageReadReceipts);
+  read.mockClear();
+  read.mockResolvedValueOnce([{ userId: "baxtiyor", name: "Прочитавший", readAt: "2026-12-21T06:27:00Z" }]);
+  const messages: ChatMessage[] = [
+    { id: "own-receipt", chatId: "finance", authorId: "aziza", body: "Своё сообщение", time: "11:20" },
+    { id: "other-receipt", chatId: "finance", authorId: "dilshod", body: "Чужое сообщение", time: "11:20" },
+  ];
+  const view = renderMessenger({ messages });
+  openMessageMenu("Чужое сообщение");
+  expect(screen.queryByRole("button", { name: /Кто прочитал/ })).not.toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
+
+  openMessageMenu("Своё сообщение");
+  const control = await screen.findByRole("button", { name: "Кто прочитал · 1" });
+  expect(read).toHaveBeenCalledWith("access-token", "finance", "own-receipt", expect.any(AbortSignal));
+  act(() => control.focus());
+  fireEvent.click(control);
+  const list = await screen.findByRole("list", { name: "Прочитавшие сотрудники" });
+  expect(within(list).getByText("Прочитавший")).toBeVisible();
+  expect(list.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T06:27:00Z");
+  view.unmount();
+});
 
 it("opens the grant card from its managed conversation without confusing it with a trip", () => {
   const chat: ChatSummary = { ...initialChats[0]!, contextType: "grant", contextId: "grant-request", unread: 0 };
@@ -545,6 +570,23 @@ it.each([false, true])("renders a compact received voice with its original autho
   expect(bubble.querySelector(".message-text")).toBeNull();
   if (forwarded) expect(bubble.querySelector(".message-forwarded-voice")).toHaveTextContent("Переслано от Дилшод Рахимов");
 });
+it.each([
+  [300, 330, "300px"],
+  [180, 480, ""],
+])("uses the photo frame width for readable captions (%sx%s)", (imageWidth, imageHeight, expected) => {
+  const id = "photo-with-caption";
+  renderMessenger({
+    messages: [{ id, chatId: "finance", authorId: "aziza", body: "Длинная подпись к отправленной фотографии", time: "14:15" }],
+    attachments: [{ id: "photo", ownerType: "message", ownerId: id, fileName: "photo.png", contentType: "image/png",
+      byteSize: 1000, documentRole: "general", sha256: id, uploadedByUserId: "aziza",
+      createdAt: "2026-10-15T09:00:00Z", imageWidth, imageHeight }],
+  });
+  const bubble = document.querySelector<HTMLElement>('[data-message-id="photo-with-caption"] .message-body')!;
+  expect(bubble.style.width).toBe(expected);
+  const photo = bubble.querySelector<HTMLElement>(".attachment-image-card")!;
+  expect(photo.style.width).toBe(`${imageWidth}px`);
+});
+
 it.each(["Файл", "Подпись к фото"])("renders image media without a nested file card: %s", body => {
   renderMessenger({ messages: [{ id: "media-layout", chatId: "finance", authorId: "aziza", body, time: "14:15" }],
     attachments: [{ id: "image", ownerType: "message", ownerId: "media-layout", fileName: "image.png", contentType: "image/png", byteSize: 1000, documentRole: "general", sha256: "a".repeat(64), uploadedByUserId: "aziza", createdAt: "2026-10-15T09:00:00Z" }] });

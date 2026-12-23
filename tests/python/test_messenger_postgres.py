@@ -816,6 +816,7 @@ async def exercise_http(url: str) -> None:
         third_id = sessions["baxtiyor"]["user"]["id"]
         headers = {"Authorization": f"Bearer {owner['accessToken']}"}
         outsider = {"Authorization": f"Bearer {sessions['baxtiyor']['accessToken']}"}
+        peer_headers = {"Authorization": f"Bearer {sessions['malika']['accessToken']}"}
         created = await client.post(
             "/api/v1/chats",
             headers=headers,
@@ -913,6 +914,19 @@ async def exercise_http(url: str) -> None:
         )
         assert message.status_code == 201, message.text
         path = f"/api/v1/messages/{message.json()['id']}"
+        readers_path = f"{base}/messages/{message.json()['id']}/readers"
+        before_read = await client.get(readers_path, headers=headers)
+        assert before_read.status_code == 200 and before_read.json() == []
+        assert (await client.get(readers_path, headers=peer_headers)).status_code == 404
+        assert (await client.post(f"{base}/read", headers=peer_headers)).status_code == 204
+        after_read = await client.get(readers_path, headers=headers)
+        assert after_read.status_code == 200, after_read.text
+        readers = after_read.json()
+        assert len(readers) == 1
+        assert readers[0]["userId"] == peer_id
+        assert readers[0]["name"] == sessions["malika"]["user"]["name"]
+        assert readers[0]["readAt"]
+        assert (await client.get(readers_path, headers=outsider)).status_code == 404
         reaction = await client.post(path + "/reactions", headers=headers, json={"emoji": "🎉"})
         assert reaction.status_code == 200
         assert reaction.json()["reactions"] == [
@@ -946,6 +960,7 @@ async def exercise_http(url: str) -> None:
             "DELETE", path, headers=headers, json={"expectedRevision": 2}
         )
         assert deleted.status_code == 200 and deleted.json()["deletedAt"]
+        assert (await client.get(readers_path, headers=headers)).status_code == 404
         voice_message = await client.post(
             f"{base}/messages", headers=headers, json={"body": "Голосовое сообщение"}
         )

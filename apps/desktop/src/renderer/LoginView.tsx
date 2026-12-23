@@ -83,7 +83,7 @@ export function LoginView({
     <main className="auth-screen">
       <AuthWaves />
       <section className="auth-intro">
-        <CompanyLogo tone="color" className="auth-brand" />
+        <CompanyLogo tone="auto" className="auth-brand" />
         <p className="auth-kicker">Workspace</p>
       </section>
 

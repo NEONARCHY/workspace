@@ -11,7 +11,7 @@ import { MediaVolumeControl } from "./MediaVolumeControl";
 import { WorkspaceFileDropzone } from "./WorkspaceFileDropzone";
 import { fileViewerKind } from "./file-viewer-kind";
 import "./attachment-thumbnails.css";
-import { AttachmentImage, AttachmentImageAlbum, attachmentGeometry } from "./AttachmentImage";
+import { AttachmentImage, AttachmentImageAlbum, attachmentImageFrame } from "./AttachmentImage";
 
 interface AttachmentChipsProps {
   readonly attachments: readonly WorkspaceAttachment[];
@@ -31,9 +31,7 @@ function ImageAttachmentCard({ attachment, onLoad, onOpen, presentation }: {
   readonly presentation?: "media";
 }) {
   const interfaceMessage = useInterfaceMessages();
-  const [size] = useState(() => attachmentGeometry(attachment));
-  const ratio = Math.max(.5, Math.min(2, size.width / size.height));
-  const width = Math.min(360, size.width, (presentation ? 420 : 320) * ratio);
+  const [{ ratio, width }] = useState(() => attachmentImageFrame(attachment, presentation));
   return <article className="attachment-media-preview attachment-image-card" style={{ width }}>
     <AttachmentImage attachment={attachment} onLoad={onLoad} onOpen={onOpen} style={{ aspectRatio: String(ratio) }} />
     {!presentation && <button className="attachment-document" type="button" title={interfaceMessage("Открыть {0}", [attachment.fileName])} onClick={() => void onOpen(attachment)}>

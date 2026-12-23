@@ -19,7 +19,7 @@ export function DesktopUpdateGate({ requiredVersion, currentVersion, status, tit
   const progress = Math.max(0, Math.min(100, status.percent ?? 0));
   return <main className="desktop-update-gate" aria-labelledby="desktop-update-title">
     <section className="desktop-update-gate-card" role="dialog" aria-modal="true" aria-labelledby="desktop-update-title">
-      <CompanyLogo tone="color" />
+      <CompanyLogo tone="auto" />
       <span className="desktop-update-kicker">Обновление рабочего пространства</span>
       <h1 id="desktop-update-title">{title || "Нужна новая версия Yuksalish"}</h1>
       <p>{interfaceMessage("Администратор включил обязательное обновление. Рабочие разделы откроются после установки версии {0} или новее.", [requiredVersion])}</p>

@@ -8,6 +8,12 @@ export function attachmentGeometry(item: WorkspaceAttachment) {
     item.imageWidth && item.imageHeight ? { width: item.imageWidth, height: item.imageHeight } : undefined);
 }
 
+export function attachmentImageFrame(item: WorkspaceAttachment, presentation?: "media") {
+  const size = attachmentGeometry(item);
+  const ratio = Math.max(.5, Math.min(2, size.width / size.height));
+  return { ratio, width: Math.min(360, size.width, (presentation ? 420 : 320) * ratio) };
+}
+
 export interface AttachmentImageProps {
   readonly attachment: WorkspaceAttachment;
   readonly onLoad: (attachment: WorkspaceAttachment, signal?: AbortSignal) => Promise<Blob>;
