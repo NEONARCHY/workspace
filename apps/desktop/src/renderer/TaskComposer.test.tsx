@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -248,25 +248,34 @@ it("allows the delegated requester to choose an assignee only for the chairman's
     token="test-token" plans={[]} currentUserId="aziza" initialTitle="Задача для согласования" onClose={vi.fn()}
     onSubmit={onSubmit} onPropose={onPropose} /></FluentProvider>);
 
-  const author = () => screen.getByRole("button", { name: "Постановщик новой задачи" });
-  const assignee = () => screen.getByRole("button", { name: "Ответственный новой задачи" });
-  const choose = async (picker: HTMLElement, name: RegExp) => {
+  const authorLabel = "Постановщик новой задачи";
+  const assigneeLabel = "Ответственный новой задачи";
+  const author = () => screen.getByRole("button", { name: authorLabel });
+  const assignee = () => screen.getByRole("button", { name: assigneeLabel });
+  const choose = async (label: string, name: RegExp) => {
+    const picker = screen.getByRole("button", { name: label });
+    act(() => picker.focus());
     fireEvent.click(picker);
-    const list = await screen.findByLabelText("Доступные сотрудники", { selector: ".person-picker-list" });
-    fireEvent.click(await within(list).findByRole("button", { name }));
-    await waitFor(() => expect(list).not.toBeInTheDocument());
+    const dialog = await screen.findByLabelText(label, { selector: "div[role='dialog']" });
+    const search = within(dialog).getByLabelText(`Поиск: ${label}`, { selector: "input" });
+    act(() => search.focus());
+    const option = await within(dialog).findByRole("button", { name });
+    act(() => option.focus());
+    fireEvent.click(option);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    act(() => picker.focus());
   };
-  await choose(author(), /Бахтиёр Самугов/);
+  await choose(authorLabel, /Бахтиёр Самугов/);
   await waitFor(() => {
     expect(author()).toHaveTextContent("Бахтиёр Самугов");
     expect(assignee()).toBeDisabled();
   });
   expect(assignee()).toHaveTextContent("Азиза Каримова");
 
-  await choose(author(), /Дилшод Рахимов/);
+  await choose(authorLabel, /Дилшод Рахимов/);
   await waitFor(() => expect(assignee()).toBeEnabled());
-  await choose(assignee(), /Бахтиёр Самугов/);
-  fireEvent.click(screen.getByRole("button", { name: "Отправить на подтверждение" }));
+  await choose(assigneeLabel, /Бахтиёр Самугов/);
+  fireEvent.click(await screen.findByRole("button", { name: "Отправить на подтверждение" }));
 
   await waitFor(() => expect(onPropose).toHaveBeenCalledWith(expect.objectContaining({
     authorUserId: "dilshod",
