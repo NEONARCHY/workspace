@@ -96,6 +96,8 @@ import type {
   InterfaceLocale,
   ApprovalRequestSummary,
   AttachmentOwnerType,
+  WorkItemFileOwner,
+  WorkItemFilesPage,
   AuthenticationSession,
   CalendarEvent,
   CalendarEventInput,
@@ -3081,6 +3083,23 @@ export async function downloadWorkspaceAttachment(
   return boundedRequest(`${getApiBaseUrl()}/api/v1/attachments/${attachmentId}`, {
     headers: { Authorization: `Bearer ${token}` }, signal,
   }, (response) => response.blob(), 120_000);
+}
+
+export function loadWorkItemFiles(
+  token: string, owner: WorkItemFileOwner, id: string, offset: number,
+  fileId?: string, signal?: AbortSignal,
+): Promise<WorkItemFilesPage> {
+  const query = new URLSearchParams({ offset: String(offset) });
+  if (fileId) query.set("fileId", fileId);
+  return apiRequest(`/work-item-files/${owner}/${encodeURIComponent(id)}?${query}`, { signal }, token);
+}
+
+export function downloadWorkItemFile(
+  token: string, owner: WorkItemFileOwner, id: string, fileId: string,
+): Promise<Blob> {
+  const url = `${getApiBaseUrl()}/api/v1/work-item-files/${owner}/${encodeURIComponent(id)}/${encodeURIComponent(fileId)}`;
+  return boundedRequest(url, { headers: { Authorization: `Bearer ${token}` } },
+    response => response.blob(), 120_000);
 }
 
 export function loadOfficeFilePreview(token: string, id: string, sheet = 0, offset = 0, signal?: AbortSignal): Promise<OfficePreviewResult> {

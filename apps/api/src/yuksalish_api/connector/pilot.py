@@ -1,12 +1,13 @@
 """OAuth connector with isolated reads and explicitly consented, typed MCP actions."""
 
+import asyncio
 import hmac
 import json
 import secrets
 import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from importlib.resources import files
@@ -162,6 +163,7 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
         InMemoryObjectStorage() if settings.environment == "test" else MinioObjectStorage(settings)
     )
     limiter = Limiter()
+    file_slots = asyncio.Semaphore(2)
     server: Server[None, Request] = Server("Yuksalish Workspace", version="1.0.0")
     manager = StreamableHTTPSessionManager(
         server,
@@ -194,6 +196,7 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
     )
     app.state.settings, app.state.engine, app.state.provider = settings, engine, provider
     app.state.limiter = limiter
+    app.state.object_storage = storage
 
     async def access(raw: str, kind: str) -> ReadToken:
         if not settings.connector_enabled:
@@ -207,7 +210,10 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
         token = await access(raw, kind)
         limiter.check("token:" + str(token.grant_id) + ":" + str(token.subject))
         limiter.check("user:" + str(token.subject), maximum=120)
-        async with engine.connect() as c:
+        async with (
+            file_slots if method == "read_file" else nullcontext(),
+            engine.connect() as c,
+        ):
             c = await c.execution_options(isolation_level="REPEATABLE READ")
             await c.execute(text("SET TRANSACTION READ ONLY"))
             await c.execute(text("SET LOCAL statement_timeout = '5s'"))
@@ -216,9 +222,12 @@ def create_app(settings: ConnectorSettings) -> FastAPI:
                 raise ConnectorError(401, "invalid_token", "Пользователь недоступен.")
             model = ReadModel(c, user, token, settings)
             await model.initialize()
-            result = await model.query(method, arguments)
+            result = await model.query(method, arguments, storage)
             await c.rollback()
-            return result
+        if method == "read_file":
+            async with engine.begin() as c:
+                await audit(c, user.id, token.grant_id, "file_read")
+        return result
 
     @app.middleware("http")
     async def boundary(request: Request, call_next: RequestResponseEndpoint) -> Response:

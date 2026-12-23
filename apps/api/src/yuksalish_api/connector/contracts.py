@@ -45,6 +45,14 @@ ACTION_SCOPES = {
 }
 EXTRA_READ_SCOPES = {
     "workspace.people.read": "Искать сотрудников по имени для выбора исполнителя или адресата",
+    "workspace.files.read": "Читать файлы доступных мне задач и проектов",
+    "workspace.files.upload": "Открывать в Workspace форму загрузки файлов задач и проектов",
+}
+FILE_OWNER_SCOPES = {"task": "workspace.tasks.read", "project": "workspace.projects.read"}
+FILE_METHOD_SCOPES = {
+    "list_files": "workspace.files.read",
+    "read_file": "workspace.files.read",
+    "open_file_upload": "workspace.files.upload",
 }
 ALL_SCOPES = SCOPES | ACTION_SCOPES.keys() | EXTRA_READ_SCOPES.keys() | {"offline_access"}
 SCOPE_LABELS = {
@@ -76,6 +84,9 @@ TOOL_SPECS = (
     ("get_decision_queue", "DecisionListResponse", "DecisionListInput", "decisions"),
     ("list_tasks", "TaskListResponse", "TaskListInput", "tasks"),
     ("get_task", "TaskResponse", "TaskInput", "task"),
+    ("list_workspace_files", "WorkspaceFileListResponse", "WorkspaceFileListInput", "list_files"),
+    ("read_workspace_file", "WorkspaceFileResponse", "WorkspaceFileInput", "read_file"),
+    ("open_workspace_file_upload", "FileUploadResponse", "FileTargetInput", "open_file_upload"),
     ("get_upcoming_meetings", "CalendarListResponse", "CalendarListInput", "calendar"),
     ("list_calendar_events", "CalendarListResponse", "CalendarListInput", "calendar_history"),
     ("list_payment_requests", "PaymentListResponse", "ModuleListInput", "payments"),

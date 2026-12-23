@@ -10,10 +10,11 @@ import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI, HTTPException, Request
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
@@ -23,7 +24,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from yuksalish_api.ai_referent_incoming_access import rules as incoming_rules
-from yuksalish_api.auth import load_authenticated_user
+from yuksalish_api.auth import load_authenticated_user, require_user
 from yuksalish_api.auth_service import encrypt_totp_secret, generate_totp, hash_password
 from yuksalish_api.connector.app import create_connector_app
 from yuksalish_api.connector.config import ConnectorSettings, PilotSettings
@@ -47,14 +48,17 @@ from yuksalish_api.connector.tables import (
     tokens,
     workspace_events,
 )
+from yuksalish_api.events import WorkspaceEventBus
 from yuksalish_api.grant_tables import grant_requests
 from yuksalish_api.repository import _task_access_row
+from yuksalish_api.routers.workspace import router as workspace_router
 from yuksalish_api.tables import (
     ai_referent_agents,
     ai_referent_incoming_letters,
     ai_referent_letters,
     approval_requests,
     approval_templates,
+    attachments,
     audit_events,
     auth_sessions,
     auth_totp_factors,
@@ -70,6 +74,7 @@ from yuksalish_api.tables import (
     module_access_rules,
     personal_preferences,
     positions,
+    project_document_imports,
     project_hub_projects,
     project_hub_workstreams,
     task_checklist_items,
@@ -1053,6 +1058,159 @@ def test_mcp_opt_in_modules_share_live_workspace_visibility():
                 }
                 denied = await session.call_tool("list_payment_requests", {})
                 assert denied.isError and "permission_denied" in str(denied.content)
+
+    asyncio.run(run())
+
+
+def test_mcp_files_share_workspace_permissions_and_targeted_uploads():
+    async def run():
+        async with (
+            scenario() as (app, client, settings, people, names, tasks, _, engine),
+            module_records(engine, people) as (records, _, _, _),
+        ):
+            project, hidden_project = records["projects"]
+            archive_id, archived_file_id = uuid4(), uuid4()
+            archived_text = b"Published project source"
+            archive_key = f"private-fixture/{archived_file_id}"
+            storage = app.state.object_storage
+            await storage.put(archive_key, archived_text, "text/plain")
+            async with engine.begin() as connection:
+                rule = (
+                    module_access_rules.c.subject_key == str(people["employee"]),
+                    module_access_rules.c.module_key == "project_hub",
+                )
+                await connection.execute(update(module_access_rules).where(*rule).values(
+                    permissions={"view": True, "edit": True},
+                ))
+                await connection.execute(insert(project_document_imports).values(
+                    id=archive_id, project_id=UUID(project), state="published", revision=1,
+                    created_by_user_id=people["employee"], content={},
+                    documents=[{
+                        "id": str(archived_file_id), "name": "archive.txt",
+                        "mime_type": "text/plain",
+                        "storage_key": archive_key, "size": len(archived_text),
+                    }],
+                    created_at=datetime.now(UTC), updated_at=datetime.now(UTC),
+                ))
+
+            web = FastAPI()
+            web.include_router(workspace_router, prefix="/api/v1")
+            web.state.settings = settings
+            web.state.database_engine = engine
+            web.state.event_bus = WorkspaceEventBus()
+            web.state.object_storage = storage
+
+            async def fixture_user(request: Request):
+                role = request.headers.get("x-fixture-user")
+                if role not in {"employee", "other"}:
+                    raise HTTPException(401)
+                async with engine.connect() as connection:
+                    return await load_authenticated_user(connection, people[role])
+
+            web.dependency_overrides[require_user] = fixture_user
+            task_args = {"ownerType": "task", "ownerId": str(tasks[0])}
+            project_args = {"ownerType": "project", "ownerId": project}
+            scopes = ["workspace.tasks.read", "workspace.projects.read"]
+            payload = "Текст тестового вложения".encode()
+            browser_project_path = f"/api/v1/work-item-files/project/{project}"
+            try:
+                async with httpx.AsyncClient(
+                    transport=httpx.ASGITransport(app=web), base_url=settings.connector_issuer,
+                ) as browser:
+                    assert (await browser.get(browser_project_path)).status_code == 401
+                    browser.headers["x-fixture-user"] = "employee"
+                    for args in (task_args, project_args):
+                        owner_type, owner_id = args["ownerType"], args["ownerId"]
+                        upload = await browser.put(
+                            f"/api/v1/attachments/{owner_type}/{owner_id}",
+                            params={"fileName": "report.txt"}, content=payload,
+                            headers={"content-type": "text/plain"},
+                        )
+                        assert upload.status_code == 201, upload.text
+                        args["fileId"] = upload.json()["id"]
+                    path = f'{browser_project_path}/{project_args["fileId"]}'
+                    for denied in (f'{browser_project_path}/{task_args["fileId"]}',
+                                   f"/api/v1/work-item-files/project/{hidden_project}"):
+                        assert (await browser.get(denied)).status_code == 404
+                    downloaded = await browser.get(path)
+                    assert downloaded.content == payload
+                    assert downloaded.headers["cache-control"] == "private, no-store"
+                    assert downloaded.headers["content-disposition"].startswith("attachment;")
+                    assert (await browser.get(
+                        f"{browser_project_path}/{archived_file_id}",
+                    )).content == archived_text
+                    assert (await browser.get(path, headers={"x-fixture-user": "other"})
+                            ).status_code in (403, 404)
+
+                for consent in ([], ["workspace.files.read", "workspace.files.upload"]):
+                    token, _ = await grant(
+                        client, settings, names["employee"], scopes + consent, "mcp",
+                    )
+                    client.headers["Authorization"] = "Bearer " + token["access_token"]
+                    async with (
+                        streamable_http_client(settings.resource("mcp"), http_client=client) as (
+                            reader, writer, _,
+                        ),
+                        ClientSession(reader, writer) as session,
+                    ):
+                        await session.initialize()
+                        tool_names = {tool.name for tool in (await session.list_tools()).tools}
+                        tools = {
+                            "list_workspace_files", "read_workspace_file",
+                            "open_workspace_file_upload",
+                        }
+                        assert (tool_names & tools) == (tools if consent else set())
+                        file_read = await session.call_tool("read_workspace_file", task_args)
+                        if not consent:
+                            assert file_read.isError
+                            continue
+                        assert not file_read.isError, file_read.content
+                        info = file_read.structuredContent
+                        validator("WorkspaceFileResponse").validate(info)
+                        assert info["data"]["text"] == payload.decode()
+                        link = urlsplit(info["data"]["file"]["downloadUrl"])
+                        assert link.netloc == urlsplit(settings.connector_issuer).netloc
+                        assert not link.query
+                        assert parse_qs(link.fragment)["fileId"] == [task_args["fileId"]]
+                        project_owner = {k: v for k, v in project_args.items() if k != "fileId"}
+                        files = await session.call_tool("list_workspace_files", project_owner)
+                        assert not files.isError, files.content
+                        validator("WorkspaceFileListResponse").validate(files.structuredContent)
+                        names_in_project = [
+                            row["name"] for row in files.structuredContent["data"]["items"]
+                        ]
+                        assert names_in_project == ["archive.txt", "report.txt"]
+                        assert archive_key not in json.dumps(files.structuredContent)
+                        mismatch = await session.call_tool(
+                            "read_workspace_file", {**project_owner, "fileId": task_args["fileId"]},
+                        )
+                        assert mismatch.isError and "workspace_404" in str(mismatch.content)
+                        for args in (project_owner, {
+                            k: v for k, v in task_args.items() if k != "fileId"
+                        }):
+                            opened = await session.call_tool("open_workspace_file_upload", args)
+                            assert not opened.isError, opened.content
+                            data = opened.structuredContent["data"]
+                            assert parse_qs(urlsplit(data["uploadUrl"]).fragment) == {
+                                "workspaceFiles": ["upload"], "ownerType": [args["ownerType"]],
+                                "ownerId": [args["ownerId"]],
+                            }
+                        async with engine.begin() as connection:
+                            await connection.execute(update(module_access_rules).where(
+                                *rule,
+                            ).values(permissions={"view": True, "edit": False}))
+                        denied = await session.call_tool(
+                            "open_workspace_file_upload", project_owner,
+                        )
+                        assert denied.isError and "permission_denied" in str(denied.content)
+            finally:
+                async with engine.begin() as connection:
+                    await connection.execute(delete(attachments).where(
+                        attachments.c.owner_id.in_([tasks[0], UUID(project)]),
+                    ))
+                    await connection.execute(delete(project_document_imports).where(
+                        project_document_imports.c.id == archive_id,
+                    ))
 
     asyncio.run(run())
 

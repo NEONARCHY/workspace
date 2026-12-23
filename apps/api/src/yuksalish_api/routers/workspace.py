@@ -134,10 +134,19 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
+from yuksalish_api.saas_policy import tenant_can_write
 from yuksalish_api.settings import Settings
 from yuksalish_api.tables import ai_referent_letters, attachments, users
 from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
+from yuksalish_api.work_item_files import (
+    FILE_MODULES,
+    FileOwnerType,
+    WorkItemFilesPage,
+    get_work_item_file,
+    list_work_item_files,
+    resolve_file_target,
+)
 from yuksalish_api.workspace_schemas import (
     AbsenceActionRequest,
     AbsenceRequestResponse,
@@ -1717,6 +1726,7 @@ async def put_attachment(
         "grant": "grants",
         "message": "messenger",
         "task": "tasks",
+        "project": "project_hub",
         "approval_request": "payment_requests",
         "project_funding_request": "project_funding",
         "absence": "absences",
@@ -1924,6 +1934,7 @@ async def _attachment_content(
             "grant": "grants",
             "message": "messenger",
             "task": "tasks",
+            "project": "project_hub",
             "approval_request": "payment_requests",
             "project_funding_request": "project_funding",
             "absence": "absences",
@@ -1976,6 +1987,75 @@ async def remove_task_attachment(
         "type": "attachment.deleted", "entityId": str(attachment_id),
     })
     return Response(status_code=204)
+
+
+@router.get("/work-item-files/{kind}/{owner_id}", response_model=WorkItemFilesPage)
+async def work_item_files(
+    kind: FileOwnerType,
+    owner_id: UUID,
+    request: Request,
+    response: Response,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+    file_id: Annotated[UUID | None, Query(alias="fileId")] = None,
+) -> WorkItemFilesPage:
+    module = FILE_MODULES[kind]
+    await ensure_module_action(connection, current_user, module, "view")
+    allow_upload = tenant_can_write(request.app.state.settings, module)
+    if allow_upload:
+        try:
+            await ensure_module_action(connection, current_user, module, "edit")
+        except HTTPException as error:
+            if error.status_code != 403:
+                raise
+            allow_upload = False
+    try:
+        target = await resolve_file_target(
+            connection, current_user, kind, owner_id, allow_upload=allow_upload,
+        )
+        if file_id is None:
+            result = await list_work_item_files(connection, target, offset=offset, limit=50)
+        else:
+            stored = await get_work_item_file(connection, target, file_id)
+            result = WorkItemFilesPage(
+                title=target.title, can_upload=False, items=[stored.file], next_offset=None,
+            )
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+    response.headers["Cache-Control"] = "private, no-store"
+    return result
+
+
+@router.get("/work-item-files/{kind}/{owner_id}/{file_id}")
+async def download_work_item_file(
+    kind: FileOwnerType,
+    owner_id: UUID,
+    file_id: UUID,
+    request: Request,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> Response:
+    await ensure_module_action(connection, current_user, FILE_MODULES[kind], "view")
+    try:
+        target = await resolve_file_target(
+            connection, current_user, kind, owner_id, allow_upload=False,
+        )
+        stored = await get_work_item_file(connection, target, file_id)
+        content = await _object_storage(request).get(stored.storage_key)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+    except ObjectStorageError as error:
+        raise HTTPException(503, "File storage is unavailable") from error
+    filename = quote(stored.file.name, safe="")
+    return Response(
+        content, media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/attachments/{attachment_id}")

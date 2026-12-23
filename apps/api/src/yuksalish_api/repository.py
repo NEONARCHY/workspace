@@ -7976,6 +7976,14 @@ async def validate_attachment_owner(
         await _task_access_row(connection, current_user, owner_id, edit=write)
         return
 
+    if owner_type == "project":
+        from .project_hub_service import require_portfolio_project
+
+        await require_portfolio_project(
+            connection, current_user, owner_id, edit=write, lock=write,
+        )
+        return
+
     if owner_type == "project_funding_request":
         row = (
             (
