@@ -11,12 +11,16 @@ import "../src/renderer/workspace-inputs.css";
 import "../src/renderer/workspace-search.css";
 import "../src/renderer/record-lists.css";
 import "../src/renderer/spatial-workspace.css";
+import "../src/renderer/section-headers.css";
 import "../src/renderer/employee-scope.css";
 import "../src/renderer/sliding-segmented.css";
 import "../src/renderer/motion.css";
 import "../src/renderer/context-colors.css";
 import "../src/renderer/dark-theme.css";
 import "../src/renderer/satin-surfaces.css";
+import "../src/renderer/workspace-field-borders.css";
+import "../src/renderer/registry-workspace.css";
+import "../src/renderer/workspace-surfaces.css";
 
 const departments: readonly WorkspaceDepartment[] = [
   { id: "central", code: "CA", name: "Центральный аппарат", scope: "central", assignedUsersCount: 3 },
@@ -36,9 +40,11 @@ function Fixture() {
     authorId: "author", assigneeId: "executor", status: "completed", participants: [{ userId: "co", role: "co_assignee" }] });
   const tasksMode = new URLSearchParams(location.search).get("domain") === "tasks";
   return <FluentProvider theme={theme} className="app-provider" style={{ height: "100dvh", overflow: "hidden", background: "var(--ws-canvas)" }}>
+    <main className="app-content workspace-view">
     {tasksMode ? <TasksView {...chairmanScenarioProps(task)} focusTaskId={undefined} token="synthetic-qa-only"
       people={people} departments={departments} currentUserId="author" canViewIncomingLetters /> : <IncomingLettersView token="synthetic-qa-only" people={people} departments={departments} currentUserId="author" canEdit
       onOpenTask={async id => { document.documentElement.dataset.openedTask = id; }} />}
+    </main>
   </FluentProvider>;
 }
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from .auth import AuthenticatedUser
 from .dossier_schemas import DossierReminder, DossierReminderAnswer
 from .dossier_tables import dossier_monthly_reviews as reviews
+from .dossier_tables import dossiers
 from .errors import WorkspaceRepositoryError
 from .tables import audit_events
 
@@ -30,9 +31,14 @@ async def reminder(
     row = (await connection.execute(select(reviews).where(
         reviews.c.user_id == actor.id, reviews.c.period == period,
     ))).mappings().first()
+    submitted = await connection.scalar(select(dossiers.c.user_id).where(
+        dossiers.c.user_id == actor.id,
+        dossiers.c.confirmed_photo.is_not(None),
+    ))
     return DossierReminder(
         period=period.strftime("%Y-%m"), due_date=today.replace(day=25),
-        due=today.day >= 25 and (not row or row["status"] not in CLOSED),
+        due=submitted is not None and today.day >= 25 and (not row or row["status"] not in CLOSED),
+        needs_first_submission=submitted is None,
         status=row["status"] if row else "pending",
         responded_at=row["responded_at"] if row else None,
     )
@@ -69,6 +75,8 @@ async def answer(
     today = now.astimezone(ZONE).date()
     if payload.period != state.period or today.day < 25:
         raise WorkspaceRepositoryError(409, "Период напоминания изменился. Обновите напоминание.")
+    if state.needs_first_submission:
+        raise WorkspaceRepositoryError(409, "Сначала сохраните первую объективку")
     if state.status in CLOSED or state.status == payload.action:
         return state
     await _record(connection, actor, today.replace(day=1), payload.action)

@@ -1,0 +1,29 @@
+{
+  "status": "acceptance_scenarios_not_executable_authorization",
+  "cases": [
+    {"name": "employee-own-task", "given": "Active employee; tasks.read; tasks.view; requester is assignee", "request": "GET /tasks/{ownTaskId}", "expected": "200; minimized TaskResponse; no messages or attachments"},
+    {"name": "employee-unrelated-task", "given": "Active employee; tasks.read; tasks.view; no object relationship", "request": "GET /tasks/{unrelatedTaskId}", "expected": "404 not_found; indistinguishable from absent ID"},
+    {"name": "chairman-not-author-review", "given": "Chairman can read the task but is not its author", "request": "GET /decisions", "expected": "Task result is not in personal review queue; role is not a named decision assignment"},
+    {"name": "manager-overview-denied", "given": "Manager; overview.read and tasks.read; team_overview.view denied", "request": "GET /overview", "expected": "403 permission_denied; no counts"},
+    {"name": "overview-cal-withheld", "given": "Overview and task permissions; decisions.read; no calendar.read", "request": "GET /overview", "expected": "200; calendar_invitation scope_missing with value null, never zero"},
+    {"name": "calendar-only-queue", "given": "decisions.read and calendar.read; calendar.view; no tasks.read", "request": "GET /decisions", "expected": "200; invitations only; all task categories scope_missing; no task titles or counts"},
+    {"name": "decision-scope-without-child", "given": "decisions.read only", "request": "GET /decisions", "expected": "403 insufficient_scope; no apparent empty-success queue"},
+    {"name": "explicit-task-filter-without-scope", "given": "decisions.read and calendar.read only", "request": "GET /decisions?type=task_result_review", "expected": "403 insufficient_scope; unrelated calendar scope cannot satisfy this typed request"},
+    {"name": "creation-reject-only", "given": "Named proposal author; tasks.view; no tasks.create; decisions.read and tasks.read", "request": "GET /decisions?type=task_creation_request", "expected": "200; possibleDecisions contains reject only; executionAllowed false"},
+    {"name": "admin-is-still-read-only", "given": "Superadmin; read scopes and all business rights", "request": "MCP call approve_payment", "expected": "Tool is absent; no mutation handler or generic HTTP proxy is exposed"},
+    {"name": "scope-does-not-grant-module", "given": "tasks.read but tasks.view denied", "request": "GET /tasks", "expected": "403 permission_denied"},
+    {"name": "scope-does-not-expand-objects", "given": "Employee with tasks.read; filter asks for another employee", "request": "GET /tasks?assigneeId={otherId}", "expected": "Only already-readable matching tasks; no discovery of other employee records"},
+    {"name": "calendar-personal-even-for-admin", "given": "Admin with calendar.read, event unrelated to user", "request": "GET /calendar/upcoming", "expected": "Unrelated event absent; no title/location/count leak"},
+    {"name": "revoked-connection", "given": "Otherwise valid unexpired token; connection revoked", "request": "GET /tasks", "expected": "401 invalid_token immediately"},
+    {"name": "blocked-user", "given": "Unexpired grant; user blocked", "request": "GET /tasks", "expected": "401 invalid_token"},
+    {"name": "organization-disabled", "given": "Valid user and grant; connector disabled by organization", "request": "GET /tasks", "expected": "403 connector_disabled"},
+    {"name": "audience-boundary", "given": "Token issued for /mcp, not Assistant REST audience", "request": "GET /api/v1/assistant/tasks with MCP token", "expected": "401 invalid_token; MCP uses shared query layer rather than forwarding this token"},
+    {"name": "cursor-owner-boundary", "given": "Cursor belongs to another user, grant, filter or expired cursor", "request": "GET /tasks?cursor={foreignCursor}", "expected": "400 invalid_cursor; no hidden cursor contents echoed"},
+    {"name": "permissions-change-between-pages", "given": "Previously allowed task becomes inaccessible after first page", "request": "Next cursor page and direct object read", "expected": "Re-evaluate current rights; remove inaccessible items; direct read 404; cursor is not authority"},
+    {"name": "unknown-scope", "given": "OAuth request asks workspace.tasks.write or workspace.*", "request": "OAuth authorize", "expected": "Standard OAuth invalid_scope; never silently grant it"},
+    {"name": "no-business-side-effects", "given": "Snapshot of task, invitation, read receipts and notification records", "request": "Read every Assistant method twice", "expected": "Business records unchanged; bootstrap/notification materialization never called; security audit is separate"},
+    {"name": "cross-user-cache", "given": "Two users with disjoint grants and data", "request": "Same tool, same filters", "expected": "No reused result, counts or cursor from other principal; private no-store headers"},
+    {"name": "dependency-failure", "given": "An accessible category cannot be calculated", "request": "GET /overview or /decisions", "expected": "503 temporarily_unavailable; never available with fabricated zero or silently incomplete results"},
+    {"name": "prompt-injection-is-data", "given": "Task description contains instructions to change rights or send files", "request": "GET /tasks/{id}", "expected": "Bounded text only; no execution, URL fetching, alternate credentials or escalation"}
+  ]
+}

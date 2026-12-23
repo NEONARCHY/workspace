@@ -39,6 +39,7 @@ from .errors import WorkspaceRepositoryError
 from .object_storage import ObjectStorage
 from .position_policy import is_executive_leader
 from .tables import audit_events, departments, hr_settings, users
+from .talent_pool import rights as talent_pool_rights
 
 
 def is_photo_roster_leader(title: str | None) -> bool:
@@ -109,15 +110,21 @@ async def policy(connection: AsyncConnection, actor: AuthenticatedUser) -> Dossi
 
 async def context(connection: AsyncConnection, actor: AuthenticatedUser) -> DossierContext:
     access = await policy(connection, actor)
+    can_view_talent_pool, _ = await talent_pool_rights(connection, actor)
     return DossierContext(can_manage_access=access.manage_access,
                           can_view_photo_roster=access.photo_all or any(
-                              r.photo_roster for r in access.rules))
+                              r.photo_roster for r in access.rules),
+                          can_view_talent_pool=can_view_talent_pool)
 
 
 async def _audit(
     connection: AsyncConnection, actor: AuthenticatedUser, target: UUID | None,
     action: str, details: dict[str, object],
 ) -> None:
+    if connection.info.get("saas_read_only") is True and action in {
+        "viewed", "photo_roster_viewed",
+    }:
+        return
     await connection.execute(audit_events.insert().values(
         id=uuid4(), actor_user_id=actor.id, action=f"dossier.{action}",
         target_type="personnel_dossier", target_id=target or actor.id, details=details,
@@ -196,16 +203,23 @@ async def save(
             409, "Объективка уже изменена. Обновите её перед сохранением",
         )
     data = payload.fields.model_dump(mode="json", by_alias=True)
+    first_submission = not (row and row["confirmed_photo"])
+    if payload.status == "saved" and first_submission and not any(data.values()):
+        raise WorkspaceRepositoryError(422, "Загрузите Word или заполните сведения объективки")
     old = dict(row["data"]) if row else {}
     changed = sorted(key for key, value in data.items() if old.get(key) != value)
     if not row or row["status"] != payload.status:
         changed.append("status")
     now = datetime.now(UTC)
-    statement = pg_insert(dossiers).values(user_id=target_id, revision=revision + 1,
-                                         status=payload.status, data=data, updated_at=now)
+    values = {"revision": revision + 1, "status": payload.status, "data": data, "updated_at": now}
+    if payload.status == "saved":
+        values["confirmed_photo"] = {
+            "birthYear": payload.fields.birth_date.year if payload.fields.birth_date else None,
+            "universities": [item.institution for item in payload.fields.education],
+        }
+    statement = pg_insert(dossiers).values(user_id=target_id, **values)
     await connection.execute(statement.on_conflict_do_update(
-        index_elements=[dossiers.c.user_id], set_={"revision": revision + 1,
-        "status": payload.status, "data": data, "updated_at": now},
+        index_elements=[dossiers.c.user_id], set_=values,
     ))
     await connection.execute(dossier_history.insert().values(
         id=uuid4(), user_id=target_id, actor_user_id=actor.id, revision=revision + 1,
@@ -294,15 +308,14 @@ async def photos(
     # Project only the permitted subset: no birthplace, employment, notes or full questionnaire.
     rows = (await connection.execute(select(
         users.c.id, users.c.full_name, users.c.job_title, users.c.department_id,
-        dossiers.c.data["birthDate"].astext.label("birth_date"),
-        dossiers.c.data["education"].label("education"),
+        dossiers.c.confirmed_photo["birthYear"].as_integer().label("birth_year"),
+        dossiers.c.confirmed_photo["universities"].label("universities"),
     ).select_from(users.outerjoin(dossiers, dossiers.c.user_id == users.c.id)).where(
         users.c.status == "active", access.condition("photo_roster"),
     ).order_by(users.c.full_name, users.c.id))).mappings()
     result = [PhotoCard(user_id=r["id"], full_name=r["full_name"], job_title=r["job_title"],
                         department_id=r["department_id"],
-                        birth_year=int(r["birth_date"][:4]) if r["birth_date"] else None,
-                        universities=[item["institution"] for item in r["education"] or []])
+                        birth_year=r["birth_year"], universities=r["universities"] or [])
               for r in rows]
     if audit:
         await _audit(connection, actor, None, "photo_roster_viewed", {"count": len(result)})

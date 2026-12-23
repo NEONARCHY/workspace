@@ -47,7 +47,6 @@
     "node:src/renderer/workspace-field-borders.test.ts": 185,
     "node:src/renderer/workspace-modal-backdrops.test.ts": 258,
     "node:src/renderer/workspace-popups.test.ts": 410,
-    "node:src/renderer/workspace-select-motion.test.ts": 258,
     "ui:src/main/edit-context-menu.test.ts": 1104,
     "ui:src/main/zoom-navigation.test.ts": 1256,
     "ui:src/renderer/AIHisobotView.test.tsx": 4355,

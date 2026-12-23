@@ -32,6 +32,19 @@ it("opens the actual announcement separately from the author", () => {
   expect(openPost).toHaveBeenCalledWith("real-post");
   expect(openProfile).not.toHaveBeenCalled();
 });
+it("keeps announcement excerpts as one button and ordinary forwarded URLs as links", () => {
+  const openPost = vi.fn();
+  const withUrl = { ...message, body: "Ссылка https://example.org" };
+  const view = render(<ForwardedMessage message={{ ...withUrl, forwarded: {
+    ...message.forwarded!, kind: "feed", postId: "real-post", title: "Новости команды",
+  } }} onOpenPost={openPost} />);
+  const excerpt = screen.getByRole("button", { name: /Новости команды/ });
+  expect(excerpt.querySelector("a")).toBeNull();
+  fireEvent.click(excerpt);
+  expect(openPost).toHaveBeenCalledExactlyOnceWith("real-post");
+  view.rerender(<ForwardedMessage message={withUrl} />);
+  expect(screen.getByRole("link", { name: "https://example.org" })).toHaveAttribute("href", "https://example.org");
+});
 it("renders an unavailable original without an actionable link or excerpt", () => {
   const openPost = vi.fn();
   render(<ForwardedMessage message={{ ...message, forwarded: {

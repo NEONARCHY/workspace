@@ -19,6 +19,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .auth-screen { display: grid; grid-template-columns: minmax(420px, 1.15fr) minmax(390px, .85fr); width: 100%; min-height: 100dvh; background: var(--ws-theme-surface-soft, #edf2f6); }
 .auth-intro { display: flex; flex-direction: column; justify-content: center; padding: clamp(56px, 8vw, 120px); color: #dce9f5; background: #102a43; }
 .company-logo { display: block; max-width: 100%; height: auto; object-fit: contain; flex-shrink: 1; }
+.company-logo--internal[data-logo-tone="white"],
+html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
+  filter: brightness(0) invert(1);
+}
 /* The original PNG has 166 transparent pixels before the artwork (3058 px wide).
    Align the visible mark with the text at every size without cropping the asset. */
 .auth-brand { width: min(390px, 100%); align-self: flex-start; margin-bottom: 28px; transform: translateX(calc(-100% * 166 / 3058)); }
@@ -509,8 +513,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .eff-history-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .eff-chart-grid { stroke: #dfe7eb; stroke-width: 1; stroke-dasharray: 3 5; }
 .eff-chart-axis, .eff-chart-month { fill: var(--ws-theme-muted, #758997); font-family: var(--ws-font, Inter, sans-serif); font-size: 9px; text-transform: capitalize; }
-.eff-chart-line { fill: none; stroke: var(--ws-theme-ink-teal, #0b8fa2); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; filter: url(#eff-line-glow); }
-.eff-chart-dot-glow { fill: rgb(20 164 179 / 18%); }
+.eff-chart-line { fill: none; stroke: var(--ws-theme-ink-teal, #0b8fa2); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .eff-chart-dot { fill: #fff; stroke: var(--ws-theme-ink-teal, #0b8fa2); stroke-width: 3; }
 .eff-chart-value { fill: var(--ws-theme-muted, #24526a); font-family: var(--ws-font, Inter, sans-serif); font-size: 10px; font-weight: 700; }
 .eff-history-text { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 13px 0 0; padding: 0; list-style: none; }
@@ -836,7 +839,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .attachment-media-preview > button > span { justify-self: start; text-align: left; }
 .attachment-media-preview > button > small { justify-self: end; }
 .message-link-previews { display: grid; gap: 8px; margin-top: 8px; }
-.message-link-preview { width: min(420px, 100%); overflow: hidden; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.18); border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.66); }
+.message-link-error { display: block; margin-top: 4px; color: var(--ws-danger, #b62c39); font-size: 12px; }
+a.message-link-preview { display: block; color: inherit; text-decoration: none; cursor: pointer; }
+a.message-link-preview:hover { background: var(--ws-muted-surface); }
+.message-link-preview { width: min(420px, 100%); overflow: hidden; border: 0; border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.66); }
 .message-link-preview-instagram { display: block; color: inherit; }
 .message-link-preview-platform { display: grid; min-height: 116px; place-items: center; color: #fff !important; background: linear-gradient(135deg, #833ab4, #fd1d1d 58%, #fcb045); font-size: 20px !important; font-weight: 700; letter-spacing: -.02em; }
 .message-link-preview > img { display: block; width: 100%; max-height: 220px; object-fit: cover; background: var(--ws-surface-muted); }

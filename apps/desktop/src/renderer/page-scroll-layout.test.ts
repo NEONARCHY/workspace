@@ -22,7 +22,7 @@ describe("Shared page scroll rail", () => {
     const css = read("page-scroll-layout.css");
     expect(css).toContain("--ws-page-scrollbar-fallback: 6px");
     expect(css).toContain("--ws-page-scrollbar-fallback: 8px");
-    expect(css).toContain("--ws-page-scroll-outer-inset: max(12px, env(safe-area-inset-right))");
+    expect(css).toContain("--ws-page-scroll-outer-inset: 0px");
     expect(css).toContain("--ws-page-scroll-edge: 0px");
     expect(css).toContain("@container workspace (max-width: 720px)");
     expect(css).toContain(".members-view .member-inspector { margin-inline-end: 0; }");
@@ -50,9 +50,11 @@ describe("Shared page scroll rail", () => {
   });
   it("puts only payment/trip board rails below the shared sidebar baseline", () => {
     const css = read("page-scroll-layout.css");
-    expect(css).toContain("--ws-process-board-scrollbar-size: 4px");
+    expect(css).toContain("--ws-process-board-scrollbar-size: 6px");
     expect(css).toContain("--ws-process-board-scrollbar-size: 8px");
     expect(css).toContain(":has(> :is(.approvals-view, .trips-view) .approval-kanban)");
-    expect(css).toContain("margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-size))");
+    expect(css).toContain("--ws-process-board-scrollbar-gap: 4px");
+    expect(css).toContain("margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-gap))");
+    expect(css).toContain("padding-block-end: var(--ws-process-board-scrollbar-gap)");
   });
 });

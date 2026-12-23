@@ -1,10 +1,14 @@
+import type { ProjectHubPagination, ProjectHubPortfolioSummary, ProjectHubProjectSummary } from "./project-hub-page";
+
 export * from "./project-imports";
+export * from "./saas-runtime";
 export * from "./file-preview";
 export * from "./project-budget";
 export * from "./reference";
 export * from "./grants";
 export * from "./mail";
 export * from "./hr-dossiers";
+export * from "./hr-talent-pool";
 export * from "./monthly-reports";
 import type { ProjectBudgetArticle } from "./project-budget";
 
@@ -442,7 +446,9 @@ export interface ChatSummary {
   readonly contextId?: string | null;
   readonly preview: string;
   readonly time: string;
+  readonly lastMessageAt?: string | null;
   readonly unread: number;
+  readonly firstUnreadMessageId?: string | null;
   readonly description: string;
   readonly ownerId?: string | null;
   readonly canDelete?: boolean;
@@ -451,6 +457,12 @@ export interface ChatSummary {
   readonly canEditAvatar?: boolean;
   readonly members: readonly ChatMember[];
   readonly permissions: ChatPermissions;
+}
+
+export interface MessageReadReceipt {
+  readonly userId: string;
+  readonly name: string;
+  readonly readAt: string;
 }
 
 export interface ChatMessage {
@@ -484,6 +496,32 @@ export interface ChatMessage {
   readonly pinnedAt?: string | null;
   readonly pinnedByUserId?: string | null;
   readonly canPin?: boolean;
+}
+
+export interface ChatMessagePreview {
+  readonly id: string;
+  readonly chatId: string;
+  readonly authorId: string;
+  readonly body: string;
+  readonly time: string;
+  readonly createdAt: string;
+  readonly pinnedAt?: string | null;
+  readonly isPinned: boolean;
+  readonly pinHiddenForMe: boolean;
+  readonly attachmentName?: string | null;
+}
+
+export interface ChatMessagePage {
+  readonly messages: readonly ChatMessage[];
+  readonly attachments: readonly WorkspaceAttachment[];
+  readonly hasOlder: boolean;
+  readonly hasNewer: boolean;
+  readonly pins: readonly ChatMessagePreview[];
+  readonly replyPreviews: readonly ChatMessagePreview[];
+}
+
+export interface ChatMessageSearchResult {
+  readonly chatIds: readonly string[];
 }
 
 export interface ZoomInvitation {
@@ -917,8 +955,26 @@ export type NotificationKind =
   | "zoom"
   | "hisobot"
   | "support"
+  | "leadership_suggestion"
   | "birthday"
   | "feed";
+export interface LeadershipSuggestionAccess {
+  readonly canSend: boolean;
+  readonly canReadInbox: boolean;
+  readonly recipientIds: readonly string[] | null;
+}
+export interface LeadershipSuggestion {
+  readonly id: string;
+  readonly body: string;
+  readonly authorName: string | null;
+  readonly authorPosition: string | null;
+  readonly createdAt: string;
+}
+export interface LeadershipSuggestionPage {
+  readonly items: readonly LeadershipSuggestion[];
+  readonly nextBefore: string | null;
+}
+
 export type NotificationPriority = "normal" | "attention" | "urgent";
 export type NotificationSection = Extract<
   WorkspaceSection,
@@ -1257,7 +1313,44 @@ export type AIReferentAction =
   | "reject"
   | "cancel"
   | "queue_delivery"
-  | "retry_delivery";
+  | "retry_delivery"
+  | "stop_mailing"
+  | "retry_recipient"
+  | "confirm_recipient_sent"
+  | "confirm_recipient_not_sent";
+
+export interface AIReferentMailingRecipientInput {
+  readonly organization: string;
+  readonly address: string;
+  readonly directoryId?: string | null;
+}
+
+export interface AIReferentMailingRecipient extends AIReferentMailingRecipientInput {
+  readonly id: string;
+  readonly route: AIReferentRoute;
+  readonly status: "draft" | "queued" | "sending" | "sent" | "failed" | "unknown" | "stopped";
+  readonly detail: string;
+  readonly attempts: number;
+}
+
+export interface AIReferentGroupedDeliveryJob {
+  readonly kind: "send_group";
+  readonly id: string;
+  readonly leaseToken: string;
+  readonly letterId: string;
+  readonly route: AIReferentRoute;
+  readonly mailing: true;
+  readonly recipientOrganization: string;
+  readonly recipients: readonly Pick<AIReferentMailingRecipient, "id" | "address" | "organization">[];
+  readonly signedFile: { readonly id: string; readonly sha256: string } | null;
+  readonly files: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly role: string;
+    readonly sha256: string;
+    readonly byteSize: number;
+  }[];
+}
 
 export interface AIReferentDocumentCheck {
   readonly id: string;
@@ -1282,10 +1375,12 @@ export interface AIReferentEvent {
   readonly toStatus?: AIReferentStatus | null;
   readonly comment: string;
   readonly audio?: AIReferentCommentAudio | null;
+  readonly recipientId?: string | null;
   readonly createdAt: string;
 }
 
 export interface AIReferentLetter {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipient[] | null;
   readonly retryBlockReason?: string;
   readonly submissionBlockReason?: string;
   readonly documentCheck?: AIReferentDocumentCheck | null;
@@ -1356,6 +1451,7 @@ export interface AIReferentManualRecipientInput {
 }
 
 export interface AIReferentLetterInput {
+  readonly mailingRecipients?: readonly AIReferentMailingRecipientInput[];
   readonly workflowKind?: AIReferentWorkflowKind;
   readonly finalReviewerUserId?: string | null;
   readonly operationId?: string;
@@ -1397,6 +1493,7 @@ export interface AIReferentJournalFile {
 export type AIReferentIncomingSource = "exat" | "webmail" | "import";
 
 export type IncomingDocumentFilter = "all" | "unassigned" | "active" | "review" | "completed" | "overdue";
+export type DocumentRegistryDirection = "incoming" | "outgoing";
 
 export interface IncomingDocumentExecution {
   readonly taskId: string;
@@ -1410,12 +1507,14 @@ export interface IncomingDocumentExecution {
 export interface IncomingDocument {
   readonly id: string;
   readonly revision: number;
+  readonly direction?: DocumentRegistryDirection;
   readonly number: string;
   readonly subject: string;
   readonly sender: string;
   readonly receivedAt: string | null;
   /** Registration timestamp supplied by the source; never inferred from import time. */
   readonly registeredAt?: string | null;
+  readonly registrationDate?: string | null;
   /** First persisted in Workspace; unchanged by later source synchronizations. */
   readonly addedAt?: string | null;
   readonly source: string;
@@ -1454,6 +1553,16 @@ export interface IncomingDocumentPage {
   readonly total: number;
   readonly offset: number;
   readonly limit: number;
+  readonly canRegister?: boolean;
+}
+
+export interface DocumentRegistryRegistration {
+  readonly operationId: string;
+  readonly direction: DocumentRegistryDirection;
+  readonly number: string;
+  readonly subject: string;
+  readonly counterparty: string;
+  readonly registrationDate: string;
 }
 
 export interface IncomingDocumentAssign {
@@ -1662,6 +1771,7 @@ export interface AIReferentConfiguration {
 }
 
 export interface AIReferentAuthorityStatus {
+  readonly mailingEnabled?: boolean;
   readonly writable: boolean;
   readonly mode: "legacy" | "online" | "replay_required";
   readonly leaseUntil: string | null;
@@ -1780,6 +1890,8 @@ export interface HisobotProfile {
   readonly reportScope: "central" | "hudud";
   readonly regionName: string | null;
   readonly reportRequired: boolean;
+  readonly dayRequired: boolean;
+  readonly canManageReportingDays: boolean;
   readonly managementAccess: boolean;
   readonly absenceKind: "vacation" | "sick_leave" | "personal_time" | null;
   readonly today: string;
@@ -1794,6 +1906,12 @@ export interface HisobotProfile {
   readonly todayUnitReport?: HisobotUnitReport | null;
   readonly coveredByReport?: boolean;
   readonly activityDraft?: HisobotActivityDraft | null;
+}
+
+export interface HisobotReportingDay {
+  readonly reportDate: string;
+  readonly forceRequired: boolean;
+  readonly required: boolean;
 }
 
 export interface AIReferentIncomingRegistry {
@@ -2003,6 +2121,10 @@ export interface TaskProposalWrite {
   readonly requestId: string;
   readonly authorUserId: string;
   readonly task: WorkspaceTaskCreateInput;
+}
+
+export interface TaskProposalContext {
+  readonly chairmanAuthorId: string | null;
 }
 
 export interface TaskProposalImportContext {
@@ -2252,6 +2374,8 @@ export interface ProjectHubProject {
   readonly managerUserId: string;
   readonly responsibleUserIds: readonly string[];
   readonly approverUserIds: readonly string[];
+  /** null/omitted: legacy route; []: chairman directly; otherwise sequential deputies. */
+  readonly paymentApproverUserIds?: readonly string[] | null;
   readonly startDate?: string | null;
   readonly endDate?: string | null;
   readonly budget: number;
@@ -2268,7 +2392,7 @@ export interface ProjectHubProject {
 export type ProjectHubProjectInput = Pick<ProjectHubProject,
   "code" | "title" | "description" | "managerUserId" | "responsibleUserIds" |
   "approverUserIds" | "startDate" | "endDate" | "budget" | "currency" |
-  "accessStatus" | "lifecycleStatus"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
+  "accessStatus" | "lifecycleStatus" | "paymentApproverUserIds"> & { readonly chatIconKey?: ChatAvatarIconKey | null };
 
 export interface ProjectHubWorkstream {
   readonly id: string;
@@ -2350,17 +2474,45 @@ export interface ProjectHubRequest {
 
 export interface ProjectHubOverview {
   readonly projects: readonly ProjectHubProject[];
+  readonly pagination?: ProjectHubPagination;
+  readonly portfolio?: ProjectHubPortfolioSummary;
+  readonly summaries?: readonly ProjectHubProjectSummary[];
+  readonly detailProjectId?: string | null;
+  readonly canImportDocuments?: boolean;
+  readonly canCreate?: boolean;
+  readonly canAdmin?: boolean;
+  readonly canWrite?: boolean;
   readonly workstreams: readonly ProjectHubWorkstream[];
   readonly items: readonly ProjectHubItem[];
   readonly requests: readonly ProjectHubRequest[];
 }
 
+export type {
+  ProjectHubPageOptions, ProjectHubPagination, ProjectHubPortfolioBudget,
+  ProjectHubPortfolioCounts, ProjectHubPortfolioDeadline, ProjectHubPortfolioMember,
+  ProjectHubPortfolioSummary,
+} from "./project-hub-page";
+
 export type TripStage = "launch" | "deputy_approval" | "manager_approval" | "hr" | "approved" | "rejected";
 export type TripStatus = "draft" | "running" | "needs_revision" | "approved" | "rejected" | "annulled";
 export type TripAction = "submit" | "approve" | "return" | "reject" | "resubmit" | "move" | "withdraw" | "annul" | "complete"
+  | "update_order_details"
   | "revise_order" | "approve_revision" | "complete_revision" | "cancel_revision";
 
-export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived";
+export interface TripCertificateMark {
+  readonly departurePlace: string;
+  readonly departureDate: string | null;
+  readonly arrivalPlace: string;
+  readonly arrivalDate: string | null;
+}
+
+export interface TripCertificateState {
+  readonly orderVersion: string;
+  readonly revision: number;
+  readonly marks: readonly TripCertificateMark[];
+}
+
+export type TripDocumentKind = "attachment" | "brief" | "brief-preview" | "order" | "order-preview" | "revision-brief" | "archived" | "certificate";
 
 export interface TripDocumentVersion {
   readonly id: string;
@@ -2422,6 +2574,8 @@ export interface TripRequest {
   readonly orderNumber?: string | null;
   readonly orderIssuedAt?: string | null;
   readonly hasOrderPdf?: boolean;
+  readonly hasTravelCertificate?: boolean;
+  readonly canEditTravelCertificate?: boolean;
   readonly stage: TripStage;
   readonly stageLabel: string;
   readonly status: TripStatus;
@@ -2549,7 +2703,10 @@ export interface PaymentRequestDetails {
 
 export interface PaymentProjectTargets {
   readonly budgetArticles?: readonly ProjectBudgetArticle[];
-  readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string }[];
+  readonly projects: readonly { readonly id: string; readonly code: string; readonly title: string;
+    readonly paymentApproverUserIds?: readonly string[] | null;
+    readonly accessStatus?: "open" | "closed";
+    readonly lifecycleStatus?: "active" | "completed" }[];
   readonly workstreams: readonly { readonly id: string; readonly projectId: string; readonly title: string }[];
   readonly items: readonly { readonly id: string; readonly projectId: string; readonly workstreamId: string;
     readonly kind: "task" | "event"; readonly title: string }[];
@@ -2565,6 +2722,8 @@ export interface ApprovalRequestSummary {
   readonly status: ApprovalStatus;
   readonly statusLabel: string;
   readonly routeVariant?: "subsidy" | null;
+  readonly paymentApprovalRoute?: readonly { readonly userId: string; readonly name: string }[] | null;
+  readonly paymentApprovalStep?: number;
   readonly activeNodeKeys: readonly string[];
   readonly activeStages: readonly ApprovalStage[];
   readonly stageLabel: string;
@@ -2613,6 +2772,58 @@ export interface WorkflowDefinition {
   readonly edges: readonly WorkflowEdgeDefinition[];
 }
 
+export type ApprovalArchiveStatus = "completed" | "cancelled" | "finished";
+
+export type ApprovalArchiveScope = "all" | "mine";
+
+export interface ArchivePage<T> {
+  readonly items: readonly T[];
+  readonly total: number;
+  readonly offset: number;
+}
+
+export type TripMapEntry = Pick<
+  TripRequest,
+  "id" | "number" | "status" | "destination" | "startDate" | "endDate" | "employeeIds"
+>;
+
+export interface PaymentArchiveYearTotal {
+  readonly year: number;
+  readonly status: "completed" | "cancelled";
+  readonly currency: string;
+  readonly amount: string;
+}
+
+export interface PaymentArchiveYears {
+  readonly currentYear: number;
+  readonly totals: readonly PaymentArchiveYearTotal[];
+}
+
+export interface ApprovalArchiveCounts {
+  readonly completed: number;
+  readonly cancelled: number;
+}
+
+export interface WorkspaceApprovalArchiveCounts {
+  readonly payments: ApprovalArchiveCounts;
+  readonly trips: ApprovalArchiveCounts;
+}
+
+export interface ApprovalRequestDetail {
+  readonly request: ApprovalRequestSummary;
+  readonly attachments: readonly WorkspaceAttachment[];
+}
+
+export interface ApprovalRequestLink {
+  readonly id: string;
+  readonly title: string;
+  readonly number: string;
+  readonly statusLabel: string;
+  readonly stageLabel: string;
+  readonly calendarEventId?: string | null;
+  readonly details: Pick<PaymentRequestDetails, "projectId" | "workstreamId" | "projectItemId">;
+}
+
 export interface WorkspaceBootstrap {
   readonly personalPreferences: PersonalPreferences;
   readonly currentUser: WorkspacePerson;
@@ -2621,13 +2832,17 @@ export interface WorkspaceBootstrap {
   /** Older APIs omit this capability, so bulk invitations remain hidden. */
   readonly canInviteCalendarAudience?: boolean;
   readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
   readonly chats: readonly ChatSummary[];
+  readonly messageHistoryPaged?: boolean;
   readonly messages: readonly ChatMessage[];
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];

@@ -1,6 +1,8 @@
 """Exact monetary strings; project plans and actual expense remain separate."""
 
 import re
+from datetime import datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 from pydantic import Field, field_validator
@@ -33,8 +35,28 @@ class ExpenseTotal(HubModel):
     amount: str
 
 
+class ProjectBudgetPlan(HubModel):
+    budget: int = Field(ge=0, le=9_007_199_254_740_991, strict=True)
+    currency: Literal["UZS", "USD", "EUR"]
+
+
+class ProjectBudgetPlanWrite(ProjectBudgetPlan):
+    expected: ProjectBudgetPlan
+
+
+class ProjectBudgetChange(HubModel):
+    id: UUID
+    actor_name: str
+    created_at: datetime
+    before: ProjectBudgetPlan
+    after: ProjectBudgetPlan
+
+
 class ProjectBudgetResponse(HubModel):
     project_id: str
+    plan: ProjectBudgetPlan
+    can_edit_plan: bool
+    changes: list[ProjectBudgetChange]
     articles: list[BudgetArticleResponse]
     actual_by_currency: list[ExpenseTotal]
     remaining_project_amount: str

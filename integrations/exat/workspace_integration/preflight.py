@@ -30,8 +30,9 @@ def check_document(
     from src.outgoing.facsimile import (  # type: ignore[import-not-found]
         _convert_docx_to_pdf,
         _prepare_signature_image,
-        _signature_placement,
     )
+
+    from .sign_only import signature_page_placements
 
     with TemporaryDirectory(prefix="referent-check-pages-") as temporary:
         folder = Path(temporary)
@@ -49,18 +50,13 @@ def check_document(
                 image_folder.mkdir()
                 image = _prepare_signature_image(signature, image_folder)
                 try:
-                    for number in range(len(document)):
-                        if len(document[number].get_text().strip()) < 30:
-                            raise ValueError("Empty page")
-                        with fitz.open() as page:
-                            page.insert_pdf(document, from_page=number, to_page=number)
-                            _signature_placement(
-                                page,
-                                image,
-                                facsimile.signature_width_points,
-                                facsimile.signature_vertical_offset_points,
-                                reviewer_name=reviewer["name"],
-                            )
+                    signature_page_placements(
+                        document,
+                        image,
+                        reviewer["name"],
+                        facsimile.signature_width_points,
+                        facsimile.signature_vertical_offset_points,
+                    )
                 except ValueError:
                     continue
                 passed.append(reviewer["key"])

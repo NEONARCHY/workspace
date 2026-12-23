@@ -21,6 +21,41 @@ GrantStatus = Literal[
 ]
 
 
+class GrantRegistry(ApiModel):
+    stage: Literal["planned", "submitted", "ongoing", "rejected"] | None = None
+    donor: str = Field(default="", max_length=240)
+    country: str = Field(default="", max_length=120)
+    budget_amount: str | None = Field(
+        default=None, pattern=r"^(0|[1-9][0-9]{0,14})(\.[0-9]{1,2})?$", max_length=18,
+    )
+    budget_currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
+    submission_due_at: datetime | None = None
+
+    @field_validator("donor", "country")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("submission_due_at")
+    @classmethod
+    def aware_deadline(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Укажите часовой пояс срока подачи")
+        return value
+
+
+class GrantRegistryWrite(GrantRegistry):
+    expected_revision: int = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=2000)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str) -> str:
+        if len(value.strip()) < 3:
+            raise ValueError("Укажите причину изменения реестра")
+        return value.strip()
+
+
 class GrantFields(ApiModel):
     title: str = Field(min_length=3, max_length=240)
     description: str = Field(default="", max_length=12000)
@@ -120,19 +155,22 @@ class GrantDeadlineRequest(ApiModel):
 
 
 class GrantSummary(ApiModel):
+    registry: GrantRegistry | None = None
     id: str
     title: str
     description: str
     author_user_id: str | None
     initiator_user_id: str
-    workflow_version: Literal[1, 2]
+    workflow_version: Literal[1, 2, 3]
     launch_approved_at: datetime | None
     launch_approved_by_user_id: str | None
     assignee_id: str
     co_assignee_ids: list[str]
-    leader_user_id: str
-    chair_user_id: str
-    due_at: datetime
+    leader_user_id: str | None
+    chair_user_id: str | None
+    historical_participant_names: dict[str, str] | None = None
+    # Preserve the string contract for older desktop clients without inventing a date.
+    due_at: datetime | Literal[""]
     status: GrantStatus
     revision: int
     checklist: list[GrantChecklistItem]

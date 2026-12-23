@@ -1,9 +1,10 @@
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { Input } from "./WorkspaceInput";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type {
-  EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage, WorkspaceDepartment, WorkspacePerson,
+  DocumentRegistryDirection, EdoIncomingDetail, EdoIncomingFilter, EdoIncomingLetter, EdoIncomingPage,
+  WorkspaceDepartment, WorkspacePerson,
 } from "@yuksalish/contracts";
 import {
   addEdoIncomingAssignment, completeEdoIncomingLetter, downloadEdoIncomingAttachment,
@@ -14,6 +15,7 @@ import { Tab, TabList } from "@fluentui/react-components";
 import { IncomingDocumentsView } from "./IncomingDocumentsView";
 import { EdoIncomingAccess, edoVisibilityLabels } from "./EdoIncomingAccess";
 import { WorkspaceSelect } from "./WorkspaceSelect";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import type { FileViewerSource } from "./FileViewer";
 import { fileViewerKind } from "./file-viewer-kind";
 
@@ -51,11 +53,29 @@ interface IncomingLettersViewProps {
   readonly canEdit: boolean;
   readonly focusLetterId?: number;
   readonly canManageAccess?: boolean;
+  readonly manualRegistry?: boolean;
+  readonly canRegister?: boolean;
   readonly onOpenTask?: (taskId: string) => Promise<void>;
 }
 
 export function IncomingLettersView(props: IncomingLettersViewProps) {
   const [source, setSource] = useState<"workspace" | "edo">(() => props.focusLetterId ? "edo" : "workspace");
+  const [direction, setDirection] = useState<DocumentRegistryDirection>("incoming");
+  const registryId = useId();
+  if (props.manualRegistry) return <div className="incoming-workspace incoming-workspace--manual">
+    <TabList className="incoming-workspace-tabs" aria-label="Журналы документооборота" selectedValue={direction}
+      onTabSelect={(_, data) => setDirection(data.value === "outgoing" ? "outgoing" : "incoming")}>
+      <Tab id={`${registryId}-incoming-tab`} aria-controls={`${registryId}-incoming-panel`} value="incoming">Входящие</Tab>
+      <Tab id={`${registryId}-outgoing-tab`} aria-controls={`${registryId}-outgoing-panel`} value="outgoing">Исходящие</Tab>
+    </TabList>
+    {(["incoming", "outgoing"] as const).map(tab =>
+      <div className="incoming-workspace-panel" key={tab} id={`${registryId}-${tab}-panel`} role="tabpanel"
+        aria-labelledby={`${registryId}-${tab}-tab`} hidden={direction !== tab}>
+        {direction === tab ? <IncomingDocumentsView token={props.token} people={props.people} departments={props.departments}
+          onOpenTask={props.onOpenTask} direction={tab} canRegister={props.canRegister} /> : null}
+      </div>
+    )}
+  </div>;
   return <div className="incoming-workspace">
     <TabList className="incoming-workspace-tabs" aria-label="Источник входящих писем" selectedValue={source}
       onTabSelect={(_, data) => setSource(data.value === "edo" ? "edo" : "workspace")}>
@@ -234,9 +254,9 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
     <EdoIncomingAccess token={token} people={people} />
   </section>;
 
-  return <section className="workspace-view edo-incoming" aria-label="Входящие письма">
-    <header className="edo-incoming-header">
-      <div><p className="edo-incoming-eyebrow">Документооборот · поручения</p><h1>Входящие письма</h1>
+  return <section className="workspace-view workspace-queue edo-incoming" aria-label="Входящие письма">
+    <WorkspaceSectionHeader motif="messages" className="edo-incoming-header">
+      <div><h1>Входящие письма</h1>
         <p>{edoVisibilityLabels[registry?.visibility ?? "assigned"]}. Выполнение передаётся обратно в ЭДО.</p></div>
       <div className="edo-access-actions">
       {canManageAccess ? <button type="button" className="edo-incoming-secondary" onClick={() => setManagingAccess(true)}>Доступ к письмам</button> : null}
@@ -244,7 +264,7 @@ export function LegacyIncomingLettersView({ token, people, currentUserId, canEdi
         void refreshList(); if (selectedId !== undefined) void refreshDetail(selectedId);
       }} disabled={loading || detailLoading}>Обновить</button>
       </div>
-    </header>
+    </WorkspaceSectionHeader>
     <div className="edo-incoming-summary" aria-live="polite">
       <span><strong>{registry?.meta.total ?? "—"}</strong> найдено писем</span>
       <span><strong>{registry?.deadline_timezone_verified ? overdueOnPage : "—"}</strong> просрочено на этой странице</span>

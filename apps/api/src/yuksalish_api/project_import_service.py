@@ -25,12 +25,16 @@ from .project_import_schemas import (
     ImportContent,
     ImportDocument,
     ImportIssue,
+    ImportProject,
     ImportPublish,
     ImportResponse,
     ImportReview,
     ImportSource,
+    ManualImportPublish,
 )
 from .repository import WorkspaceRepositoryError
+from .saas_policy import tenant_can_write, tenant_is_saas
+from .settings import Settings, get_settings
 from .tables import audit_events, users
 from .tables import project_document_imports as imports
 
@@ -293,6 +297,52 @@ async def publish_import(
                         project_id=project_id, published_request=payload.model_dump(mode="json"))
 
 
+async def publish_manual_import(
+    connection: AsyncConnection, user: AuthenticatedUser, import_id: UUID,
+    payload: ManualImportPublish,
+) -> ImportResponse:
+    row = await require_import(connection, user, import_id, lock=True)
+    await ensure_module_action(connection, user, "project_hub", "create")
+    if row["created_by_user_id"] != user.id or user.role not in {"manager", "admin", "superadmin"}:
+        raise WorkspaceRepositoryError(403, "Only the authorized author can publish")
+    if user.role == "manager" and payload.manager_user_id != str(user.id):
+        raise WorkspaceRepositoryError(403, "A manager can publish only their own project")
+    publication = ImportPublish.model_validate(payload.model_dump(exclude={"project"}))
+    try:
+        project = ProjectHubWrite(
+            **payload.project.model_dump(),
+            manager_user_id=publication.manager_user_id,
+            responsible_user_ids=publication.responsible_user_ids,
+            access_status=publication.access_status,
+        )
+    except ValueError as error:
+        raise WorkspaceRepositoryError(422, str(error)) from error
+    content = ImportContent(project=ImportProject(
+        title=project.title, code=project.code, description=project.description,
+        start_date=project.start_date, end_date=project.end_date,
+        budget=str(project.budget), currency=project.currency,
+    )).model_dump(mode="json")
+    published = publication.model_dump(mode="json")
+    if row["state"] == "published":
+        if row["published_request"] != published or row["content"] != content:
+            raise WorkspaceRepositoryError(409, "This draft was already published with other data")
+        return response(row)
+    if row["state"] != "draft" or row["revision"] != payload.expected_revision:
+        raise WorkspaceRepositoryError(409, "Reload the private draft before publishing")
+    if not documents(row):
+        raise WorkspaceRepositoryError(422, "Add at least one source document")
+    created = await save_project(connection, user, project)
+    project_id = UUID(created.id)
+    await connection.execute(insert(audit_events).values(
+        id=uuid4(), actor_user_id=user.id, action="project_import.published_manually",
+        target_type="project_import", target_id=import_id,
+        details={"projectId": created.id, "revision": row["revision"]},
+        created_at=datetime.now(UTC),
+    ))
+    return await change(connection, import_id, row["revision"], state="published",
+                        project_id=project_id, content=content, published_request=published)
+
+
 async def analyze_documents(
     row: RowMapping, storage: ObjectStorage, api_key: str,
 ) -> ImportContent:
@@ -346,7 +396,13 @@ async def analyze_documents(
 
 async def process_next_import(
     engine: AsyncEngine, storage: ObjectStorage, api_key: str,
+    *, settings: Settings | None = None,
 ) -> bool:
+    runtime_settings = settings or get_settings()
+    # This private AI integration is unavailable to every SaaS tenant, including
+    # active subscriptions. Do not claim work or disclose documents to a model.
+    if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+        return False
     now, lease_id = datetime.now(UTC), uuid4()
     async with engine.begin() as connection:
         row = (await connection.execute(select(imports).where(or_(
@@ -376,10 +432,14 @@ async def process_next_import(
                 role=person["role"], department_id=person["department_id"],
             )
             await ensure_module_action(connection, actor, "project_hub", "create")
+        if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+            return False
         content = await asyncio.wait_for(analyze_documents(row, storage, api_key), timeout=180)
     except (ValueError, HTTPException, httpx.HTTPError, ObjectStorageError, TimeoutError):
         # Do not persist model bodies, document text, URLs or credentials in an error.
         failure = "Анализ не завершён. Проверьте формат документов и настройку ИИ; повторите."
+    if tenant_is_saas(runtime_settings) or not tenant_can_write(runtime_settings):
+        return False
     async with engine.begin() as connection:
         await connection.execute(update(imports).where(
             imports.c.id == row["id"], imports.c.lease_id == lease_id,

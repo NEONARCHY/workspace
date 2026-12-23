@@ -11,3 +11,35 @@ export function scrollToLatest(pane: HTMLElement, animate: boolean): void {
     pane.scrollTop = pane.scrollHeight;
   }
 }
+
+export interface MessageScrollAnchor {
+  readonly id: string;
+  readonly offset: number;
+}
+
+function messageAnchorElement(row: HTMLElement): HTMLElement {
+  return row.querySelector<HTMLElement>("[data-message-id]") ?? row;
+}
+
+/** Record a visible surviving message before the window evicts either edge. */
+export function captureMessageAnchor(pane: HTMLElement, retainedIds?: ReadonlySet<string>): MessageScrollAnchor | undefined {
+  const bounds = pane.getBoundingClientRect();
+  let nearest: MessageScrollAnchor | undefined;
+  for (const row of pane.querySelectorAll<HTMLElement>("[data-message-row-id]")) {
+    const id = row.dataset.messageRowId;
+    if (!id || (retainedIds && !retainedIds.has(id))) continue;
+    const rect = messageAnchorElement(row).getBoundingClientRect();
+    const anchor = { id, offset: rect.top - bounds.top };
+    if (rect.bottom > bounds.top && rect.top < bounds.bottom) return anchor;
+    if (!nearest || Math.abs(anchor.offset) < Math.abs(nearest.offset)) nearest = anchor;
+  }
+  return nearest;
+}
+
+export function restoreMessageAnchor(pane: HTMLElement, anchor: MessageScrollAnchor): boolean {
+  const row = pane.querySelector<HTMLElement>(`[data-message-row-id="${CSS.escape(anchor.id)}"]`);
+  if (!row) return false;
+  const offset = messageAnchorElement(row).getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  pane.scrollTop += offset - anchor.offset;
+  return true;
+}

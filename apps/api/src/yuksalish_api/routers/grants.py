@@ -6,7 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncConnection
 from starlette.datastructures import UploadFile
 
-from .. import grant_service
+from .. import grant_registry_service, grant_service
 from ..access_control import ensure_module_action
 from ..auth import AuthenticatedUser, require_user
 from ..database import get_connection
@@ -24,6 +24,7 @@ from ..grant_schemas import (
     GrantCreate,
     GrantDetail,
     GrantEdit,
+    GrantRegistryWrite,
     GrantReviewersWrite,
     GrantSettings,
     GrantSettingsWrite,
@@ -186,6 +187,23 @@ async def action(
 ) -> GrantDetail:
     try:
         result = await grant_service.act_on_grant(connection, user, grant_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise HTTPException(error.status_code, error.detail) from error
+    await connection.commit()
+    await _publish(request, result)
+    return result
+
+
+@router.put("/{grant_id}/registry", response_model=GrantDetail)
+async def update_registry(
+    grant_id: UUID,
+    payload: GrantRegistryWrite,
+    user: User,
+    connection: Connection,
+    request: Request,
+) -> GrantDetail:
+    try:
+        result = await grant_registry_service.update_registry(connection, user, grant_id, payload)
     except WorkspaceRepositoryError as error:
         raise HTTPException(error.status_code, error.detail) from error
     await connection.commit()

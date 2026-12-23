@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -32,6 +32,7 @@ from .tables import (
     workspace_projects,
 )
 from .workspace_schemas import (
+    CHAT_MESSAGE_PREVIEW_LENGTH,
     AddChatMembersRequest,
     ChatMemberResponse,
     ChatMessageResponse,
@@ -43,6 +44,7 @@ from .workspace_schemas import (
     ForwardedContentResponse,
     MessageReactionRequest,
     MessageReactionResponse,
+    MessageReadReceiptResponse,
     PinMessageRequest,
     SendMessageRequest,
     SetChatMemberRequest,
@@ -108,9 +110,12 @@ def member_permissions(member: Record) -> ChatPermissions:
     return ChatPermissions.model_validate(member["permissions"] or {})
 
 
-def can_manage_messages(chat: Record, member: Record) -> bool:
-    permissions = member_permissions(member)
-    return permissions.manage_messages or (chat["kind"] == "direct" and permissions.send_messages)
+def can_manage_messages(kind: str, permissions: ChatPermissions) -> bool:
+    return permissions.manage_messages or (kind == "direct" and permissions.send_messages)
+
+
+def can_pin_messages(kind: str, permissions: ChatPermissions, *, is_member: bool) -> bool:
+    return (is_member and kind != "direct") or can_manage_messages(kind, permissions)
 
 
 def can_edit_chat_avatar(chat: Record, member: Record, user_id: UUID) -> bool:
@@ -167,6 +172,7 @@ async def chat_access(
             "user_id": user.id,
             "member_role": "member",
             "permissions": permissions.model_dump(),
+            "implicit_membership": True,
         })
     # Workspace-level admins are not implicitly members of a private conversation.
     left_context = (chat is not None and chat["context_type"] is not None
@@ -180,7 +186,7 @@ async def chat_access(
     if chat["context_type"] == "grant":
         from .grant_service import access_grant
 
-        await access_grant(connection, user, chat["context_id"])
+        await access_grant(connection, user, chat["context_id"], participant_only=True)
     return chat, member
 
 
@@ -321,21 +327,25 @@ async def chat_summary(
     latest = (
         (
             await connection.execute(
-                select(messages)
+                select(
+                    messages.c.created_at,
+                    messages.c.zoom_meeting_id,
+                    func.left(messages.c.body, CHAT_MESSAGE_PREVIEW_LENGTH).label("body"),
+                )
                 .where(
                     messages.c.chat_id == chat_id,
                     messages.c.deleted_at.is_(None),
                     message_access_filter(membership, user.id),
                 )
-                .order_by(messages.c.created_at.desc())
+                .order_by(messages.c.created_at.desc(), messages.c.id.desc())
                 .limit(1)
             )
         )
         .mappings()
         .first()
     )
-    unread = await connection.scalar(
-        select(func.count())
+    unread_messages = (
+        select(messages.c.id)
         .select_from(
             message_receipts.join(messages, messages.c.id == message_receipts.c.message_id)
         )
@@ -347,6 +357,10 @@ async def chat_summary(
             message_receipts.c.read_at.is_(None),
         )
     )
+    unread, first_unread = (await connection.execute(select(
+        unread_messages.with_only_columns(func.count()).scalar_subquery(),
+        unread_messages.order_by(messages.c.created_at, messages.c.id).limit(1).scalar_subquery(),
+    ))).one()
     preview = (
         "Сообщений пока нет"
         if latest is None
@@ -382,7 +396,9 @@ async def chat_summary(
         permissions=member_permissions(membership),
         preview=preview,
         unread=int(unread or 0),
+        first_unread_message_id=str(first_unread) if first_unread is not None else None,
         time=chat["updated_at"].astimezone(ZoneInfo("Asia/Tashkent")).strftime("%d.%m %H:%M"),
+        last_message_at=latest["created_at"] if latest is not None else None,
     )
 
 
@@ -885,7 +901,7 @@ async def message_detail_maps(
 
 
 async def reply_quote_map(
-    connection: AsyncConnection, user: AuthenticatedUser, rows: list[Record],
+    connection: AsyncConnection, user: AuthenticatedUser, rows: Sequence[Record],
 ) -> dict[UUID, Any]:
     """Do not leak an older message through a reply after restricted-history join."""
     parent_ids = {row["reply_to_message_id"] for row in rows if row.get("reply_quote")}
@@ -905,7 +921,7 @@ async def reply_quote_map(
 
 
 async def forward_detail_map(
-    connection: AsyncConnection, user: AuthenticatedUser, rows: list[Record],
+    connection: AsyncConnection, user: AuthenticatedUser, rows: Sequence[Record],
 ) -> dict[UUID, ForwardedContentResponse]:
     forwarded = {row["id"]: row["forwarded"] for row in rows if row.get("forwarded")}
     feed_ids = {UUID(value["post_id"]) for value in forwarded.values() if value["kind"] == "feed"}
@@ -925,6 +941,48 @@ async def forward_detail_map(
             })
         result[message_id] = content
     return result
+
+
+async def load_message_readers(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    chat_id: UUID,
+    message_id: UUID,
+) -> list[MessageReadReceiptResponse]:
+    _, member = await chat_access(connection, user, chat_id)
+    created_at = await connection.scalar(select(messages.c.created_at).where(
+        messages.c.id == message_id,
+        messages.c.chat_id == chat_id,
+        messages.c.author_user_id == user.id,
+        messages.c.deleted_at.is_(None),
+        messages.c.system_kind.is_(None),
+        message_access_filter(member, user.id),
+    ))
+    if created_at is None or member.get("implicit_membership"):
+        raise WorkspaceRepositoryError(404, "Сообщение не найдено")
+
+    rows = (await connection.execute(
+        select(message_receipts.c.user_id, users.c.full_name, message_receipts.c.read_at)
+        .join(users, users.c.id == message_receipts.c.user_id)
+        .join(chat_members, and_(
+            chat_members.c.user_id == message_receipts.c.user_id,
+            chat_members.c.chat_id == chat_id,
+        ))
+        .where(
+            message_receipts.c.message_id == message_id,
+            message_receipts.c.user_id != user.id,
+            message_receipts.c.read_at.is_not(None),
+            or_(chat_members.c.history_visible_from.is_(None),
+                chat_members.c.history_visible_from <= created_at),
+        )
+        .order_by(message_receipts.c.read_at.desc(), message_receipts.c.user_id)
+    )).all()
+    return [
+        MessageReadReceiptResponse(
+            user_id=str(row.user_id), name=row.full_name, read_at=row.read_at,
+        )
+        for row in rows
+    ]
 
 
 async def read_message_ids(
@@ -958,6 +1016,7 @@ def message_response(
     *,
     can_send: bool = True,
     can_pin: bool = False,
+    can_delete_others: bool = False,
     reactions: list[MessageReactionResponse] | None = None,
     pin: Record | None = None,
     forwarded: ForwardedContentResponse | None = None,
@@ -973,9 +1032,7 @@ def message_response(
         entities=[] if redacted else (row.get("entities") or []),
         reply_quote=None if deleted else reply_quote,
         pin_protected=protected,
-        pin_hidden_for_me=bool(
-            pin and not protected and pin.get("dismissed_pin_at") == pin["pinned_at"]
-        ),
+        pin_hidden_for_me=pin_hidden_for_user(pin),
         can_unpin_for_self=bool(pin) and not deleted and not protected,
         can_unpin_for_all=bool(pin) and not deleted and not protected and can_pin,
         id=str(row["id"]),
@@ -1006,7 +1063,7 @@ def message_response(
         and can_send
         and datetime.now(UTC) < row["created_at"] + timedelta(hours=24),
         can_delete=not protected and not deleted and row["system_kind"] is None and (
-            own or user.role in {"admin", "superadmin"} or can_pin
+            own or user.role in {"admin", "superadmin"} or can_delete_others
         ),
         reactions=[] if deleted else (reactions or []),
         is_pinned=not deleted and pin is not None,
@@ -1018,6 +1075,47 @@ def message_response(
     )
 
 
+def pin_hidden_for_user(pin: Record | None) -> bool:
+    return bool(
+        pin and pin["pinned_at"] is not None
+        and not (pin.get("protected") or is_executive_leader(pin.get("pinner_title")))
+        and pin.get("dismissed_pin_at") == pin["pinned_at"]
+    )
+
+
+async def messages_with_details(
+    connection: AsyncConnection,
+    user: AuthenticatedUser,
+    rows: Sequence[Record],
+    chat: Record,
+    member: Record,
+) -> list[ChatMessageResponse]:
+    message_ids = [row["id"] for row in rows]
+    reactions, pins = await message_detail_maps(connection, user, message_ids)
+    forwards = await forward_detail_map(connection, user, rows)
+    read_ids = await read_message_ids(connection, user, message_ids)
+    invitations = await invitation_detail_map(connection, user, rows)
+    quotes = await reply_quote_map(connection, user, rows)
+    permissions = member_permissions(member)
+    can_pin = can_pin_messages(
+        chat["kind"], permissions, is_member=not member.get("implicit_membership", False)
+    )
+    can_delete_others = can_manage_messages(chat["kind"], permissions)
+    return [message_response(
+        row,
+        user,
+        can_send=permissions.send_messages,
+        can_pin=can_pin,
+        can_delete_others=can_delete_others,
+        reactions=reactions.get(row["id"]),
+        pin=pins.get(row["id"]),
+        forwarded=forwards.get(row["id"]),
+        read_by_recipient=row["id"] in read_ids,
+        zoom_invitation=invitations.get(row["id"]),
+        reply_quote=quotes.get(row["id"]),
+    ) for row in rows]
+
+
 async def message_with_details(
     connection: AsyncConnection,
     user: AuthenticatedUser,
@@ -1027,23 +1125,7 @@ async def message_with_details(
 ) -> ChatMessageResponse:
     if not message_visible_to_member(row, member):
         raise WorkspaceRepositoryError(404, "Сообщение не найдено")
-    reactions, pins = await message_detail_maps(connection, user, [row["id"]])
-    forwards = await forward_detail_map(connection, user, [row])
-    read_ids = await read_message_ids(connection, user, [row["id"]])
-    invitations = await invitation_detail_map(connection, user, [row])
-    quotes = await reply_quote_map(connection, user, [row])
-    return message_response(
-        row,
-        user,
-        can_send=member_permissions(member).send_messages,
-        can_pin=can_manage_messages(chat, member),
-        reactions=reactions.get(row["id"]),
-        pin=pins.get(row["id"]),
-        forwarded=forwards.get(row["id"]),
-        read_by_recipient=row["id"] in read_ids,
-        zoom_invitation=invitations.get(row["id"]),
-        reply_quote=quotes.get(row["id"]),
-    )
+    return (await messages_with_details(connection, user, [row], chat, member))[0]
 
 
 async def respond_zoom_invitation(
@@ -1289,6 +1371,10 @@ async def set_message_pin(
     message_id: UUID,
     payload: PinMessageRequest,
 ) -> ChatMessageResponse:
+    chat_id = await connection.scalar(select(messages.c.chat_id).where(messages.c.id == message_id))
+    if chat_id is None:
+        raise WorkspaceRepositoryError(404, "Сообщение не найдено")
+    chat, member = await chat_access(connection, user, chat_id, lock=True)
     row = (
         (await connection.execute(select(messages).where(messages.c.id == message_id)))
         .mappings()
@@ -1296,7 +1382,6 @@ async def set_message_pin(
     )
     if row is None or row["deleted_at"] is not None or row["system_kind"] is not None:
         raise WorkspaceRepositoryError(404, "Сообщение не найдено")
-    chat, member = await chat_access(connection, user, row["chat_id"], lock=True)
     if not message_visible_to_member(row, member):
         raise WorkspaceRepositoryError(404, "Сообщение не найдено")
     _, pins = await message_detail_maps(connection, user, [message_id])
@@ -1319,7 +1404,11 @@ async def set_message_pin(
             )
         )
     else:
-        if not can_manage_messages(chat, member):
+        if not can_pin_messages(
+            chat["kind"],
+            member_permissions(member),
+            is_member=not member.get("implicit_membership", False),
+        ):
             raise WorkspaceRepositoryError(403, "Нет права управлять закрепами для всех")
         if payload.pinned:
             if existing is None:
@@ -1392,8 +1481,11 @@ async def change_message(
     _, pins = await message_detail_maps(connection, user, [message_id])
     if deleting and pins.get(message_id, {}).get("protected"):
         raise WorkspaceRepositoryError(403, "Закреплённое председателем сообщение нельзя удалить")
-    may_moderate = user.role in {"admin", "superadmin"} or can_manage_messages(chat, member)
-    response = message_response(row, user, can_send=member_permissions(member).send_messages)
+    permissions = member_permissions(member)
+    may_moderate = user.role in {"admin", "superadmin"} or can_manage_messages(
+        chat["kind"], permissions
+    )
+    response = message_response(row, user, can_send=permissions.send_messages)
     if (deleting and not (response.own or may_moderate)) or (
         not deleting and not response.can_edit
     ):

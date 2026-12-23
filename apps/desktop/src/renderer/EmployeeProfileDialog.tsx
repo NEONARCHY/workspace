@@ -1,3 +1,4 @@
+import { formatRussianDate } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { DossierProfileEntry } from "./DossierProfileEntry";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -39,7 +40,6 @@ import type {
   EmployeeEfficiency,
   WorkspacePerson,
 } from "@yuksalish/contracts";
-import { SlidingSegmented } from "./SlidingSegmented";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { employeeDisplayName } from "./employee-display-name";
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
@@ -93,7 +93,7 @@ function groupRewards(rewards: readonly EmployeeReward[], catalog: readonly Empl
 }
 
 function issuedAt(value: string) {
-  return new Date(value).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+  return formatRussianDate(new Date(value), { day: "numeric", month: "long", year: "numeric" });
 }
 
 function countLabel(value: number, forms: readonly [string, string, string]): string {
@@ -506,7 +506,7 @@ export function EmployeeProfileDialog({
     if (!open || !profile) return;
     return prewarmRecognitionArtwork([
       ...profile.achievements.filter((item) => item.unlocked).slice(-4).map((item) => item.iconKey),
-      ...profile.rewards.map((item) => item.iconKey), ...profile.achievements.map((item) => item.iconKey),
+      ...profile.rewards.slice(0, 3).map((item) => item.iconKey),
     ]);
   }, [open, profile]);
 
@@ -693,7 +693,7 @@ export function EmployeeProfileDialog({
                 </header>
                 {chatError?.userId === profile.person.id ? <WorkspaceNotice tone="error" className="employee-profile-chat-error" role="alert">{chatError.message}</WorkspaceNotice> : null}
 
-                <SlidingSegmented as="nav" className="employee-profile-tabs employee-scope-switch" aria-label="Навигация по профилю">
+                <nav className="employee-profile-tabs employee-scope-switch" aria-label="Навигация по профилю">
                   {(["overview", "rewards", "achievements"] as const).map((key) => <button
                     type="button"
                     key={key}
@@ -702,11 +702,11 @@ export function EmployeeProfileDialog({
                     aria-controls={`employee-profile-${key}`}
                     onClick={() => navigateTo(key)}
                   >{{ overview: "Обзор", rewards: "Награды", achievements: "Достижения" }[key]}</button>)}
-                </SlidingSegmented>
+                </nav>
               </div>
 
               <section ref={overviewRef} id="employee-profile-overview" className="employee-profile-overview" aria-label="Обзор">
-                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>с {new Date(`${profile.employmentDate}T00:00:00`).toLocaleDateString("ru-RU")}</small> : null}</article>
+                <article><span>Стаж работы</span><strong>{serviceLabel(profile)}</strong>{profile.employmentDate ? <small>с {formatRussianDate(new Date(`${profile.employmentDate}T00:00:00`))}</small> : null}</article>
                 <article><span>Активные задачи</span><strong>{profile.activeTaskCount == null ? "Скрыто" : profile.activeTaskCount}</strong><small>{profile.activeTaskCountVisible ? "Видно всем сотрудникам" : "Видимость отключена администратором"}</small></article>
                 <article><span>Награды коллег</span><strong>{profile.rewards.length}</strong><small>{rewardGroups.length} видов · выдаются сотрудниками</small></article>
                 <article className="employee-profile-efficiency" aria-busy={efficiencyLoading}>

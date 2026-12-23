@@ -1,3 +1,4 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Button } from "@fluentui/react-components";
 import { Attach20Regular, CheckmarkCircle20Regular, Clock20Regular, Document20Regular, DismissCircle20Regular, Send20Regular } from "@fluentui/react-icons";
@@ -29,9 +30,10 @@ export function IncomingDocumentStatus({ status }: { readonly status?: TaskStatu
   </span>;
 }
 
-export function IncomingDocumentExecution({ token, detail, people, now, onSaved }: {
+export function IncomingDocumentExecution({ token, detail, people, now, onSaved, readOnly = false }: {
   readonly token: string; readonly detail: IncomingDocumentDetail; readonly people: readonly WorkspacePerson[];
   readonly now: number; readonly onSaved: (detail: IncomingDocumentDetail) => void;
+  readonly readOnly?: boolean;
 }) {
   const execution = detail.document.execution;
   const data = detail.executionDetail;
@@ -44,6 +46,9 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved 
   const lock = useRef(false);
   if (!execution) return null;
   const locked = busy || uncertain;
+  const canSubmit = Boolean(data?.canSubmit && !readOnly);
+  const canAccept = Boolean(data?.canAccept && !readOnly);
+  const canReturn = Boolean(data?.canReturn && !readOnly);
   const refresh = async () => {
     const current = await loadIncomingDocument(token, detail.document.id);
     onSaved(current);
@@ -51,7 +56,7 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved 
   };
   // A failed write can have committed. Re-read explicitly before enabling another write.
   const mutate = async (action: () => Promise<unknown>) => {
-    if (lock.current || uncertain) return false;
+    if (lock.current || uncertain || readOnly) return false;
     lock.current = true; setBusy(true); setError("");
     try {
       await action();
@@ -93,12 +98,12 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved 
         {data.resultText ? <p className="incoming-result-text">{data.resultText}</p>
           : <p className="incoming-document-help">Результат ещё не представлен.</p>}
         <AttachmentPanel title="Материалы исполнения" attachments={data.files}
-          canUpload={data.canSubmit && !locked}
+          canUpload={canSubmit && !locked}
           onLoad={(file, signal) => downloadWorkspaceAttachment(token, file.id, signal)}
           onDownload={file => setPreview(file)} onUpload={async files => {
             await mutate(async () => { for (const file of files) await uploadWorkspaceAttachment(token, "task", execution.taskId, file); });
           }} />
-        {data.canSubmit ? <form className="incoming-result-form" onSubmit={event => {
+        {canSubmit ? <form className="incoming-result-form" onSubmit={event => {
           event.preventDefault(); if (draft.trim()) void mutate(() => submitWorkspaceTaskResult(token, execution.taskId, draft.trim()));
         }}>
           <label htmlFor={`incoming-result-${detail.document.id}`}>Отчёт об исполнении</label>
@@ -106,10 +111,10 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved 
             value={draft} disabled={locked} onChange={event => setDraft(event.target.value)} placeholder="Что сделано и какой результат получен" />
           <Button type="submit" appearance="primary" icon={<Send20Regular />} disabled={locked || !draft.trim()}>Отправить на проверку</Button>
         </form> : null}
-        {data.canAccept || data.canReturn ? <div className="incoming-document-actions">
-          {data.canAccept ? <Button appearance="primary" disabled={locked} icon={<CheckmarkCircle20Regular />}
+        {canAccept || canReturn ? <div className="incoming-document-actions">
+          {canAccept ? <Button appearance="primary" disabled={locked} icon={<CheckmarkCircle20Regular />}
             onClick={() => void mutate(() => acceptWorkspaceTaskResult(token, execution.taskId))}>Принять результат</Button> : null}
-          {data.canReturn ? <Button disabled={locked} onClick={() => setReturnOpen(true)}>На доработку</Button> : null}
+          {canReturn ? <Button disabled={locked} onClick={() => setReturnOpen(true)}>На доработку</Button> : null}
         </div> : null}
       </section>
     ) : <WorkspaceNotice>Для просмотра результата и материалов нужен доступ к поручению в разделе «Задачи».</WorkspaceNotice>}
@@ -124,14 +129,14 @@ export function IncomingDocumentExecution({ token, detail, people, now, onSaved 
     <div className="incoming-responsibility">
       <div><small>Ответственный</small>{person(execution.assigneeId, execution.assigneeName)}</div>
       <div className={isTaskOverdue(execution, now) ? "incoming-deadline incoming-deadline--overdue" : "incoming-deadline"}>
-        <small>Срок исполнения</small><strong>{(execution.dueAt ? new Date(execution.dueAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" }) : "Не указан")}</strong>
+        <small>Срок исполнения</small><strong>{(execution.dueAt ? formatRussianDateTime(new Date(execution.dueAt), { dateStyle: "short", timeStyle: "short" }) : "Не указан")}</strong>
         {isTaskOverdue(execution, now) ? <span>Срок истёк</span> : null}
       </div>
     </div>
     {data?.coAssigneeIds.length ? <div className="incoming-coassignees"><small>Соисполнители</small>
       <div>{data.coAssigneeIds.map(id => person(id, "Сотрудник"))}</div></div> : null}
     {data ? <details className="incoming-instruction"><summary>Поручение и контекст</summary><p>{data.description}</p></details> : null}
-    <TaskReturnDialog open={returnOpen} taskTitle={detail.document.subject} onClose={() => setReturnOpen(false)} onSubmit={returnResult} />
+    <TaskReturnDialog open={returnOpen && canReturn} taskTitle={detail.document.subject} onClose={() => setReturnOpen(false)} onSubmit={returnResult} />
     {preview ? <Suspense fallback={<LoadingSkeleton layout="rows" rows={3} label="Открываем материал" />}>
       <ExternalFileViewer attachment={preview} onClose={() => setPreview(undefined)}
         onLoad={(file, signal) => downloadWorkspaceAttachment(token, file.id, signal)}

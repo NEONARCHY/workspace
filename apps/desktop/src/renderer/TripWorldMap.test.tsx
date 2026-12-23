@@ -38,7 +38,7 @@ describe("trip world map", () => {
     const onOpenRequest = vi.fn();
     render(<FluentProvider theme={webLightTheme}><TripWorldMap
       requests={[base, { ...base, id: "trip-2", number: "TR-002", destination: "адрес партнёра" },
-        { ...base, id: "trip-3", number: "TR-003", status: "rejected", stage: "rejected" }]}
+        { ...base, id: "trip-3", number: "TR-003", status: "rejected" }]}
       people={people} onOpenRequest={onOpenRequest} onClose={vi.fn()} />
     </FluentProvider>);
     const map = await screen.findByRole("group", { name: "Карта мира с отметками утверждённых поездок" });

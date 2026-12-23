@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FluentProvider, webLightTheme } from "@fluentui/react-components";
 import type { TripRequest, TripRequestInput } from "@yuksalish/contracts";
 import { TripApprovalsView } from "./TripApprovalsView";
+import * as workspaceApi from "./workspace-api";
 import { people } from "./test-fixtures/demo-data";
 import type { FileViewerSource } from "./FileViewer";
 
@@ -44,12 +45,104 @@ const card = () => document.querySelector(".trip-board-card")!;
 async function drop(target: string) { await dropSpatialCard(card(), column(target)); }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("Trip approvals interaction", async () => {
+  it("lets the chair add a missing resolution to an approved trip and then open the signed brief", async () => {
+    const trip: TripRequest = {...request, workflowVersion: 3, stage: "approved", status: "approved",
+      stageLabel: "Утверждено", statusLabel: "Утверждено", hasOrderPdf: true, hasSignedBrief: true,
+      orderNumber: "009-WS", allowedActions: ["approve_revision"]};
+    const updated: TripRequest = {...trip, hasResolution: true, allowedActions: []};
+    const {onAction} = setup(trip, vi.fn(async () => updated));
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    expect(screen.getByText(/Резолюция председателя ещё не добавлена/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", {name: "Добавить резолюцию председателя"}));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(trip, "approve_revision", undefined));
+    expect(await screen.findByRole("button", {name: "Билдирги с резолюцией председателя"})).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("button", {name: "Билдирги с резолюцией председателя"})).toHaveFocus());
+    expect(screen.queryByRole("button", {name: "Добавить резолюцию председателя"})).not.toBeInTheDocument();
+    expect(screen.getByText("Приказ № 009-WS")).toBeVisible();
+  });
+
+  it("keeps the existing documents after a refused resolution", async () => {
+    const trip: TripRequest = {...request, workflowVersion: 3, stage: "approved", status: "approved",
+      hasOrderPdf: true, hasSignedBrief: true, orderNumber: "009-WS", allowedActions: ["approve_revision"]};
+    const {onAction} = setup(trip);
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    fireEvent.click(screen.getByRole("button", {name: "Добавить резолюцию председателя"}));
+    await waitFor(() => expect(onAction).toHaveBeenCalledOnce());
+    expect(screen.getByText("Приказ № 009-WS")).toBeVisible();
+    expect(screen.queryByRole("button", {name: "Билдирги с резолюцией председателя"})).not.toBeInTheDocument();
+  });
+
+  it("hides missing-resolution signing without server permission", async () => {
+    setup({...request, workflowVersion: 3, stage: "approved", status: "approved",
+      hasOrderPdf: true, hasSignedBrief: true, allowedActions: []});
+    fireEvent.click(screen.getByRole("button", {name: /Выполненные/}));
+    fireEvent.click(await screen.findByRole("button", {name: /TR-TEST/}));
+    expect(screen.queryByRole("button", {name: "Добавить резолюцию председателя"})).not.toBeInTheDocument();
+  });
+
+  it("lets HR register an approved order without a new resolution and retains failed input", async () => {
+    const trip: TripRequest = { ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
+      statusLabel: "Утверждено", hasOrderPdf: true, orderNumber: "009-WS", orderRevisionStage: "chair",
+      orderIssuedAt: "2026-11-08T19:00:00Z", allowedActions: ["update_order_details", "cancel_revision"] };
+    const { onAction } = setup(trip);
+    fireEvent.click(screen.getByRole("button", { name: /Все/ }));
+    fireEvent.click(card().querySelector(".approval-card-open")!);
+    const form = screen.getByRole("form", { name: "Кадровые реквизиты приказа" });
+    expect(form).toBeVisible();
+    expect(form.closest("details")).toHaveAttribute("open");
+    const purpose = screen.getByText(trip.purpose, { selector: ".trip-purpose p" });
+    expect(form.compareDocumentPosition(purpose) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(form).queryByLabelText("Цель поездки в приказе")).not.toBeInTheDocument();
+    expect(within(form).getByLabelText("Дата приказа (необязательно)")).toHaveValue("2026-11-09");
+    fireEvent.change(within(form).getByLabelText("Номер приказа *"), { target: { value: "77" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Сохранить реквизиты" }));
+    await waitFor(() => expect(onAction).toHaveBeenCalledWith(trip, "update_order_details", undefined, undefined, {
+      orderNumber: "77", orderSeries: "а/ф", orderPurpose: "", orderDate: "2026-11-09",
+    }));
+    expect(within(form).getByLabelText("Номер приказа *")).toHaveValue("77");
+    expect(within(form).getByRole("button", { name: "Сохранить реквизиты" })).toBeEnabled();
+    expect(onAction).not.toHaveBeenCalledWith(trip, "approve_revision", expect.anything());
+  });
+
+  it("shows the saved HR number and keeps the approved trip after registration", async () => {
+    const trip: TripRequest = { ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
+      statusLabel: "Утверждено", hasOrderPdf: true, orderNumber: "009-WS",
+      orderIssuedAt: "2026-11-08T19:00:00Z", allowedActions: ["update_order_details"] };
+    const updated: TripRequest = { ...trip, orderNumber: "77", orderSeries: "а/ф", orderManuallyRegistered: true };
+    setup(trip, vi.fn(async () => updated));
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+    const form = screen.getByRole("form", { name: "Кадровые реквизиты приказа" });
+    fireEvent.change(within(form).getByLabelText("Номер приказа *"), { target: { value: "77" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Сохранить реквизиты" }));
+    await waitFor(() => expect(screen.getByText("Приказ № 77 а/ф")).toBeVisible());
+    expect(within(screen.getByRole("form", { name: "Кадровые реквизиты приказа" })).getByLabelText("Номер приказа *")).toHaveValue("77");
+    expect(document.querySelector(".trip-detail-status")).toHaveTextContent("Утверждено");
+  });
+
+  it("does not show HR registration without the server permission", async () => {
+    setup({ ...request, stage: "approved", status: "approved", hasOrderPdf: true,
+      orderNumber: "009-WS", allowedActions: ["revise_order"] });
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+    expect(screen.queryByText("Редактировать реквизиты приказа")).not.toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: "Кадровые реквизиты приказа" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a legacy invalid date from crashing the whole queue", () => {
+    setup({ ...request, startDate: "" });
+    expect(card()).toHaveTextContent("Самарканд");
+    expect(card()).toHaveTextContent("Invalid Date");
+  });
+
   it("requests a separate correction of a legacy approved order with a required reason", async () => {
     const trip: TripRequest = { ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
       statusLabel: "Утверждено", hasOrderPdf: true, orderNumber: "010-WS", allowedActions: ["revise_order"] };
     const { onAction } = setup(trip);
-    fireEvent.click(screen.getByRole("button", { name: /Все/ }));
-    fireEvent.click(card().querySelector(".approval-card-open")!);
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
     expect(screen.getByRole("region", { name: "Переоформление приказа" })).toHaveTextContent("Статус поездки и календарь сохраняются");
     fireEvent.click(screen.getByRole("button", { name: "Запросить переоформление приказа" }));
     expect(onAction).not.toHaveBeenCalled();
@@ -98,8 +191,8 @@ describe("Trip approvals interaction", async () => {
     render(<FluentProvider theme={webLightTheme}><TripApprovalsView requests={[trip]} people={people}
       currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()}
       onDownloadDocument={onDownloadDocument} /></FluentProvider>);
-    fireEvent.click(screen.getByRole("button", { name: /Все/ }));
-    fireEvent.click(card().querySelector(".approval-card-open")!);
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
     fireEvent.click(screen.getByText("История документов (1)"));
     vi.stubGlobal("URL", { createObjectURL: vi.fn(() => "blob:archive"), revokeObjectURL: vi.fn() });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
@@ -197,7 +290,7 @@ describe("Trip approvals interaction", async () => {
     const trip = { ...request, hrProcessingRequired: true, hasResolution: true, stage: "hr" as const,
       allowedActions: ["complete" as const] };
     const { onAction } = setup(trip);
-    await drop("approved");
+    fireEvent.click(screen.getByRole("button", { name: /Оформлено: TR-TEST/ }));
     expect(screen.getByRole("form", { name: "Кадровое оформление приказа" })).toBeInTheDocument();
     expect(onAction).not.toHaveBeenCalled();
   });
@@ -211,6 +304,101 @@ describe("Trip approvals interaction", async () => {
     const actionable = within(filters).getByRole("button", { name: /Нужно моё решение/ });
     fireEvent.click(actionable);
     expect(actionable).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("separates completed and cancelled archives while keeping order revisions in work", async () => {
+    const completed = { ...request, id: "done", number: "TR-DONE", status: "approved" as const, stage: "approved" as const, allowedActions: [] };
+    const cancelled = { ...request, id: "cancelled", number: "TR-CANCEL", status: "annulled" as const, stage: "rejected" as const, allowedActions: [] };
+    const revision = { ...completed, id: "revision", number: "TR-REV", orderRevisionStage: "chair" as const };
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView requests={[completed, cancelled, revision]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(screen.getByLabelText("Стадии поездок")).toHaveTextContent("TR-REV");
+    expect(within(column("approved")).getByText("Переоформление приказа")).toBeInTheDocument();
+    expect(screen.getByLabelText("Стадии поездок")).not.toHaveTextContent("TR-DONE");
+    expect(screen.getByLabelText("Стадии поездок")).not.toHaveTextContent("TR-CANCEL");
+    fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+    expect(screen.queryByLabelText("Стадии поездок")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /TR-DONE/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /TR-CANCEL/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Отменённые/ }));
+    expect(await screen.findByRole("button", { name: /TR-CANCEL/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /В работе/ }));
+    expect(screen.getByLabelText("Стадии поездок")).toHaveTextContent("TR-REV");
+  });
+
+  it("shows pending and failed archive counts without inventing zero", async () => {
+    let rejectCounts!: (error: Error) => void;
+    vi.spyOn(workspaceApi, "loadTripArchiveCounts").mockImplementation(() => new Promise((_resolve, reject) => { rejectCounts = reject; }));
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(screen.getByRole("button", { name: /Выполненные/ })).toHaveTextContent("…");
+    expect(screen.getByRole("button", { name: /Завершённые/ })).toHaveTextContent("…");
+    await waitFor(() => expect(rejectCounts).toBeDefined());
+    rejectCounts(new Error("offline"));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Отменённые/ })).toHaveTextContent("—"));
+    expect(screen.getByRole("button", { name: /Выполненные/ })).toHaveTextContent("—");
+    expect(screen.getByRole("button", { name: /Завершённые/ })).toHaveTextContent("—");
+  });
+
+  it("shows a failed deep-link dialog and retries until the trip opens", async () => {
+    let rejectFirst!: (reason: Error) => void;
+    const archived = { ...request, status: "approved" as const, stage: "approved" as const, allowedActions: [] };
+    const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; })).mockResolvedValueOnce(archived);
+    const onClose = vi.fn();
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" dialogOnly onDialogClose={onClose} focusRequestId={request.id} requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(screen.getByRole("status")).toHaveTextContent("Загружаем карточку");
+    rejectFirst(new Error("403"));
+    expect(await screen.findByRole("dialog", { name: /Запрос недоступен/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Обновить данные" }));
+    expect(await screen.findByRole("dialog", { name: archived.destination })).toBeInTheDocument();
+    expect(detail).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть карточку поездки" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+  it("aborts pending deep-link detail after closing the status dialog", async () => {
+    let resolve!: (value: TripRequest) => void;
+    const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockImplementation(() => new Promise(done => { resolve = done; }));
+    const onClose = vi.fn();
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" dialogOnly onDialogClose={onClose} focusRequestId={request.id} requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    const signal = detail.mock.calls[0]![2]!;
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(signal.aborted).toBe(true);
+    resolve(request);
+    await Promise.resolve();
+    expect(screen.queryByRole("dialog", { name: request.destination })).not.toBeInTheDocument();
+  });
+
+  it("loads a terminal deep link even when active requests omit it", async () => {
+    const archived = { ...request, status: "approved" as const, stage: "approved" as const, allowedActions: [] };
+    const detail = vi.spyOn(workspaceApi, "loadTripRequestDetail").mockResolvedValue(archived);
+    vi.spyOn(workspaceApi, "loadTripArchiveCounts").mockResolvedValue({ completed: 1, cancelled: 0 });
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" focusRequestId={archived.id} requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(await screen.findByRole("dialog")).toHaveTextContent(archived.destination);
+    expect(detail).toHaveBeenCalledWith("test-token", archived.id, expect.any(AbortSignal));
+  });
+
+  it("loads narrow map entries on demand and reloads after closing", async () => {
+    const map = vi.spyOn(workspaceApi, "loadTripMapEntries").mockResolvedValue([request]);
+    vi.spyOn(workspaceApi, "loadTripArchiveCounts").mockResolvedValue({ completed: 0, cancelled: 0 });
+    render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    expect(map).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Интерактивная карта поездок" }));
+    expect(await screen.findByTestId("trip-map")).toHaveTextContent("Доступно поездок: 1");
+    fireEvent.click(screen.getByRole("button", { name: "К поездкам" }));
+    fireEvent.click(screen.getByRole("button", { name: "Интерактивная карта поездок" }));
+    await waitFor(() => expect(map).toHaveBeenCalledTimes(2));
+  });
+
+  it("aborts a pending map request when leaving the screen", async () => {
+    let resolveMap!: (entries: readonly TripRequest[]) => void;
+    const map = vi.spyOn(workspaceApi, "loadTripMapEntries").mockImplementation(() => new Promise(resolve => { resolveMap = resolve; }));
+    vi.spyOn(workspaceApi, "loadTripArchiveCounts").mockResolvedValue({ completed: 0, cancelled: 0 });
+    const view = render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="test-token" requests={[]} people={people} currentUser={people[0]!} onCreate={vi.fn()} onUpdate={vi.fn()} onAction={vi.fn()} /></FluentProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Интерактивная карта поездок" }));
+    await waitFor(() => expect(map).toHaveBeenCalledOnce());
+    const signal = map.mock.calls[0]![1]!;
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+    resolveMap([request]);
   });
 
   it("presents empty-board guidance as one readable status with a decorative icon", () => {
@@ -470,20 +658,20 @@ describe("Trip approvals interaction", async () => {
       onCreate={vi.fn()} onUpdate={vi.fn()} onAction={onAction}
     /></FluentProvider>);
     installSpatialGeometry();
-    await drop("approved");
+    fireEvent.click(screen.getByRole("button", { name: /Согласовать: TR-TEST/ }));
     await waitFor(() => expect(onAction).toHaveBeenCalledExactlyOnceWith(legacy, "approve", undefined));
     rerender(<FluentProvider theme={webLightTheme}><TripApprovalsView
       requests={[approved]} people={people} currentUser={people[0]!}
       onCreate={vi.fn()} onUpdate={vi.fn()} onAction={onAction}
     /></FluentProvider>);
     expect(column("hr").querySelector(".trip-board-card")).toBeNull();
-    expect(column("approved").querySelector(".trip-board-card")).not.toBeNull();
+    expect(column("approved")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Завершённые/ }));
-    expect(column("approved").querySelector(".trip-board-card")).not.toBeNull();
+    expect(await screen.findByRole("button", { name: /TR-TEST/ })).toBeInTheDocument();
   });
   it("does not allow an HR decision absent from the server permissions", async () => {
     const { onAction } = setup({ ...request, stage: "hr", allowedActions: [] });
-    await drop("approved");
+    expect(column("approved")).toBeNull();
     expect(onAction).not.toHaveBeenCalled();
     fireEvent.click(card().querySelector(".approval-card-open")!);
     expect(screen.queryByRole("button", { name: "Согласовать" })).not.toBeInTheDocument();
@@ -492,7 +680,7 @@ describe("Trip approvals interaction", async () => {
     const modern = { ...request, workflowVersion, hasSignedBrief: true, hasEmployeeSignature: true };
     const { onAction } = setup(modern);
     expect(column("hr").querySelector(".trip-board-card")).toBeNull();
-    await drop("approved");
+    fireEvent.click(screen.getByRole("button", { name: /Согласовать: TR-TEST/ }));
     await waitFor(() => expect(onAction).toHaveBeenCalledExactlyOnceWith(modern, "approve", undefined));
     expect(column("manager_approval").querySelector(".trip-board-card")).not.toBeNull();
     fireEvent.click(card().querySelector(".approval-card-open")!);
@@ -548,13 +736,14 @@ describe("Trip approvals interaction", async () => {
     const { onAction } = setup({ ...request, stage: "launch", status: "draft", allowedActions: [] });
     expect(card()).not.toHaveAttribute("draggable", "true");
     expect(card().querySelector(".spatial-grip")).toBeNull();
-    await drop("approved");
+    expect(column("approved")).toBeNull();
     expect(onAction).not.toHaveBeenCalled();
   });
   it("lets an administrator move a trip to any stage through the protected move action", async () => {
     const onAction = vi.fn(async () => ({ ...request, stage: "approved" as const }));
     setup({ ...request, allowedActions: [] }, onAction, people[3]!);
-    await drop("approved");
+    fireEvent.click(card().querySelector(".approval-card-open")!);
+    fireEvent.click(screen.getByRole("button", { name: "Утверждено" }));
     await waitFor(() => expect(onAction).toHaveBeenCalledWith(
       expect.objectContaining({ id: request.id }),
       "move",
@@ -579,7 +768,8 @@ describe("Trip approvals interaction", async () => {
   });
   it("requires a reason for rejection too", async () => {
     const { onAction } = setup();
-    await drop("rejected");
+    fireEvent.click(card().querySelector(".approval-card-open")!);
+    fireEvent.click(screen.getByRole("button", { name: "Отклонить" }));
     expect(await screen.findByRole("form", { name: "Причина отклонения" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Подтвердить решение" })).toBeDisabled();
     expect(onAction).not.toHaveBeenCalled();
@@ -588,8 +778,8 @@ describe("Trip approvals interaction", async () => {
     let finish!: (value: TripRequest | undefined) => void;
     const onAction = vi.fn(() => new Promise<TripRequest | undefined>((resolve) => { finish = resolve; }));
     setup({ ...request, workflowVersion: 2 }, onAction);
-    await drop("approved");
-    await drop("approved");
+    fireEvent.click(screen.getByRole("button", { name: /Согласовать: TR-TEST/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Согласовать: TR-TEST/ }));
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Согласовать: TR-TEST" })).toBeDisabled();
     finish(undefined);
@@ -620,5 +810,46 @@ describe("Trip approvals interaction", async () => {
     expect(dialog).toHaveClass("trip-dialog", "context-record-dialog");
     expect(within(dialog).getByLabelText(`Чат поездки ${request.number}`)).toBeInTheDocument();
     expect(dialog.querySelector(".trip-detail > header")).not.toBeNull();
+  });
+});
+
+it("opens the subsidy certificate, and HR can retry saving the back without losing input", async () => {
+  const trip: TripRequest = {
+    ...request, stage: "approved", status: "approved", stageLabel: "Утверждено",
+    statusLabel: "Утверждено", hasOrderPdf: true, hasTravelCertificate: true,
+    canEditTravelCertificate: true, allowedActions: [],
+  };
+  const emptyMark = { departurePlace: "", arrivalPlace: "", departureDate: null, arrivalDate: null };
+  const state = { orderVersion: "qa-order", revision: 0, marks: [emptyMark, emptyMark, emptyMark] };
+  const download = vi.fn(async () => new Blob(["pdf"], { type: "application/pdf" }));
+  vi.spyOn(workspaceApi, "loadTripArchive").mockResolvedValue({ items: [trip], offset: 0, total: 1 });
+  vi.spyOn(workspaceApi, "loadWorkspaceTripCertificate").mockResolvedValue(state);
+  const save = vi.spyOn(workspaceApi, "saveWorkspaceTripCertificate")
+    .mockRejectedValueOnce(new Error("Сервер временно недоступен"))
+    .mockResolvedValue({ ...state, revision: 1 });
+  installSpatialGeometry();
+  render(<FluentProvider theme={webLightTheme}><TripApprovalsView token="hr-token"
+    archiveCounts={{ completed: 1, cancelled: 0 }} requests={[]}
+    people={people} currentUser={people[0]!} onCreate={vi.fn()}
+    onUpdate={vi.fn()} onAction={vi.fn()} onDownloadDocument={download} /></FluentProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /Выполненные/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /TR-TEST/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Командировочное удостоверение" }));
+  expect(await screen.findByRole("button", { name: "Скачать Word" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Показать файл" }));
+  await waitFor(() => expect(download).toHaveBeenCalledWith(trip.id, "certificate",
+    expect.any(AbortSignal), true));
+  fireEvent.click(await screen.findByRole("button", { name: "Редактировать оборот" }));
+  const editor = await screen.findByRole("dialog", { name: "Отметки на обороте удостоверения" });
+  const marks = await within(editor).findByRole("group", { name: "Отметка 1" });
+  const place = within(marks).getByLabelText("Место прибытия");
+  fireEvent.change(place, { target: { value: "Самарканд" } });
+  fireEvent.click(within(editor).getByRole("button", { name: "Сохранить отметки" }));
+  expect(await within(editor).findByRole("alert")).toHaveTextContent("Сервер временно недоступен");
+  expect(place).toHaveValue("Самарканд");
+  fireEvent.click(await within(editor).findByRole("button", { name: "Сохранить отметки" }));
+  expect(await screen.findByText("Отметки на обороте сохранены.")).toBeInTheDocument();
+  expect(save).toHaveBeenLastCalledWith("hr-token", trip.id, {
+    ...state, marks: [{ ...emptyMark, arrivalPlace: "Самарканд" }, emptyMark, emptyMark],
   });
 });

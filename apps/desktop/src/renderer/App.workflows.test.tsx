@@ -1,10 +1,14 @@
 import { dropSpatialCard, installSpatialGeometry } from "./spatial-test-helpers";
 import { fireEvent, screen, waitFor, within, act } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { people, initialTasks } from "./test-fixtures/demo-data";
 import { changeField } from "./test-fixtures/rich-editor";
 import { render, mockServer, clickWithFocus, loginToWorkspace, selectPaymentDirection, response } from "./app-test-harness";
+
+// Keep the real file viewer and trip transport. PDF canvas rendering has its
+// own suite; jsdom cannot initialize PDF.js's browser DOMMatrix implementation.
+vi.mock("./PdfFilePreview", () => ({ default: () => <div data-testid="workflow-trip-pdf">PDF preview</div> }));
 
 // Compile only the real workflows covered by this isolated suite.
 import "./ApprovalsView";
@@ -16,6 +20,75 @@ import "./FeedView";
 import "./CalendarView";
 
 describe("corporate workspace authentication alpha", () => {
+  it("keeps an open payment and its files through a workflow update, and restores fields after leaving the screen", async () => {
+    const fetchMock = mockServer();
+    const serve = fetchMock.getMockImplementation()!;
+    const updatedBootstrap = vi.fn();
+    fetchMock.mockImplementation(async (input, init) => {
+      const result = await serve(input, init);
+      if (!updatedBootstrap.mock.calls.length || !String(input).includes("/workspace/bootstrap")) return result;
+      const workspace = await result.json();
+      const nodes = workspace.workflow.nodes.map((node: { kind: string; label: string }) =>
+        node.kind === "start" ? { ...node, label: "Начало обновлённого маршрута" } : node);
+      return response({ ...workspace, workflow: { ...workspace.workflow, nodes } });
+    });
+    class Socket extends EventTarget {
+      static instances: Socket[] = [];
+      constructor() { super(); Socket.instances.push(this); }
+      send() {}
+      close() {}
+    }
+    vi.stubGlobal("WebSocket", Socket);
+    const drafts = new Map<string, string>();
+    const loadDraft = vi.fn(async (key: string) => drafts.get(key) ?? null);
+    vi.stubGlobal("yuksalish", {
+      ...window.yuksalish,
+      loadDraft,
+      saveDraft: async (key: string, value: string) => { drafts.set(key, value); return true; },
+      clearDraft: async (key: string) => { drafts.delete(key); },
+    });
+
+    render(<App />);
+    await loginToWorkspace("malika", "payment_requests");
+    fireEvent.click(screen.getByRole("button", { name: "Новая заявка" }));
+    const dialog = screen.getByRole("dialog", { name: "Подготовить оплату" });
+    const title = within(dialog).getByRole("textbox", { name: "Название заявки" });
+    changeField(title, { target: { value: "Черновик оплаты" } });
+    changeField(within(dialog).getByRole("textbox", { name: "Сумма заявки" }), { target: { value: "45000" } });
+    await selectPaymentDirection();
+    fireEvent.change(within(dialog).getByLabelText("Основные документы"), {
+      target: { files: [new File(["sample"], "sample.pdf", { type: "application/pdf" })] },
+    });
+
+    const readCount = () => fetchMock.mock.calls.filter(([input]) => String(input).includes("/workspace/bootstrap")).length;
+    const initialReadCount = readCount();
+    updatedBootstrap();
+    expect(Socket.instances.length).toBeGreaterThan(0);
+    act(() => { Socket.instances.at(-1)!.dispatchEvent(new MessageEvent("message", { data: '{"type":"changed"}' })); });
+    await waitFor(() => expect(readCount()).toBeGreaterThan(initialReadCount));
+    await screen.findAllByText("Начало обновлённого маршрута");
+    expect(screen.getByRole("dialog", { name: "Подготовить оплату" })).toBe(dialog);
+    fireEvent.mouseDown(dialog.parentElement!);
+    expect(title).toHaveValue("Черновик оплаты");
+    expect(within(dialog).getByText("sample.pdf")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрыть форму создания" }));
+    fireEvent.click(screen.getByRole("button", { name: "Главная" }));
+    fireEvent.click(screen.getByRole("button", { name: "Заявки на оплату" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Новая заявка" }));
+    const reopened = screen.getByRole("dialog", { name: "Подготовить оплату" });
+    expect(await within(reopened).findByText(/Восстановлен черновик заявки/)).toBeInTheDocument();
+    expect(within(reopened).getByRole("textbox", { name: "Название заявки" })).toHaveValue("Черновик оплаты");
+    expect(within(reopened).getByRole("textbox", { name: "Сумма заявки" })).toHaveValue("45000");
+    expect(loadDraft).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(reopened).getByRole("button", { name: "Очистить черновик" }));
+    const confirm = screen.getByRole("dialog", { name: "Очистить черновик?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Очистить" }));
+    expect(within(reopened).getByRole("textbox", { name: "Название заявки" })).toHaveValue("");
+    expect(drafts.size).toBe(0);
+    expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith("/approval-requests") && options?.method === "POST")).toBe(false);
+  }, 30_000);
+
   it("removes an outdated payment file through the API and refreshes its revision history", async () => {
     const fetchMock = mockServer({ withReturnedRequest: true, failApprovalAttachmentDeleteOnce: true });
     render(<App />);
@@ -77,7 +150,7 @@ describe("corporate workspace authentication alpha", () => {
     fireEvent.click(screen.getByLabelText("проект"));
     fireEvent.click(await screen.findByRole("option", { name: "WS-26 · Workspace" }));
     fireEvent.click(screen.getByRole("button", { name: "Отправить по маршруту" }));
-    expect(screen.getByText("Выберите действующий проект, его направление и при необходимости работу.")).toBeInTheDocument();
+    expect(screen.getByText("Выберите доступный проект, его направление и при необходимости работу.")).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([url, options]) => String(url).endsWith("/approval-requests") && options?.method === "POST")).toBe(false);
     fireEvent.click(screen.getByLabelText("направление"));
     fireEvent.click(await screen.findByRole("option", { name: "Проведение форума" }));
@@ -127,7 +200,7 @@ describe("corporate workspace authentication alpha", () => {
   });
 
   it("opens a structured payment card and advances it by a protected board drop", async () => {
-    const fetchMock = mockServer();
+    const fetchMock = mockServer({ withNextApprovalStage: true });
     render(<App />);
     await loginToWorkspace("aziza", "payment_requests");
     clickWithFocus(await screen.findByRole("button", { name: "Новая заявка" }));
@@ -172,7 +245,7 @@ describe("corporate workspace authentication alpha", () => {
     })).closest("article");
     expect(card).not.toBeNull();
     installSpatialGeometry();
-    const targetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const targetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(card!, targetColumn);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -184,11 +257,11 @@ describe("corporate workspace authentication alpha", () => {
     ));
     await waitFor(() => expect(targetColumn.querySelector(".approval-board-card")).not.toBeNull());
     expect(screen.getByLabelText("Сумма в колонке «Согласование»")).toHaveTextContent("0 UZS");
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
     changeField(screen.getByLabelText("Поиск заявок"), { target: { value: "Нет такого названия" } });
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("0 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("0 UZS");
     changeField(screen.getByLabelText("Поиск заявок"), { target: { value: "" } });
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
   }, 30_000);
 
   it("marks only subsidy-route payment cards with the alternate approver", async () => {
@@ -210,7 +283,7 @@ describe("corporate workspace authentication alpha", () => {
   });
 
   it("keeps a payment card in place after a rejected board move and allows retry", async () => {
-    const fetchMock = mockServer({ failApprovalActionOnce: true });
+    const fetchMock = mockServer({ failApprovalActionOnce: true, withNextApprovalStage: true });
     render(<App />);
     await loginToWorkspace("aziza", "payment_requests");
     clickWithFocus(await screen.findByRole("button", { name: "Новая заявка" }));
@@ -227,12 +300,12 @@ describe("corporate workspace authentication alpha", () => {
     const card = openCard.closest("article");
     expect(card).not.toBeNull();
     installSpatialGeometry();
-    const targetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const targetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(card!, targetColumn);
 
     await waitFor(() => expect(document.querySelector(".approval-board-notice")).toHaveTextContent("Этап уже изменён"));
     expect(card!.closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Согласование: 1 /);
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("0 UZS");
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("0 UZS");
 
     // A rejected spatial drop visibly settles back to its source before the
     // next drag is accepted; retry must still use the same protected action.
@@ -244,13 +317,15 @@ describe("corporate workspace authentication alpha", () => {
       .getByRole("button", { name: "Открыть заявку №502: Заявка с повтором" })
       .closest("article");
     expect(retryCard).not.toBeNull();
-    const retryTargetColumn = screen.getByLabelText(/^Согласовано: 0 заявок$/);
+    const retryTargetColumn = screen.getByLabelText(/^Следующее согласование: 0 заявок$/);
     await dropSpatialCard(retryCard!, retryTargetColumn);
     await waitFor(() => expect(screen
       .getByRole("button", { name: "Открыть заявку №502: Заявка с повтором" })
-      .closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Согласовано: 1 /));
-    expect(screen.getByLabelText("Сумма в колонке «Согласовано»")).toHaveTextContent("7 350 000 UZS");
-    expect(fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith("/approval-requests/server-request/actions") && options?.method === "POST")).toHaveLength(2);
+      .closest("[data-spatial-lane]")?.getAttribute("aria-label")).toMatch(/^Следующее согласование: 1 /));
+    expect(screen.getByLabelText("Сумма в колонке «Следующее согласование»")).toHaveTextContent("7 350 000 UZS");
+    const attempts = fetchMock.mock.calls.filter(([url, options]) => String(url).endsWith("/approval-requests/server-request/actions") && options?.method === "POST");
+    expect(attempts).toHaveLength(2);
+    expect(attempts.every(([, options]) => JSON.parse(String(options?.body)).action === "approve")).toBe(true);
   });
 
   it("edits a returned request and resubmits its new version", async () => {
@@ -523,14 +598,27 @@ describe("corporate workspace authentication alpha", () => {
       target: { value: "KAS loyihasi mablagʻlari" },
     });
     fireEvent.click(await form.findByRole("button", { name: "Сохранить" }));
+
+    // Saving a generated brief opens its preview before the employee can submit.
+    expect(await screen.findByTestId("workflow-trip-pdf", {}, { timeout: 5000 })).toBeVisible();
+    // Programmatic save does not move focus as a browser pointer would. Align
+    // Tabster with the new modal before querying and clicking its accessible control.
+    const previewClose = await screen.findByRole("button", { name: "Закрыть просмотрщик", hidden: true });
+    act(() => previewClose.focus());
+    await waitFor(() => expect(previewClose).toHaveFocus());
+    clickWithFocus(screen.getByRole("button", { name: "Закрыть просмотрщик" }));
+    await waitFor(() => expect(screen.queryByTestId("workflow-trip-pdf")).not.toBeInTheDocument());
+    const tripClose = screen.getByRole("button", { name: "Закрыть карточку поездки", hidden: true });
+    act(() => tripClose.focus());
+    await waitFor(() => expect(tripClose).toHaveFocus());
     expect(await screen.findByRole("heading", { name: "Бухара" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Отправить первому заместителю" }));
+    clickWithFocus(within(screen.getByRole("dialog", { name: "Бухара" })).getByRole("button", { name: "Отправить первому заместителю" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining("/trip-requests/trip-created/actions"),
       expect.objectContaining({ method: "POST" }),
     ));
-    expect(await screen.findByText("На согласовании")).toBeInTheDocument();
+    await waitFor(() => expect(within(screen.getByRole("dialog", { name: "Бухара" })).getByText("На согласовании")).toBeInTheDocument());
   });
 
   it("publishes and discusses a corporate feed post", async () => {

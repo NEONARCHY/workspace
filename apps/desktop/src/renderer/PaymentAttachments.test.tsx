@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ApprovalRequestSummary, WorkspaceAttachment } from "@yuksalish/contracts";
 import { ApprovalsView } from "./ApprovalsView";
 import { workspaceTheme } from "./workspace-theme";
+import * as api from "./workspace-api";
 import { photoPayment, photoPeople } from "./test-fixtures/profile-photo-scenarios";
 
 const files: WorkspaceAttachment[] = (["primary", "additional"] as const).map((role, index) => ({
@@ -36,6 +37,24 @@ function setup(request = photoPayment, currentUserId = request.requesterId,
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Payment files", () => {
+  it("passes both archived photos to the viewer and excludes other owners", async () => {
+    const archived = { ...photoPayment, id: "archived-request", status: "approved" as const };
+    const photos: WorkspaceAttachment[] = files.map((file, index) => ({ ...file, id: `photo-${index}`, ownerId: archived.id, fileName: `photo-${index}.jpg`, contentType: "image/jpeg" }));
+    const unrelated = { ...photos[0]!, id: "unrelated", ownerId: "another-request" };
+    const download = vi.fn();
+    vi.spyOn(api, "loadPaymentRequestDetail").mockResolvedValue({ request: archived, attachments: photos });
+    vi.spyOn(api, "loadPaymentArchiveCounts").mockResolvedValue({ completed: 1, cancelled: 0 });
+    render(<FluentProvider theme={workspaceTheme}><ApprovalsView token="qa" focusRequestId={archived.id}
+      canManage={false} canCreateRequest={false} isSuperadmin={false} currentUserId="qa" people={photoPeople} positions={[]}
+      requests={[]} calendarEvents={[]} attachments={[unrelated]} onSaveWorkflow={vi.fn()} onPublishWorkflow={vi.fn()}
+      onCreateRequest={vi.fn()} onAction={vi.fn()} onDeleteRequest={vi.fn()} onReviseRequest={vi.fn()}
+      onUploadAttachments={vi.fn()} onDownloadAttachment={download} /></FluentProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Файлы" }));
+    fireEvent.click(screen.getByRole("button", { name: /photo-0\.jpg/ }));
+    expect(download).toHaveBeenLastCalledWith(photos[0], photos);
+    fireEvent.click(screen.getByRole("button", { name: /photo-1\.jpg/ }));
+    expect(download).toHaveBeenLastCalledWith(photos[1], photos);
+  });
   it.each(["primary", "additional"])("confirms removal of a %s document and preserves other files", async role => {
     const remove = setup();
     fireEvent.click(screen.getByRole("button", { name: `Удалить файл: ${role}.pdf` }));

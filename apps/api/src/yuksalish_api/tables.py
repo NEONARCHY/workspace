@@ -3,6 +3,16 @@ from sqlalchemy.dialects import postgresql
 
 metadata = sa.MetaData()
 
+workspace_branding = sa.Table(
+    "workspace_branding", metadata,
+    sa.Column("id", sa.SmallInteger(), primary_key=True),
+    sa.Column("company_name", sa.String(160)),
+    sa.Column("logo_storage_key", sa.String(240)),
+    sa.Column("revision", sa.Integer(), nullable=False),
+    sa.Column("updated_by_user_id", postgresql.UUID(as_uuid=True), nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
 reference_profile = sa.Table(
     "reference_profile", metadata,
     sa.Column("id", sa.SmallInteger(), primary_key=True),
@@ -369,6 +379,7 @@ auth_sessions = sa.Table(
     metadata,
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("user_id", uuid_type),
+    sa.Column("parent_session_id", uuid_type, nullable=True),
     sa.Column("refresh_token_hash", sa.String(64)),
     sa.Column("client_kind", sa.String(16), nullable=False, server_default="desktop"),
     sa.Column("admin_mode_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
@@ -827,6 +838,7 @@ project_hub_projects = sa.Table(
     sa.Column("code", sa.String(48)),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
+    sa.Column("payment_approver_user_ids", postgresql.JSONB()),
     sa.Column("manager_user_id", uuid_type),
     sa.Column("start_date", sa.Date()),
     sa.Column("end_date", sa.Date()),
@@ -1403,6 +1415,7 @@ zoom_meeting_participants = sa.Table(
 ai_referent_letters = sa.Table(
     "ai_referent_letters",
     metadata,
+    sa.Column("is_mailing", sa.Boolean(), nullable=False, server_default=sa.false()),
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("outgoing_number", sa.Integer()),
     sa.Column("year_suffix", sa.String(2)),
@@ -1554,9 +1567,28 @@ ai_referent_events = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
 )
 
+ai_referent_mailing_recipients = sa.Table(
+    "ai_referent_mailing_recipients",
+    metadata,
+    sa.Column("id", uuid_type, primary_key=True),
+    sa.Column("letter_id", uuid_type),
+    sa.Column("position", sa.Integer()),
+    sa.Column("organization", sa.String(500)),
+    sa.Column("address", sa.String(500)),
+    sa.Column("address_key", sa.String(500)),
+    sa.Column("directory_id", sa.String(128)),
+    sa.Column("route", sa.String(16)),
+    sa.Column("status", sa.String(16)),
+    sa.Column("detail", sa.Text()),
+    sa.Column("attempts", sa.Integer()),
+)
+
 ai_referent_delivery_commands = sa.Table(
     "ai_referent_delivery_commands",
     metadata,
+    sa.Column("recipient_id", uuid_type),
+    sa.Column("requested_by", uuid_type),
+    sa.Column("approved_pdf_id", uuid_type),
     sa.Column("id", uuid_type, primary_key=True),
     sa.Column("letter_id", uuid_type),
     sa.Column("route", sa.String(16)),
@@ -1572,6 +1604,13 @@ ai_referent_delivery_commands = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
     sa.Column("completed_at", sa.DateTime(timezone=True)),
+)
+
+ai_referent_delivery_command_recipients = sa.Table(
+    "ai_referent_delivery_command_recipients",
+    metadata,
+    sa.Column("command_id", uuid_type, primary_key=True),
+    sa.Column("recipient_id", uuid_type, primary_key=True),
 )
 
 ai_referent_agents = sa.Table(
@@ -1768,6 +1807,13 @@ hisobot_live_vacations = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
+hisobot_reporting_days = sa.Table(
+    "hisobot_reporting_days", metadata,
+    sa.Column("report_date", sa.Date(), primary_key=True),
+    sa.Column("updated_by_user_id", uuid_type, nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+)
+
 ai_referent_operations = sa.Table(
     "ai_referent_operations", metadata,
     sa.Column("operation_id", uuid_type, primary_key=True),
@@ -1812,4 +1858,19 @@ ai_referent_files = sa.Table(
     sa.Column("byte_size", sa.BigInteger()),
     sa.Column("content_type", sa.String(160)),
     sa.Column("created_at", sa.DateTime(timezone=True)),
+)
+
+saas_storage_usage = sa.Table(
+    "saas_storage_usage", metadata,
+    sa.Column("id", sa.Integer(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.CheckConstraint("id = 1 AND charged_bytes >= 0", name="ck_saas_storage_usage_singleton"),
+)
+
+saas_storage_charges = sa.Table(
+    "saas_storage_charges", metadata,
+    sa.Column("storage_key", sa.Text(), primary_key=True),
+    sa.Column("charged_bytes", sa.BigInteger(), nullable=False),
+    sa.Column("unsettled", sa.Boolean(), nullable=False),
+    sa.CheckConstraint("charged_bytes >= 0", name="ck_saas_storage_charge_nonnegative"),
 )

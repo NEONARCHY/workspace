@@ -1,11 +1,13 @@
 .incoming-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .incoming-workspace-tabs { flex: 0 0 auto; padding: 4px 20px; }
+.incoming-workspace-panel:not([hidden]) { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .incoming-workspace > .edo-incoming { flex: 1; height: auto; }
 .incoming-documents { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 18px; padding: 20px; color: var(--ws-text); }
 .incoming-documents-header, .incoming-documents-controls, .incoming-document-actions,
 .incoming-document-row-meta, .incoming-document-files li, .incoming-document-participants li,
 .incoming-document-assignee { display: flex; align-items: center; gap: 12px; }
 .incoming-documents-header { justify-content: space-between; align-items: flex-start; }
+.incoming-documents-header-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .incoming-documents-header h1 { margin: 4px 0; font-size: 28px; line-height: 1.2; }
 .incoming-documents-header p, .incoming-document-help, .incoming-document-card > p { color: var(--ws-muted); margin: 6px 0; }
 .incoming-document-eyebrow { color: var(--ws-link); font-size: 12px; font-weight: 650; }
@@ -35,6 +37,7 @@
 .incoming-document-execution, .incoming-document-assignment { display: grid; gap: 14px; border-top: 1px solid var(--ws-line); padding-top: 20px; }
 .incoming-document-assignment label { font-size: 12px; font-weight: 600; }
 .incoming-document-field { display: grid; gap: 7px; min-width: 0; }
+.incoming-instruction-combobox { width: 100%; min-width: 0; }
 .incoming-document-field > span { font-size: 12px; font-weight: 600; }
 .incoming-assignment-heading { display: grid; gap: 4px; }
 .incoming-assignment-heading .incoming-document-help { margin: 0; }
@@ -56,7 +59,6 @@
 .incoming-document-participants { max-height: 180px; overflow: auto; scrollbar-width: thin; }
 .incoming-document-empty { color: var(--ws-muted); padding: 24px 8px; }
 .task-domain-workspace { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.task-domain-tabs { flex: 0 0 auto; padding: 4px 20px; border-bottom: 1px solid var(--ws-line); }
 .task-domain-panel:not([hidden]) { display: flex; flex: 1; min-height: 0; min-width: 0; }
 .task-domain-panel > .tasks-view { flex: 1; min-height: 0; height: auto; }
 .task-domain-count { margin-left: 6px; padding: 2px 7px; border-radius: 20px; background: var(--ws-selected); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -147,3 +149,46 @@
 .incoming-document-activity h3 { margin: 0; }
 .incoming-document-activity .task-history-list { margin-bottom: 0; }
 .incoming-document-activity time { font-variant-numeric: tabular-nums; }
+
+.incoming-documents[data-registry] .incoming-document-row {
+  border: 0;
+  box-shadow: none;
+}
+.incoming-documents[data-registry] .incoming-document-row:hover:not([aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--ws-selected) 45%, var(--ws-surface));
+}
+.incoming-documents[data-registry] .incoming-originals .incoming-document-files li { border: 0; }
+
+.fui-DialogSurface.incoming-registration-dialog {
+  width: min(540px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+}
+.incoming-registration-dialog .fui-DialogBody { grid-template-rows: auto minmax(0, 1fr) auto; }
+.incoming-registration-content { min-height: 0; overflow-y: auto; }
+.incoming-registration-form, .incoming-registration-files { display: grid; gap: 12px; }
+.incoming-registration-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.incoming-registration-upload, .incoming-registration-files li {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+}
+.incoming-registration-upload { flex-wrap: wrap; }
+.incoming-registration-upload > span { font-size: 12px; color: var(--ws-muted); }
+.incoming-registration-files ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.incoming-registration-files li {
+  justify-content: space-between;
+  padding: 4px 8px 4px 12px;
+  border-radius: var(--ws-radius-control);
+  background: var(--ws-muted-surface);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 550px) {
+  .incoming-workspace--manual .incoming-workspace-tabs { padding-inline: 12px; }
+  .incoming-documents[data-registry] .incoming-documents-header { flex-wrap: wrap; }
+  .incoming-documents[data-registry] .incoming-documents-header-actions { justify-content: flex-start; }
+  .incoming-registration-fields { grid-template-columns: minmax(0, 1fr); }
+}

@@ -16,12 +16,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatManagement, type ChatActions } from "./ChatManagement";
 import { initialChats, initialMessages, initialTasks, people } from "./test-fixtures/demo-data";
 import { EmbeddedConversation, MessengerView } from "./MessengerView";
-import { rewriteMessengerDraft } from "./workspace-api";
+import { loadChatMessagePage, loadMessageReadReceipts, rewriteMessengerDraft } from "./workspace-api";
 import type * as WorkspaceApi from "./workspace-api";
 
 vi.mock("./workspace-api", async (importOriginal) => ({
   ...await importOriginal<typeof WorkspaceApi>(),
   rewriteMessengerDraft: vi.fn(),
+  loadChatMessagePage: vi.fn(),
+  loadMessageReadReceipts: vi.fn(async () => []),
 }));
 
 function actions(): ChatActions {
@@ -71,10 +73,34 @@ function renderMessenger(
 }
 
 function openMessageMenu(text: string) {
-  const message = screen.getByText(text).closest(".message");
+  const message = screen.getAllByText(text).map(element => element.closest(".message")).find(Boolean);
   if (!message) throw new Error(`Message not found: ${text}`);
   fireEvent.contextMenu(message);
 }
+
+it("loads readers only when the author opens their message menu", async () => {
+  const read = vi.mocked(loadMessageReadReceipts);
+  read.mockClear();
+  read.mockResolvedValueOnce([{ userId: "baxtiyor", name: "Прочитавший", readAt: "2026-12-21T06:27:00Z" }]);
+  const messages: ChatMessage[] = [
+    { id: "own-receipt", chatId: "finance", authorId: "aziza", body: "Своё сообщение", time: "11:20" },
+    { id: "other-receipt", chatId: "finance", authorId: "dilshod", body: "Чужое сообщение", time: "11:20" },
+  ];
+  const view = renderMessenger({ messages });
+  openMessageMenu("Чужое сообщение");
+  expect(screen.queryByRole("button", { name: /Кто прочитал/ })).not.toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
+
+  openMessageMenu("Своё сообщение");
+  const control = await screen.findByRole("button", { name: "Кто прочитал · 1" });
+  expect(read).toHaveBeenCalledWith("access-token", "finance", "own-receipt", expect.any(AbortSignal));
+  act(() => control.focus());
+  fireEvent.click(control);
+  const list = await screen.findByRole("list", { name: "Прочитавшие сотрудники" });
+  expect(within(list).getByText("Прочитавший")).toBeVisible();
+  expect(list.querySelector("time")).toHaveAttribute("datetime", "2026-12-21T06:27:00Z");
+  view.unmount();
+});
 
 it("opens the grant card from its managed conversation without confusing it with a trip", () => {
   const chat: ChatSummary = { ...initialChats[0]!, contextType: "grant", contextId: "grant-request", unread: 0 };
@@ -117,6 +143,28 @@ it("does not read chats in a closed mini messenger or merely in its list", async
   onMarkRead.mockClear();
   result.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...result.props} visible={false} /></FluentProvider>);
   expect(onMarkRead).not.toHaveBeenCalled();
+  result.unmount();
+});
+it("releases the paged chat list on exit and opens a distant chat without losing its draft", async () => {
+  const chats: ChatSummary[] = Array.from({ length: 100 }, (_, i) => ({ ...initialChats[0]!, id: `large-${i}`, title: `Рабочая группа ${i}`, kind: "group", contextType: undefined, unread: 0 }));
+  const result = renderMessenger({ compact: true, chats, messages: [], people: [], focusChatId: "large-99" });
+  const rows = () => document.querySelectorAll(".chat-list [data-chat-id]").length;
+  expect(rows()).toBe(15);
+  expect(screen.getByRole("heading", { name: "Рабочая группа 99" })).toBeInTheDocument();
+  const editor = screen.getByRole("textbox", { name: "Новое сообщение" });
+  changeField(editor, { target: { value: "Сохранить этот черновик" } });
+  fireEvent.click(screen.getByRole("button", { name: "Показать ещё 15" })); expect(rows()).toBe(30);
+  result.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...result.props} visible={false} listActive /></FluentProvider>);
+  expect(rows()).toBe(30); // A modal or background tab suspends reading, not the logical list session.
+  result.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...result.props} visible={false} listActive={false} /></FluentProvider>);
+  expect(rows()).toBe(0);
+  expect(editor).toBeInTheDocument(); expect(editor).toHaveTextContent("Сохранить этот черновик");
+  result.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...result.props} visible listActive /></FluentProvider>);
+  expect(rows()).toBe(15);
+  expect(screen.getByRole("textbox", { name: "Новое сообщение" })).toBe(editor);
+  expect(editor).toHaveTextContent("Сохранить этот черновик");
+  fireEvent.click(screen.getByRole("button", { name: "К списку чатов" }));
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Поиск чатов и сообщений" })).toHaveFocus());
   result.unmount();
 });
 it("reopens the same focused chat on a new navigation request without remounting its draft", () => {
@@ -229,19 +277,151 @@ describe("rich messenger integration", () => {
     expect(readRichEditor(input).entities).toEqual([{ type: "bold", offset: 0, length: 6 }]);
     expect(onSendMessage).toHaveBeenCalledWith("finance", "Жирный текст", [], expect.objectContaining({ entities: [{ type: "bold", offset: 0, length: 6 }] }));
   });
-  it("offers separate personal/global unpin actions at the top and protects chairman pins", async () => {
+  it("offers permitted personal/global unpin actions in pinned messages and protects chairman pins", async () => {
     const onPinMessage = vi.fn().mockResolvedValue(undefined);
     const ordinary = { ...quoted, isPinned: true, canUnpinForSelf: true, canUnpinForAll: true };
     renderMessenger({ messages: [ordinary], onPinMessage });
     fireEvent.click(screen.getByRole("button", { name: "Закреплено: 1" }));
-    fireEvent.click(screen.getByRole("button", { name: "Снять для себя" }));
+    openMessageMenu(ordinary.body);
+    fireEvent.click(screen.getByRole("button", { name: "Снять закреп для себя" }));
     await waitFor(() => expect(onPinMessage).toHaveBeenCalledWith(ordinary, false, "self"));
-    fireEvent.click(screen.getByRole("button", { name: "Снять для всех" }));
+    openMessageMenu(ordinary.body);
+    fireEvent.click(screen.getByRole("button", { name: "Снять закреп для всех" }));
     await waitFor(() => expect(onPinMessage).toHaveBeenCalledWith(ordinary, false, "all"));
     cleanup(); renderMessenger({ messages: [{ ...ordinary, pinProtected: true, canUnpinForSelf: false, canUnpinForAll: false }] });
     fireEvent.click(screen.getByRole("button", { name: "Закреплено: 1" }));
-    expect(screen.getByText("Закреп председателя · нельзя снять")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Снять для/ })).not.toBeInTheDocument();
+    openMessageMenu(ordinary.body);
+    expect(screen.queryByRole("button", { name: /Снять закреп/ })).not.toBeInTheDocument();
+  });
+  it("allows pinning another participant's message without exposing delete or edit", async () => {
+    const onPinMessage = vi.fn().mockResolvedValue(undefined);
+    const message = { ...quoted, canPin: true, canDelete: undefined, canEdit: false };
+    renderMessenger({ messages: [message], onPinMessage, currentUserRole: "employee" });
+    openMessageMenu(message.body);
+    expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Изменить" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Закрепить" }));
+    await waitFor(() => expect(onPinMessage).toHaveBeenCalledWith(message, true));
+  });
+  it("shows a compact pinned preview and respects an explicit pin denial", () => {
+    const message = { ...quoted, isPinned: true, canPin: false };
+    renderMessenger({ messages: [message] });
+    const preview = screen.getByRole("button", { name: /Закреплённое сообщение/ });
+    expect(preview).toHaveTextContent(message.body);
+    const pane = screen.getByLabelText("Переписка");
+    pane.scrollTo = vi.fn();
+    fireEvent.click(preview);
+    expect(pane.scrollTo).toHaveBeenCalled();
+    cleanup();
+    renderMessenger({ messages: [{ ...message, isPinned: false }] });
+    openMessageMenu(message.body);
+    expect(screen.queryByRole("button", { name: "Закрепить" })).not.toBeInTheDocument();
+  });
+  it("previews the most recently pinned message even when its message is older", () => {
+    const older = { ...quoted, id: "older", body: "Старое сообщение", createdAt: "2026-01-01T00:00:00Z", isPinned: true, pinnedAt: "2026-03-01T00:00:00Z" };
+    const newer = { ...quoted, id: "newer", body: "Новое сообщение", createdAt: "2026-02-01T00:00:00Z", isPinned: true, pinnedAt: "2026-02-02T00:00:00Z" };
+    renderMessenger({ messages: [older, newer] });
+    expect(screen.getByRole("button", { name: /Закреплённое сообщение/ })).toHaveTextContent("Старое сообщение");
+  });
+  it("cycles multiple pins by pin time and wraps to the newest", () => {
+    const pins = [
+      { ...quoted, id: "cycle-a", body: "Первый закреп", isPinned: true, pinnedAt: "2026-01-02T00:00:00Z" },
+      { ...quoted, id: "cycle-b", body: "Второй закреп", isPinned: true, pinnedAt: "2026-01-03T00:00:00Z" },
+      { ...quoted, id: "cycle-c", body: "Третий закреп", isPinned: true, pinnedAt: "2026-01-04T00:00:00Z" },
+    ];
+    renderMessenger({ messages: pins });
+    const banner = () => screen.getByRole("button", { name: /Закреплённое сообщение/ });
+    expect(banner()).toHaveTextContent("Третий закреп");
+    screen.getByLabelText("Переписка").scrollTo = vi.fn();
+    fireEvent.click(banner()); expect(banner()).toHaveTextContent("Второй закреп");
+    fireEvent.click(banner()); expect(banner()).toHaveTextContent("Первый закреп");
+    fireEvent.click(banner()); expect(banner()).toHaveTextContent("Третий закреп");
+  });
+  it("shows full pinned messages only, preserves drafts and supports normal message actions", async () => {
+    const onPinMessage = vi.fn().mockResolvedValue(undefined);
+    const pinned = { ...quoted, id: "visible-pin", body: "Закреп для проверки", isPinned: true, canUnpinForSelf: true, canUnpinForAll: false,
+      reactions: [{ emoji: "👍", count: 1, reactedByCurrentUser: false, reactorUserIds: ["baxtiyor"] }] };
+    const messages = [pinned,
+      { ...quoted, id: "other-pin", body: "Другой закреп", isPinned: true },
+      { ...quoted, id: "plain", body: "Обычное сообщение", isPinned: false, canPin: true },
+      { ...quoted, id: "hidden", body: "Лично скрытый закреп", isPinned: true, pinHiddenForMe: true },
+      { ...quoted, id: "deleted", body: "Удалённый закреп", isPinned: true, deletedAt: "2026-01-01T00:00:00Z" },
+      { ...quoted, id: "foreign", body: "Закреп другого чата", chatId: "office", isPinned: true },
+    ];
+    renderMessenger({ messages, onPinMessage, onForwardContent: vi.fn(), attachments: [{ id: "pin-file", ownerType: "message", ownerId: "visible-pin", fileName: "решение.pdf", contentType: "application/pdf", byteSize: 1000, documentRole: "general", sha256: "a".repeat(64), uploadedByUserId: "baxtiyor", createdAt: "2026-01-01T00:00:00Z" }] });
+    const editor = screen.getByLabelText("Новое сообщение");
+    changeField(editor, { target: { value: "Черновик сохраняется" } });
+    openMessageMenu("Обычное сообщение");
+    fireEvent.click(screen.getByRole("button", { name: "Закрепить" }));
+    await waitFor(() => expect(onPinMessage).toHaveBeenCalledWith(messages[2], true));
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 2" }));
+    const pane = screen.getByLabelText("Переписка");
+    expect(pane).toHaveAttribute("data-pinned-only");
+    expect(pane).toHaveTextContent("Закреп для проверки");
+    expect(pane).toHaveTextContent("Другой закреп");
+    expect(pane).toHaveTextContent("решение.pdf");
+    for (const absent of ["Обычное сообщение", "Лично скрытый закреп", "Удалённый закреп", "Закреп другого чата"]) expect(pane).not.toHaveTextContent(absent);
+    expect(editor).not.toBeVisible();
+    expect(within(pane).getByRole("button", { name: /👍/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Вернуться к переписке" }));
+    expect(screen.getByLabelText("Новое сообщение")).toHaveTextValue("Черновик сохраняется");
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 2" }));
+    openMessageMenu(pinned.body);
+    for (const name of ["Ответить", "Копировать", "Переслать", "Снять закреп для себя"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Удалить" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Снять закреп для всех" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ответить" }));
+    expect(screen.getByLabelText("Переписка")).not.toHaveAttribute("data-pinned-only");
+    expect(screen.getByLabelText("Новое сообщение")).toHaveTextValue("Черновик сохраняется");
+  });
+  it("resets pinned-only mode and preview when switching chats and adopts a newly pinned message", () => {
+    const old = { ...quoted, id: "old-pin", body: "Прежний закреп", isPinned: true, pinnedAt: "2026-01-01T00:00:00Z" };
+    const middle = { ...quoted, id: "middle-pin", body: "Следующий закреп", isPinned: true, pinnedAt: "2026-01-02T00:00:00Z" };
+    const other = { ...quoted, id: "office-pin", chatId: "office", body: "Закреп проекта", isPinned: true, pinnedAt: "2026-01-03T00:00:00Z" };
+    const view = renderMessenger({ messages: [old, middle, other] });
+    const banner = () => screen.getByRole("button", { name: /Закреплённое сообщение/ });
+    screen.getByLabelText("Переписка").scrollTo = vi.fn();
+    fireEvent.click(banner()); expect(banner()).toHaveTextContent("Прежний закреп");
+    const newest = { ...quoted, id: "new-pin", body: "Новый закреп", isPinned: true, pinnedAt: "2026-01-04T00:00:00Z" };
+    view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} messages={[old, middle, other, newest]} /></FluentProvider>);
+    expect(banner()).toHaveTextContent("Новый закреп");
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 3" }));
+    fireEvent.click(screen.getByText("Проект: новый офис"));
+    expect(screen.getByLabelText("Переписка")).not.toHaveAttribute("data-pinned-only");
+    expect(banner()).toHaveTextContent("Закреп проекта");
+    fireEvent.click(screen.getByText("Финансы и закупки"));
+    expect(banner()).toHaveTextContent("Новый закреп");
+  });
+  it("restores chat search after pinned history and navigates from a pinned reply to its original", () => {
+    const original = { ...quoted, id: "search-original", body: "Исходный текст", isPinned: false };
+    const reply = { ...quoted, id: "search-reply", body: "Закреплённый ответ", isPinned: true, replyToMessageId: original.id };
+    renderMessenger({ messages: [original, reply] });
+    const search = screen.getByPlaceholderText("Найти сообщение в этом чате");
+    fireEvent.change(search, { target: { value: "Исходный" } });
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 1" }));
+    const pane = screen.getByLabelText("Переписка");
+    pane.scrollTo = vi.fn();
+    expect(pane).toHaveTextContent("Закреплённый ответ");
+    expect(within(pane).queryByRole("separator", { name: "Непрочитанные сообщения" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Вернуться к переписке" }));
+    expect(search).toHaveValue("Исходный");
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 1" }));
+    fireEvent.click(screen.getByRole("button", { name: /К исходному сообщению от/ }));
+    expect(pane).not.toHaveAttribute("data-pinned-only");
+    expect(search).toHaveValue("");
+    expect(pane).toHaveTextContent("Исходный текст");
+  });
+  it("shows the pinned empty state and back control when the last pin disappears", () => {
+    const pinned = { ...quoted, isPinned: true };
+    const view = renderMessenger({ messages: [pinned] });
+    fireEvent.click(screen.getByRole("button", { name: "Закреплено: 1" }));
+    view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} messages={[{ ...pinned, isPinned: false }]} /></FluentProvider>);
+    const pane = screen.getByLabelText("Переписка");
+    expect(pane).toHaveTextContent("Нет закреплённых сообщений");
+    expect(pane).not.toHaveTextContent("Начните разговор");
+    fireEvent.click(screen.getByRole("button", { name: "Вернуться к переписке" }));
+    expect(pane).not.toHaveAttribute("data-pinned-only");
+    expect(pane).toHaveTextContent(pinned.body);
   });
   it("does not count personally hidden pins in the top banner", () => {
     renderMessenger({ messages: [{ ...quoted, isPinned: true, pinHiddenForMe: true }] });
@@ -322,6 +502,23 @@ describe("microphone startup without a composer gap", () => {
     expect(screen.getByRole("textbox", { name: "Новое сообщение" })).toBeInTheDocument();
     expect(mic.stop).toHaveBeenCalledOnce();
   });
+  it("keeps voice capture visible and blocks opening pinned history during recording", async () => {
+    const mic = delayedMicrophone();
+    const pinned: ChatMessage = { id: "voice-pin", chatId: "finance", authorId: "baxtiyor", body: "Закреп при записи", time: "12:00", isPinned: true };
+    renderMessenger({ messages: [pinned] });
+    fireEvent.click(screen.getByRole("button", { name: "Записать голосовое сообщение" }));
+    await act(async () => mic.grant());
+    const trigger = screen.getByRole("button", { name: "Закреплено: 1" });
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+    expect(trigger).not.toHaveAttribute("title");
+    expect(trigger).toHaveAccessibleDescription("Завершите голосовую запись перед просмотром закреплённых сообщений");
+    fireEvent.click(trigger);
+    expect(screen.getByLabelText("Переписка")).not.toHaveAttribute("data-pinned-only");
+    expect(screen.getByText("Идёт запись")).toBeVisible();
+    expect(mic.stop).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Отмена" }));
+    expect(mic.stop).toHaveBeenCalledOnce();
+  });
   it.each(["typing", "escape"])("cancels pending capture on %s and releases a late permission grant", async action => {
     const mic = delayedMicrophone();
     renderMessenger();
@@ -373,6 +570,23 @@ it.each([false, true])("renders a compact received voice with its original autho
   expect(bubble.querySelector(".message-text")).toBeNull();
   if (forwarded) expect(bubble.querySelector(".message-forwarded-voice")).toHaveTextContent("Переслано от Дилшод Рахимов");
 });
+it.each([
+  [300, 330, "300px"],
+  [180, 480, ""],
+])("uses the photo frame width for readable captions (%sx%s)", (imageWidth, imageHeight, expected) => {
+  const id = "photo-with-caption";
+  renderMessenger({
+    messages: [{ id, chatId: "finance", authorId: "aziza", body: "Длинная подпись к отправленной фотографии", time: "14:15" }],
+    attachments: [{ id: "photo", ownerType: "message", ownerId: id, fileName: "photo.png", contentType: "image/png",
+      byteSize: 1000, documentRole: "general", sha256: id, uploadedByUserId: "aziza",
+      createdAt: "2026-10-15T09:00:00Z", imageWidth, imageHeight }],
+  });
+  const bubble = document.querySelector<HTMLElement>('[data-message-id="photo-with-caption"] .message-body')!;
+  expect(bubble.style.width).toBe(expected);
+  const photo = bubble.querySelector<HTMLElement>(".attachment-image-card")!;
+  expect(photo.style.width).toBe(`${imageWidth}px`);
+});
+
 it.each(["Файл", "Подпись к фото"])("renders image media without a nested file card: %s", body => {
   renderMessenger({ messages: [{ id: "media-layout", chatId: "finance", authorId: "aziza", body, time: "14:15" }],
     attachments: [{ id: "image", ownerType: "message", ownerId: "media-layout", fileName: "image.png", contentType: "image/png", byteSize: 1000, documentRole: "general", sha256: "a".repeat(64), uploadedByUserId: "aziza", createdAt: "2026-10-15T09:00:00Z" }] });
@@ -1045,7 +1259,7 @@ describe("Private messenger", () => {
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(chatActions.delete).toHaveBeenCalledWith("finance");
   });
-  it("removes an encrypted chat draft after restoring it into the composer", async () => {
+  it("keeps a restored encrypted draft until it is sent or explicitly cleared", async () => {
     const loadDraft = vi.fn().mockResolvedValue("Текст до обновления");
     const clearDraft = vi.fn().mockResolvedValue(undefined);
     const saveDraft = vi.fn().mockResolvedValue(true);
@@ -1053,8 +1267,25 @@ describe("Private messenger", () => {
     renderMessenger();
     await waitFor(() => expect(screen.getByLabelText("Новое сообщение")).toHaveTextValue("Текст до обновления"));
     expect(loadDraft).toHaveBeenCalledWith("chat:aziza:finance");
-    await waitFor(() => expect(clearDraft).toHaveBeenCalledWith("chat:aziza:finance"));
+    expect(clearDraft).not.toHaveBeenCalled();
     expect(saveDraft).not.toHaveBeenCalled();
+  });
+  it("flushes a new draft on immediate exit and restores it on repeated visits", async () => {
+    const drafts = new Map<string, string>();
+    vi.stubGlobal("yuksalish", {
+      loadDraft: vi.fn(async (key: string) => drafts.get(key) ?? null),
+      saveDraft: vi.fn(async (key: string, value: string) => { drafts.set(key, value); return true; }),
+      clearDraft: vi.fn(async (key: string) => { drafts.delete(key); }),
+    });
+    const first = renderMessenger();
+    changeField(screen.getByLabelText("Новое сообщение"), { target: { value: "Быстрый черновик" } });
+    first.unmount();
+    expect(drafts.get("chat:aziza:finance")).toBe("Быстрый черновик");
+    const second = renderMessenger();
+    await waitFor(() => expect(screen.getByLabelText("Новое сообщение")).toHaveTextValue("Быстрый черновик"));
+    second.unmount();
+    renderMessenger();
+    await waitFor(() => expect(screen.getByLabelText("Новое сообщение")).toHaveTextValue("Быстрый черновик"));
   });
   it("flushes the current message draft before a web update reload", async () => {
     const loadDraft = vi.fn().mockResolvedValue(null);
@@ -1693,7 +1924,8 @@ describe("Private messenger", () => {
     await waitFor(() => expect(onPinMessage).toHaveBeenCalledWith(message, false, "all"));
 
     fireEvent.click(screen.getByRole("button", { name: /Закреплено: 1/ }));
-    const panel = screen.getByRole("region", { name: "Закреплённые сообщения" });
+    const panel = screen.getByLabelText("Переписка");
+    expect(panel).toHaveAttribute("data-pinned-only");
     expect(panel).toHaveTextContent("Важное решение по бюджету");
     expect(within(panel).getByText("Бахтиёр Самугов")).toBeInTheDocument();
   });
@@ -1991,5 +2223,138 @@ describe("Private messenger", () => {
     const taskChats = screen.getByRole("list", { name: "Чаты задач" });
     expect(within(taskChats).getByText(taskChat)).toBeInTheDocument();
     expect(within(taskChats).queryByText(normalChat)).not.toBeInTheDocument();
+  });
+});
+
+describe("paged conversation history", () => {
+  const synthetic = Array.from({ length: 105 }, (_, index): ChatMessage => ({
+    id: `paging-${index}`, chatId: "finance", authorId: "baxtiyor", body: `Synthetic paging text ${index}`,
+    time: "10:00", createdAt: new Date(Date.UTC(2026, 8, 1, 10, index)).toISOString(),
+  }));
+  afterEach(() => { cleanup(); vi.mocked(loadChatMessagePage).mockReset(); });
+
+  it("mounts a bounded DOM window only after opening a compact chat and keeps its draft on hide", async () => {
+    const onHistoryMediaChange = vi.fn();
+    const attachments: WorkspaceAttachment[] = synthetic.map(message => ({
+      id: `image-${message.id}`, ownerId: message.id, ownerType: "message", fileName: `${message.id}.jpg`,
+      contentType: "image/jpeg", byteSize: 100, sha256: "", uploadedByUserId: message.authorId, documentRole: "general",
+      imageWidth: 100, imageHeight: 100, createdAt: message.createdAt!,
+    }));
+    const request = vi.mocked(loadChatMessagePage).mockImplementation(async (_token, _chatId, options) => {
+      const limit = options?.limit ?? 15;
+      const index = (id: string) => synthetic.findIndex(message => message.id === id);
+      const end = options?.before ? index(options.before) : synthetic.length;
+      const start = options?.after ? index(options.after) + 1 : Math.max(0, end - limit);
+      return { messages: synthetic.slice(start, Math.min(end, start + limit)),
+        attachments: attachments.slice(start, Math.min(end, start + limit)), pins: [], replyPreviews: [],
+        hasOlder: start > 0, hasNewer: start + limit < synthetic.length };
+    });
+    const view = renderMessenger({ compact: true, messageHistoryPaged: true, messages: [], onHistoryMediaChange,
+      onLoadAttachment: vi.fn(() => new Promise<Blob>(() => {})),
+    });
+    const rows = () => [...document.querySelectorAll<HTMLElement>("[data-message-row-id]")].map(row => row.dataset.messageRowId);
+    expect(request).not.toHaveBeenCalled();
+    expect(rows()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: /^Финансы и закупки/ }));
+    await waitFor(() => expect(rows()).toHaveLength(15));
+    expect(request.mock.calls[0]?.[1]).toBe("finance");
+    expect(rows()[0]).toBe("paging-90");
+    await waitFor(() => {
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(15);
+      expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({
+        messageId: "paging-90", chatId: "finance", caption: "Synthetic paging text 90", createdAt: synthetic[90]?.createdAt,
+        attachment: { id: "image-paging-90" },
+      });
+    });
+    for (let page = 0; page < 3; page++) {
+      fireEvent.click(screen.getByRole("button", { name: "Загрузить более ранние сообщения" }));
+      await waitFor(() => expect(rows()[0]).toBe(`paging-${75 - page * 15}`));
+      expect(rows()).toHaveLength(30);
+    }
+    expect(rows()).not.toContain("paging-104");
+    await waitFor(() => {
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).toHaveLength(30);
+      expect(onHistoryMediaChange.mock.lastCall?.[1]?.[0]).toMatchObject({ messageId: "paging-45" });
+      expect(onHistoryMediaChange.mock.lastCall?.[1]).not.toEqual(expect.arrayContaining([
+        expect.objectContaining({ messageId: "paging-104" }),
+      ]));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Загрузить более новые сообщения" }));
+    await waitFor(() => expect(rows()[0]).toBe("paging-60"));
+    expect(rows()).toHaveLength(30);
+    expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ after: "paging-74", limit: 15 });
+    const editor = screen.getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: "Черновик в истории" } });
+    const count = request.mock.calls.length;
+    view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
+    expect(rows()).toHaveLength(0);
+    expect(editor).toHaveTextContent("Черновик в истории");
+    expect(request).toHaveBeenCalledTimes(count);
+    await waitFor(() => expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []));
+  });
+
+  it.each([false, true])("follows a confirmed send only in its original visible history (hidden=%s)", async (hideBeforeAck) => {
+    const confirmed: ChatMessage = { ...synthetic[104]!, id: "confirmed-send", authorId: "aziza", body: "Сообщение из старой истории" };
+    const page = (messages: readonly ChatMessage[], hasNewer = false) => ({
+      messages, attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer,
+    });
+    const request = vi.mocked(loadChatMessagePage)
+      .mockResolvedValueOnce(page(synthetic.slice(90)))
+      .mockResolvedValueOnce(page(synthetic.slice(75, 90), true))
+      .mockResolvedValueOnce(page(synthetic.slice(60, 75), true))
+      .mockResolvedValue(page([...synthetic.slice(91), confirmed]));
+    let acknowledge: ((message: ChatMessage) => void) | undefined;
+    const onSendMessage = vi.fn(() => new Promise<ChatMessage>(resolve => { acknowledge = resolve; }));
+    const view = renderMessenger({ messageHistoryPaged: true, messages: [], focusChatId: "finance", onSendMessage });
+    const pane = () => view.container.querySelector(".message-scroll");
+    const chat = within(view.container);
+    await waitFor(() => expect(pane()?.querySelector('[data-message-id="paging-90"]')).toBeInTheDocument());
+    for (const first of ["paging-75", "paging-60"]) {
+      fireEvent.click(chat.getByRole("button", { name: "Загрузить более ранние сообщения" }));
+      await waitFor(() => expect(pane()?.querySelector("[data-message-id]")).toHaveAttribute("data-message-id", first));
+    }
+    expect(pane()?.querySelector('[data-message-id="paging-104"]')).not.toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(3);
+
+    const editor = chat.getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: confirmed.body } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
+    if (hideBeforeAck) {
+      view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
+    }
+    await act(async () => acknowledge?.(confirmed));
+
+    if (hideBeforeAck) {
+      expect(pane()).toHaveAttribute("data-message-window-size", "0");
+      expect(request).toHaveBeenCalledTimes(3);
+      return;
+    }
+    await waitFor(() => expect(pane()?.querySelector('[data-message-id="confirmed-send"]')).toBeInTheDocument());
+    expect(pane()).toHaveAttribute("data-message-window-size", "15");
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request.mock.calls.at(-1)?.[2]).toEqual({ limit: 15, pinned: false, query: undefined });
+  });
+
+  it("opens the first unread outside the latest page even after the receipt clears", async () => {
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    let complete: (() => void) | undefined;
+    try {
+      const chats = [{ ...initialChats[0]!, unread: 80, firstUnreadMessageId: "paging-25" }];
+      const request = vi.mocked(loadChatMessagePage).mockImplementation(() => new Promise(resolve => {
+        complete = () => resolve({ messages: synthetic.slice(18, 33), attachments: [], pins: [], replyPreviews: [],
+          hasOlder: true, hasNewer: true });
+      }));
+      const view = renderMessenger({ chats, messageHistoryPaged: true, messages: [] });
+      expect(request.mock.calls[0]?.[2]).toMatchObject({ around: "paging-25", limit: 15 });
+      view.rerender(<FluentProvider theme={webLightTheme}>
+        <MessengerView {...view.props} chats={chats.map(chat => ({ ...chat, unread: 0, firstUnreadMessageId: undefined }))} />
+      </FluentProvider>);
+      await act(async () => complete?.());
+      const divider = screen.getByRole("separator", { name: "Непрочитанные сообщения" });
+      expect(divider.closest("[data-message-row-id]")).toHaveAttribute("data-message-row-id", "paging-25");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally { rects.mockRestore(); height.mockRestore(); }
   });
 });

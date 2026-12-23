@@ -14,6 +14,104 @@ function setup(allowed = true, onMove = vi.fn(async () => undefined)) {
   return { onMove, card: document.querySelector('[data-spatial-card="one"]')!, next: document.querySelector('[data-spatial-lane="next"]')! };
 }
 describe("Spatial object transfer", () => {
+  it("keeps cards stationary when a render follows board or lane scrolling", () => {
+    let top = 160;
+    let left = 340;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const boardRail = this.closest<HTMLElement>("[data-test-board-rail]");
+      const laneRail = this.closest<HTMLElement>("[data-test-lane-rail]");
+      return new DOMRect(left - (boardRail?.scrollLeft ?? 0), top - (laneRail?.scrollTop ?? 0), 280, 110);
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(function (this: HTMLElement) {
+      return this.parentElement;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-spatial-card") ? left : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-spatial-card") ? top : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(280);
+
+    const content = (lane = "start") => <SpatialBoard canDrop={() => true} onMove={() => {}}>
+      <div data-test-board-rail role="region" aria-label="Доска">
+        <SpatialLane id={lane}>
+          <div data-test-lane-rail role="region" aria-label="Колонка">
+            <SpatialCard id="one" lane={lane} label="План"><button>План</button></SpatialCard>
+          </div>
+        </SpatialLane>
+      </div>
+    </SpatialBoard>;
+    const view = render(content());
+    const card = document.querySelector('[data-spatial-card="one"]')!;
+    const cancel = vi.fn();
+    const animate = vi.fn(() => ({ cancel }));
+    Object.defineProperty(card, "animate", { value: animate });
+
+    screen.getByRole("region", { name: "Доска" }).scrollLeft = 240;
+    screen.getByRole("region", { name: "Колонка" }).scrollTop = 80;
+    view.rerender(content());
+    expect(animate).not.toHaveBeenCalled();
+
+    left += 50;
+    top += 70;
+    view.rerender(content());
+    expect(animate).toHaveBeenCalledExactlyOnceWith(
+      [{ transform: "translate(-50px, -70px)" }, { transform: "translate(0, 0)" }],
+      expect.objectContaining({ duration: 240 }),
+    );
+
+    view.rerender(content());
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(cancel).not.toHaveBeenCalled();
+
+    view.rerender(content("next"));
+    expect(screen.getByRole("button", { name: "План" }).closest("[data-spatial-card]")).toBe(card);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([200, 0])("settles an external lane change with a source scroll position of %i after removal", remainingScroll => {
+    vi.spyOn(HTMLElement.prototype, "offsetParent", "get").mockImplementation(function (this: HTMLElement) {
+      return this.hasAttribute("data-spatial-card")
+        ? this.closest<HTMLElement>("[data-spatial-lane]") : this.parentElement;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.spatialLane === "next" ? 320 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(0);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(280);
+    const animate = vi.fn();
+    const content = (lane: string) => <SpatialBoard canDrop={() => true} onMove={() => {}}>
+      <div role="region" aria-label="Доска">
+        {["start", "next"].map(column => <SpatialLane id={column} key={column}>
+          <div role="region" aria-label={column}>
+            {lane === column && <SpatialCard id="one" lane={column} label="План">
+              <button ref={button => {
+                const card = button?.closest("[data-spatial-card]");
+                if (card) Object.defineProperty(card, "animate", { configurable: true, value: animate });
+              }}>План</button>
+            </SpatialCard>}
+          </div>
+        </SpatialLane>)}
+      </div>
+    </SpatialBoard>;
+    const view = render(content("start"));
+    screen.getByRole("region", { name: "Доска" }).scrollLeft = 170;
+    const source = screen.getByRole("region", { name: "start" });
+    Object.defineProperty(source, "scrollTop", {
+      get: () => source.querySelector("[data-spatial-card]") ? 200 : remainingScroll,
+    });
+    expect(source.scrollTop).toBe(200);
+    screen.getByRole("region", { name: "next" }).scrollTop = 35;
+
+    view.rerender(content("next"));
+    expect(source.scrollTop).toBe(remainingScroll);
+    expect(screen.getByRole("button", { name: "План" }).closest("[data-spatial-lane]"))
+      .toHaveAttribute("data-spatial-lane", "next");
+    expect(animate).not.toHaveBeenCalled();
+  });
+
   it("lets a finger scroll the card body but retains explicit grip transfer", async () => {
     class TouchPointer extends MouseEvent {
       readonly pointerType = "touch";

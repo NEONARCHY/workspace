@@ -78,4 +78,25 @@ describe("scrollbar edges", () => {
     stop();
     expect(panel.style.getPropertyValue("--ws-scroll-end")).toBe("");
   });
+  it("fades the physical right edge first in RTL and the left edge at the other end", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const panel = document.createElement("div");
+    panel.style.overflowX = "auto";
+    panel.style.direction = "rtl";
+    Object.defineProperties(panel, { clientHeight: { value: 100 }, scrollHeight: { value: 100 }, clientWidth: { value: 100 }, scrollWidth: { value: 400 } });
+    document.body.append(panel);
+    const stop = observeScrollbarEdges(document.body);
+    expect(panel.style.getPropertyValue("--ws-scroll-left")).toBe("1");
+    expect(panel.style.getPropertyValue("--ws-scroll-right")).toBe("0");
+    panel.scrollLeft = -300;
+    panel.dispatchEvent(new Event("scroll"));
+    frames.splice(0).forEach((callback) => callback(0));
+    expect(panel.style.getPropertyValue("--ws-scroll-left")).toBe("0");
+    expect(panel.style.getPropertyValue("--ws-scroll-right")).toBe("1");
+    expect(panel.scrollLeft).toBe(-300);
+    stop();
+  });
 });

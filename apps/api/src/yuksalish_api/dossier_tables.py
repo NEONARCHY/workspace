@@ -8,6 +8,7 @@ dossiers = sa.Table(
     sa.Column("user_id", uuid_type, primary_key=True),
     sa.Column("revision", sa.Integer()), sa.Column("status", sa.String(16)),
     sa.Column("data", postgresql.JSONB()),
+    sa.Column("confirmed_photo", postgresql.JSONB()),
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 dossier_history = sa.Table(

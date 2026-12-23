@@ -18,6 +18,34 @@ const plan = {
 
 afterEach(cleanup);
 
+it("opens with 15 plans, searches past the mounted cards and resets after leaving", () => {
+  const plans = Array.from({ length: 100 }, (_, index) => ({ ...plan, id: `plan-${index}`, title: `Рабочий план ${index}` }));
+  const onSelect = vi.fn();
+  const page = <FluentProvider theme={webLightTheme}><TaskPlansView plans={plans} tasks={[]}
+    loading={false} error="" onRetry={vi.fn()} onCreate={vi.fn()} onSelect={onSelect} /></FluentProvider>;
+  const { container, rerender } = render(page);
+  const mountedCards = () => container.querySelectorAll(".task-plan-card");
+  expect(mountedCards()).toHaveLength(15);
+  expect(screen.getByText("Показано 15 из 100")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Показать ещё 15" }));
+  expect(mountedCards()).toHaveLength(30);
+  expect(screen.getAllByRole("button", { name: "Показать задачи" })[15]).toHaveFocus();
+
+  const search = screen.getByRole("textbox", { name: "Поиск планов" });
+  fireEvent.change(search, { target: { value: "рабочий план 99" } });
+  expect(mountedCards()).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Показать задачи" }));
+  expect(onSelect).toHaveBeenCalledWith("plan-99");
+
+  fireEvent.change(search, { target: { value: "" } });
+  expect(mountedCards()).toHaveLength(15);
+  fireEvent.click(screen.getByRole("button", { name: "Показать ещё 15" }));
+  expect(mountedCards()).toHaveLength(30);
+  rerender(<div />);
+  rerender(page);
+  expect(mountedCards()).toHaveLength(15);
+});
+
 it("does not create a plan before confirmation and preserves input on failed save", async () => {
   const onCreate = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
   render(<FluentProvider theme={webLightTheme}><TaskPlansView

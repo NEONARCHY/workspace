@@ -1,9 +1,10 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DossierDetail, DossierFields, DossierHistory, WorkspacePerson } from "@yuksalish/contracts";
 import { Badge, Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Textarea } from "@fluentui/react-components";
 import { Dismiss24Regular } from "@fluentui/react-icons";
 import { Input } from "./WorkspaceInput";
-import { WorkspaceDialog } from "./WorkspaceDialog";
+import { focusWorkspaceDialog, WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { TaskPersonAvatar } from "./TaskPersonAvatar";
 import { downloadDossierPdf, downloadDossierWord, loadDossier, loadDossierHistory, saveDossier } from "./workspace-api";
@@ -34,6 +35,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
   const saving = useRef(false);
   const downloadingRef = useRef(false);
   const feedbackRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const focusSaveResult = useRef(false);
   useEffect(() => {
     if (!busy && focusSaveResult.current) {
@@ -80,9 +82,10 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
     } catch (value) { setError(message(value)); }
     finally { downloadingRef.current = false; setDownloading(false); }
   };
-  return <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open) close(); }}>
-    <DialogSurface className="dossier-dialog" aria-label="Объективка сотрудника"><DialogBody>
-      <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть объективку" disabled={busy || downloading} onClick={close} />}>Объективка</DialogTitle>
+  return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surfaceRef.current)}
+    onOpenChange={(_, data) => { if (!data.open) close(); }}>
+    <DialogSurface ref={surfaceRef} className="dossier-dialog" aria-label="Объективка сотрудника"><DialogBody>
+      <DialogTitle action={<Button type="button" appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть объективку" disabled={busy || downloading} onClick={close} />}>Объективка</DialogTitle>
       <DialogContent>
         {!record && !error ? <p role="status">Загружаем личную анкету…</p> : null}
         {record && fields ? <>
@@ -126,7 +129,7 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
             </fieldset>
           </form>
           <details className="dossier-section"><summary>История изменений · {history.length}</summary>
-            {historyError ? <WorkspaceNotice tone="warning">Не удалось загрузить историю. Закройте и откройте анкету для повтора.</WorkspaceNotice> : history.length ? <ol className="dossier-history">{history.map((entry) => <li key={entry.revision}><strong>Версия {entry.revision} · {entry.actorName}</strong><span>{new Date(entry.createdAt).toLocaleString("ru-RU")}</span><small>{entry.changedFields.map((name) => fieldLabels[name] ?? name).join(", ")}</small></li>)}</ol> : <p>Сохранённых изменений пока нет.</p>}
+            {historyError ? <WorkspaceNotice tone="warning">Не удалось загрузить историю. Закройте и откройте анкету для повтора.</WorkspaceNotice> : history.length ? <ol className="dossier-history">{history.map((entry) => <li key={entry.revision}><strong>Версия {entry.revision} · {entry.actorName}</strong><span>{formatRussianDateTime(new Date(entry.createdAt))}</span><small>{entry.changedFields.map((name) => fieldLabels[name] ?? name).join(", ")}</small></li>)}</ol> : <p>Сохранённых изменений пока нет.</p>}
           </details>
           <p className="dossier-next-stage">Word и PDF формируются из одного макета: основная справка с фото и таблица родственников на отдельной странице. Скачивается сохранённая версия. {dirty ? "Сначала сохраните изменения." : !record.revision ? "Сначала сохраните анкету или черновик." : "При большом объёме данных документ продолжится на следующих страницах."}</p>
         </> : null}
@@ -137,7 +140,21 @@ export function DossierDialog({ token, userId, people, onClose, onSaved }: {
         {success ? <WorkspaceNotice tone="success" role="status">Объективка сохранена. Версия {record?.revision}.</WorkspaceNotice> : null}
         {discard ? <WorkspaceNotice tone="warning" role="alert" actions={<><Button onClick={onClose}>Закрыть без сохранения</Button><Button onClick={() => setDiscard(false)}>Продолжить редактирование</Button></>}>Есть несохранённые изменения.</WorkspaceNotice> : null}
       </div>
-      <DialogActions><Button disabled={busy || downloading} onClick={close}>Закрыть</Button>{record ? <><Button disabled={busy || downloading || dirty || !record.revision} onClick={() => void download("word")}>Скачать Word</Button><Button disabled={busy || downloading || dirty || !record.revision} onClick={() => void download("pdf")}>Скачать PDF</Button></> : null}{record?.permissions.canEdit ? <><Button disabled={busy || downloading || !dirty} onClick={() => void save("draft")}>Сохранить черновик</Button><Button appearance="primary" type="submit" form={`${prefix}-form`} disabled={busy || downloading || (!dirty && record.status === "saved")}>{busy ? "Сохраняем…" : "Сохранить объективку"}</Button></> : null}</DialogActions>
+      <DialogActions>
+        <div className="dossier-action-group">
+          <Button type="button" disabled={busy || downloading} onClick={close}>Закрыть</Button>
+          {record?.revision ? <>
+            <Button disabled={busy || downloading || dirty} onClick={() => void download("word")}>Скачать Word</Button>
+            <Button disabled={busy || downloading || dirty} onClick={() => void download("pdf")}>Скачать PDF</Button>
+          </> : null}
+        </div>
+        {record?.permissions.canEdit ? <div className="dossier-action-group">
+          <Button disabled={busy || downloading || !dirty} onClick={() => void save("draft")}>Сохранить черновик</Button>
+          <Button appearance="primary" type="submit" form={`${prefix}-form`} disabled={busy || downloading || (!dirty && record.status === "saved")}>
+            {busy ? "Сохраняем…" : "Сохранить объективку"}
+          </Button>
+        </div> : null}
+      </DialogActions>
     </DialogBody></DialogSurface>
   </WorkspaceDialog>;
 }

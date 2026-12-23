@@ -1,5 +1,6 @@
 import { personalHomeMessages } from "./personal-home-messages";
 import { grantMessages } from "./grant-messages";
+import { projectOverviewMessages } from "./project-overview-messages";
 
 export const locales = ["ru", "uz_cyrl", "uz_latn"] as const;
 export type Locale = (typeof locales)[number];
@@ -50,6 +51,7 @@ type Translation = Readonly<{ uz_cyrl: string; uz_latn: string }>;
 export const productMessages: Readonly<Record<string, Translation>> = {
   ...personalHomeMessages,
   ...grantMessages,
+  ...projectOverviewMessages,
   "Настройки": { uz_cyrl: "Созламалар", uz_latn: "Sozlamalar" },
   "Оформление": { uz_cyrl: "Кўриниш", uz_latn: "Ko‘rinish" },
   "Тема рабочего пространства": { uz_cyrl: "Иш майдони мавзуси", uz_latn: "Ish maydoni mavzusi" },

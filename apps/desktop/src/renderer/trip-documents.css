@@ -6,6 +6,12 @@
   background: linear-gradient(135deg, var(--ws-surface, #fff), var(--ws-canvas, #f5faf9));
 }
 
+.trip-dialog .trip-order-registration,
+.trip-dialog .trip-order-registration .trip-hr-order-form {
+  border: 0;
+  box-shadow: none;
+}
+
 .trip-dialog .trip-document-heading {
   display: flex;
   flex-wrap: wrap;
@@ -144,4 +150,41 @@
 @media (max-width: 900px) {
   .trip-dialog.context-record-dialog .context-record-workspace { grid-template-rows: max-content max-content; }
   .trip-dialog.context-record-dialog .context-record-workspace > .trip-detail { overflow: visible; }
+}
+.trip-certificate-dialog.fui-DialogSurface {
+  width: min(680px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+}
+
+.trip-certificate-dialog .fui-DialogBody {
+  max-height: calc(100dvh - 80px);
+  min-height: 0;
+}
+
+.trip-certificate-dialog .fui-DialogContent { overflow: auto; }
+.trip-certificate-dialog .fui-DialogActions { flex-wrap: wrap; }
+
+.trip-certificate-form {
+  display: grid;
+  gap: 16px;
+  padding-block: 8px;
+}
+
+.trip-certificate-form fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 12px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ws-muted-surface);
+}
+
+.trip-certificate-form legend { font-weight: 600; }
+
+@media (max-width: 550px) {
+  .trip-certificate-form fieldset { grid-template-columns: minmax(0, 1fr); }
 }

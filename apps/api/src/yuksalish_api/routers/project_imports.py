@@ -19,6 +19,7 @@ from yuksalish_api.project_import_schemas import (
     ImportPublish,
     ImportResponse,
     ImportReview,
+    ManualImportPublish,
 )
 from yuksalish_api.project_import_service import (
     add_document,
@@ -26,6 +27,7 @@ from yuksalish_api.project_import_service import (
     documents,
     list_imports,
     publish_import,
+    publish_manual_import,
     queue_analysis,
     require_editor,
     require_import,
@@ -130,6 +132,19 @@ async def post_publish(
 ) -> ImportResponse:
     try:
         result = await publish_import(connection, user, import_id, payload)
+        await changed(connection, request)
+        return result
+    except WorkspaceRepositoryError as error:
+        raise HTTPException(error.status_code, error.detail) from error
+
+
+@router.post("/{import_id}/publish-manual", response_model=ImportResponse)
+async def post_manual_project(
+    import_id: UUID, payload: ManualImportPublish, user: User,
+    connection: Connection, request: Request,
+) -> ImportResponse:
+    try:
+        result = await publish_manual_import(connection, user, import_id, payload)
         await changed(connection, request)
         return result
     except WorkspaceRepositoryError as error:

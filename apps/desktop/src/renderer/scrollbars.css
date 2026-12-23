@@ -51,8 +51,8 @@ html body :is(.app-provider, .fui-FluentProvider) * {
   }
   html body .app-provider.app-provider .task-kanban { scrollbar-width: none; }
   html body .app-provider .task-kanban::-webkit-scrollbar { height: 0; }
-  /* Shared thin rail directly below payment/trip lanes; vertical scrollbars stay unchanged. */
-  html body .app-provider.app-provider :is(.approvals-view, .trips-view) .approval-kanban::-webkit-scrollbar { height: var(--ws-process-board-scrollbar-size, 4px); }
+  /* Shared native rail below payment/trip lanes; vertical scrollbars stay unchanged. */
+  html body .app-provider.app-provider :is(.approvals-view, .trips-view) .approval-kanban::-webkit-scrollbar { height: var(--ws-process-board-scrollbar-size, 6px); }
   /* Pseudo-element tokens do not leak into nested fields or the chat pane. */
   html body :is(.app-provider, .fui-FluentProvider) .task-record-dialog .task-detail::-webkit-scrollbar-thumb {
     --ws-thumb-fade-quarter: min(48px, 11.25%);

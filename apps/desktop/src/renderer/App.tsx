@@ -1,11 +1,16 @@
+import { annualReport2026NotificationTarget } from "@yuksalish/contracts";
+import { ReportsSection } from "./AnnualReportsView";
 import { TeamDecisionFrame } from "./TeamDecisionFrame";
-import { AdminModeToggle } from "./AdminModeToggle";
+import type { ApprovalRequestLink, WorkspaceApprovalArchiveCounts } from "@yuksalish/contracts";
+import { approvalRequestLink, isArchivedPayment, mergeActiveApprovalRequests, mergeActiveTripRequests } from "./approval-archive-state";
+import { useTabFocusMode } from "./useTabFocusMode";
 import { approvalRequestNeedsAction } from "./approval-board";
 import { MonthlyReportDashboard, MonthlyReportPrompts, MonthlyReportsView } from "./MonthlyReportsView";
 import { useMonthlyReports, useMonthlyReportWindow } from "./useMonthlyReports";
 import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
+import { consumeMobileWorkspaceSection, embeddedMobileRecord, embeddedMobileSection } from "./mobile-section-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -16,6 +21,7 @@ import { ForwardDialog } from "./ForwardDialog";
 import { fileViewerKind } from "./file-viewer-kind";
 import { loadOfficeFilePreview } from "./workspace-api";
 const FileViewer = lazy(() => import("./FileViewer"));
+const LeadershipSuggestionsDialog = lazy(() => import("./LeadershipSuggestionsDialog"));
 import { UndoActionsProvider } from "./UndoActions";
 
 import type {
@@ -77,7 +83,6 @@ import {
   BookContacts24Regular,
   Home24Regular,
   CalendarLtr24Regular,
-  Chat24Filled,
   Chat24Regular,
   DocumentBulletList24Regular,
   DocumentBulletList24Filled,
@@ -91,7 +96,6 @@ import {
   PersonAccounts24Regular,
   Settings24Regular,
   Edit16Regular,
-  TaskListSquareLtr24Filled,
   Trophy24Regular,
   TaskListSquareLtr24Regular,
   Video24Regular,
@@ -110,6 +114,10 @@ import { NotificationBell } from "./NotificationBell";
 import { SectionJump } from "./SectionJump";
 import { ConnectionIndicator, WorkspaceIdentity } from "./WorkspaceIdentity";
 import { CompanyLogo } from "./CompanyLogo";
+import { WorkspaceSubscriptionNotice } from "./WorkspaceSubscriptionNotice";
+import { effectiveRuntimeModules, isSaasBuild, runtimeReadOnly, workspaceDisplayName } from "./workspace-runtime";
+import { useWorkspaceRuntime } from "./workspace-runtime-provider";
+import { isAuthenticationRejection } from "./workspace-api";
 import { useSidebarTheme } from "./sidebar-theme";
 import { NavigationEditor } from "./NavigationEditor";
 import { defaultPersonalPreferences, latestPreferences, visibleNavigation } from "./personal-organization";
@@ -240,7 +248,6 @@ import {
   addWorkspaceFeedComment,
   deleteWorkspaceFeedComment,
   type PaymentRequestInput,
-  ApiHttpError,
   apiConnectionLabel,
   getApiBaseUrl,
   initializeApiOrigin,
@@ -263,13 +270,18 @@ interface WorkspaceState {
   readonly canCreatePaymentRequests: boolean;
   readonly canInviteCalendarAudience?: boolean;
   readonly canReopenCompletedTasks?: boolean;
+  readonly ownerConsoleUrl?: string | null;
   readonly people: readonly WorkspacePerson[];
   readonly departments: readonly WorkspaceDepartment[];
   readonly positions: readonly WorkflowPosition[];
   readonly chats: readonly ChatSummary[];
   readonly messages: readonly ChatMessage[];
+  readonly messageHistoryPaged?: boolean;
+  readonly messageHistoryRevision?: number;
   readonly tasks: readonly WorkspaceTask[];
   readonly requests: readonly ApprovalRequestSummary[];
+  readonly approvalArchiveCounts?: WorkspaceApprovalArchiveCounts | null;
+  readonly linkedArchivedPayments?: readonly ApprovalRequestLink[] | null;
   readonly requestWorkflows?: readonly WorkflowDefinition[];
   readonly projects: readonly WorkspaceProject[];
   readonly tripRequests: readonly TripRequest[];
@@ -433,7 +445,22 @@ function emptySupportRegistry(person: WorkspacePerson): SupportRegistry {
 }
 
 export function App() {
+  useTabFocusMode();
+  const [embeddedSection] = useState(() => workspacePlatform.kind === "web"
+    ? embeddedMobileSection(new URLSearchParams(window.location.search)) : undefined);
+  const embeddedWorkspace = embeddedSection !== undefined;
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
+  const [previewRelatedAttachments, setPreviewRelatedAttachments] = useState<readonly WorkspaceAttachment[]>();
+  const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
+  const [previewHistoryImages, setPreviewHistoryImages] = useState<readonly GalleryImage<WorkspaceAttachment>[]>([]);
+  const handleHistoryMediaChange = useCallback((chatId: string, images: readonly GalleryImage<WorkspaceAttachment>[]) => {
+    setHistoryMedia(current => images.length ? { chatId, images } : current?.chatId === chatId ? undefined : current);
+  }, []);
+  const closeAttachmentPreview = useCallback(() => {
+    setPreviewAttachment(undefined);
+    setPreviewRelatedAttachments(undefined);
+    setPreviewHistoryImages([]);
+  }, []);
   const [forwardPhoto, setForwardPhoto] = useState<GalleryImage<WorkspaceAttachment>>();
   const [activeSection, setActiveSection] = useState<WorkspaceSection | "notifications">("home");
   const [hisobotIncoming, setHisobotIncoming] = useState<{ userId: string; draft: HisobotDraftHandoff }>();
@@ -447,7 +474,21 @@ export function App() {
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [activeApiOrigin, setActiveApiOrigin] = useState<string>();
   const [switchingNetwork, setSwitchingNetwork] = useState(false);
-  const [workspace, setWorkspace] = useState<WorkspaceState>(initialWorkspace);
+  const runtimeState = useWorkspaceRuntime();
+  const readOnly = runtimeReadOnly(runtimeState);
+  const [workspaceData, setWorkspace] = useState<WorkspaceState>(initialWorkspace);
+  const workspace = useMemo(() => isSaasBuild() ? { ...workspaceData,
+    moduleAccess: effectiveRuntimeModules(workspaceData.moduleAccess, runtimeState),
+    canCreatePaymentRequests: !readOnly && workspaceData.canCreatePaymentRequests,
+    canInviteCalendarAudience: !readOnly && workspaceData.canInviteCalendarAudience,
+    canReopenCompletedTasks: !readOnly && workspaceData.canReopenCompletedTasks,
+    chats: readOnly ? workspaceData.chats.map(chat => ({ ...chat, canDelete: false, canLeave: false, canEditAvatar: false,
+      permissions: { sendMessages: false, uploadFiles: false, inviteMembers: false, manageMembers: false, editInfo: false, manageMessages: false } })) : workspaceData.chats,
+    messages: readOnly ? workspaceData.messages.map(message => ({ ...message, canEdit: false, canDelete: false, canPin: false })) : workspaceData.messages,
+  } : workspaceData, [workspaceData, runtimeState, readOnly]);
+  const linkedPaymentReferences = useMemo<readonly ApprovalRequestLink[]>(() =>
+    [...workspace.requests, ...(workspace.linkedArchivedPayments ?? [])],
+  [workspace.requests, workspace.linkedArchivedPayments]);
   const monthlyReports = useMonthlyReports(session?.accessToken, Boolean(session && workspace.currentUser.id === session.user.id
     && workspace.moduleAccess.some(item => item.moduleKey === "ai_monthly_reports" && item.permissions.view)));
   const monthlyWindow = useMonthlyReportWindow(session?.user.id);
@@ -460,9 +501,14 @@ export function App() {
       && chat.members.some((member) => member.userId === person.id));
     return { ...chat, title: peer?.name ?? employeeDisplayName(chat.title) };
   }), [workspace.chats, workspace.currentUser.id, displayPeople]);
-  const previewImages = useMemo(() => previewAttachment && fileViewerKind(previewAttachment) === "image"
-    ? workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople) : [],
-  [previewAttachment, workspace.attachments, workspace.messages, displayPeople]);
+  const previewImages = useMemo(() => {
+    if (!previewAttachment || fileViewerKind(previewAttachment) !== "image") return [];
+    if (previewRelatedAttachments?.some(item => item.id === previewAttachment.id)) {
+      return workspaceImageGallery(previewAttachment, previewRelatedAttachments, workspace.messages, displayPeople);
+    }
+    if (previewHistoryImages.some(image => image.attachment.id === previewAttachment.id)) return previewHistoryImages;
+    return workspaceImageGallery(previewAttachment, workspace.attachments, workspace.messages, displayPeople);
+  }, [previewAttachment, previewRelatedAttachments, previewHistoryImages, workspace.attachments, workspace.messages, displayPeople]);
   useNotificationSounds(session && workspace.currentUser.id === session.user.id ? session.user.id : undefined,
     workspace.notifications, workspace.notificationPreferences);
   const [efficiency, setEfficiency] = useState<EfficiencyOverview>();
@@ -501,7 +547,12 @@ export function App() {
   const lastMessengerBackground = useRef<WorkspaceSection | "notifications">("home");
   useEffect(() => { if (activeSection !== "messenger") lastMessengerBackground.current = activeSection; }, [activeSection]);
   const [supportRegistry, setSupportRegistry] = useState<SupportRegistry>();
+  const supportSync = useRef<{
+    readonly token: string;
+    readonly refresh: ReturnType<typeof createRefreshQueue<SupportRegistry>>;
+  } | undefined>(undefined);
   const [supportOpen, setSupportOpen] = useState(false);
+  const [suggestionFocus, setSuggestionFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [memoFocus, setMemoFocus] = useState<{ readonly userId: string; readonly id?: string }>();
   const [supportFocusRequestId, setSupportFocusRequestId] = useState<string>();
   const activeToken = useRef<string | undefined>(undefined);
@@ -550,7 +601,7 @@ export function App() {
     setSession(current => current && current.user.id === loaded.currentUser.id
       && loaded.currentUser.adminModeEnabled != null && current.user.role !== loaded.currentUser.role
       ? { ...current, user: loaded.currentUser } : current);
-    setWorkspace((current) => ({ ...loaded, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
+    setWorkspace((current) => ({ ...loaded, messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
       ? latestPreferences(current.personalPreferences, loaded.personalPreferences ?? defaultPersonalPreferences)
       : loaded.personalPreferences ?? defaultPersonalPreferences }));
     setBackgroundError("");
@@ -564,18 +615,17 @@ export function App() {
   useEffect(() => subscribeToApiOrigin(setActiveApiOrigin), []);
 
   const establishSession = useCallback(async (authenticated: AuthenticationSession) => {
-    const [loaded, loadedSupport] = await Promise.all([
-      loadWorkspace(authenticated.accessToken),
-      loadSupportRegistry(authenticated.accessToken).catch(() => undefined),
-    ]);
+    const loaded = await loadWorkspace(authenticated.accessToken);
     setUpdatePolicy(undefined);
     activeToken.current = authenticated.accessToken;
+    closeAttachmentPreview();
+    setHistoryMedia(undefined);
     knownNotificationIds.current = initialKnownNotificationIds(loaded.notifications);
     setFocusTarget(undefined);
     setTeamDecision(undefined);
     hideMonthlyReports();
     setWorkspace({ ...loaded, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: loaded.personalPreferences ?? defaultPersonalPreferences });
-    setSupportRegistry(loadedSupport ?? emptySupportRegistry(loaded.currentUser));
+    setSupportRegistry(emptySupportRegistry(loaded.currentUser));
     setEfficiency(undefined);
     setEfficiencyError(undefined);
     setMembersRegistry(undefined);
@@ -583,12 +633,20 @@ export function App() {
     setZoomRegistry(undefined);
     setZoomError(undefined);
     setNavigationEditing(false);
+    const mobileSection = workspacePlatform.kind === "web" ? consumeMobileWorkspaceSection(loaded.moduleAccess ?? []) : undefined;
     setSession(authenticated);
     persistRefreshSession(authenticated.refreshToken);
-    // A new session never restores the previous employee's section. The
-    // chairman starts in the team overview; everyone else keeps their hub.
+    // Without an authorized mobile link, start at the current employee's hub.
     const chairmanHome = chairmanHasTeamHome(loaded.currentUser, loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser));
-    setActiveSection(chairmanHome ? "team_overview" : "home");
+    const homeSection = chairmanHome ? "team_overview" : "home";
+    setActiveSection(mobileSection === "assistant" || mobileSection === "settings" || mobileSection === "support"
+      ? homeSection : mobileSection ?? homeSection);
+    if (mobileSection === "settings") setAccountOpen(true);
+    if (mobileSection === "support") setSupportOpen(true);
+    if (mobileSection) {
+      const record = embeddedMobileRecord(new URLSearchParams(window.location.search));
+      if (record?.section === mobileSection) setFocusTarget({ ...record, revision: 1 });
+    }
     setEfficiencyLoading(chairmanHome);
     if (chairmanHome) void loadWorkspaceEfficiency(authenticated.accessToken)
       .then((overview) => { if (activeToken.current === authenticated.accessToken) setEfficiency(overview); })
@@ -597,7 +655,15 @@ export function App() {
     setConnectionDetail(apiConnectionLabel());
     setAuthError(undefined);
     setBackgroundError("");
-  }, [persistRefreshSession, hideMonthlyReports]);
+  }, [persistRefreshSession, hideMonthlyReports, closeAttachmentPreview]);
+
+  const handleSupportRegistryChange = useCallback((registry: SupportRegistry) => {
+    const token = session?.accessToken;
+    if (!token || activeToken.current !== token) return;
+    // A dialog result is newer than an already pending background snapshot.
+    if (supportSync.current?.token === token) supportSync.current.refresh.invalidate(token);
+    setSupportRegistry(registry);
+  }, [session?.accessToken]);
 
   const handleLogin = async (username: string, password: string, totpCode?: string) => {
     setAuthBusy(true);
@@ -652,6 +718,8 @@ export function App() {
     setAccountInvite(false);
     setNavigationEditing(false);
     setSession(undefined);
+    closeAttachmentPreview();
+    setHistoryMedia(undefined);
     setUpdatePolicy(undefined);
     setMembersRegistry(undefined);
     setSupportRegistry(undefined);
@@ -666,10 +734,31 @@ export function App() {
     await workspacePlatform.clearRefreshSession().catch(() => undefined);
   };
 
+  const handleAccountLogout = () => {
+    const embeddedWindow = window as Window & { ReactNativeWebView?: { postMessage: (message: string) => void } };
+    if (embeddedSection === "settings" && embeddedWindow.ReactNativeWebView) {
+      embeddedWindow.ReactNativeWebView.postMessage("workspace:sign-out");
+      return;
+    }
+    void handleLogout();
+  };
+
   const reportError = useCallback((error: unknown) => {
     setConnectionDetail("Не удалось выполнить операцию");
     setBackgroundError(error instanceof Error ? error.message : "Ошибка операции");
   }, []);
+
+  const runtimeAccessKey = isSaasBuild() && runtimeState.runtime
+    ? `${runtimeState.runtime.tenant?.id}:${runtimeState.runtime.revision}:${readOnly}` : "";
+  const previousRuntimeAccessKey = useRef(runtimeAccessKey);
+  useEffect(() => {
+    const changed = previousRuntimeAccessKey.current !== runtimeAccessKey;
+    previousRuntimeAccessKey.current = runtimeAccessKey;
+    if (!changed || !runtimeAccessKey || !session) return;
+    // A login during expiry contains read-only server permissions. Re-fetch them
+    // after renewal or a module change instead of retaining that clipped matrix.
+    void refreshWorkspace(session.accessToken).catch(reportError);
+  }, [runtimeAccessKey, session, refreshWorkspace, reportError]);
 
   useEffect(() => {
     if (!session || workspacePlatform.kind !== "web") return;
@@ -771,7 +860,7 @@ export function App() {
           if (active) await establishSession(renewed);
         } catch (error) {
           if (!active) return;
-          if (!renewedSession && error instanceof ApiHttpError && [401, 403].includes(error.status)) {
+          if (!renewedSession && isAuthenticationRejection(error)) {
             await workspacePlatform.clearRefreshSession().catch(() => undefined);
             return;
           }
@@ -831,7 +920,7 @@ export function App() {
         })
         .catch((error: unknown) => {
           if (cancelled) return;
-          if (error instanceof ApiHttpError && [401, 403].includes(error.status)) {
+          if (isAuthenticationRejection(error)) {
             activeToken.current = undefined;
             setSession(undefined);
             setUpdatePolicy(undefined);
@@ -865,6 +954,7 @@ export function App() {
       zoom: preferences.zoomEnabled,
       hisobot: true,
       support: preferences.desktopEnabled,
+      leadership_suggestion: preferences.desktopEnabled,
       birthday: preferences.calendarEnabled,
       feed: preferences.feedEnabled !== false,
     };
@@ -882,7 +972,7 @@ export function App() {
       if (notification.desktopDeliveredAt || notification.readAt || notification.resolvedAt || isObsoleteHisobotNotification(notification)) continue;
       void deliverNotificationOnce(session.user.id, notification.id, () => workspacePlatform.showNotification({
         id: notification.id,
-        title: "Yuksalish Workspace",
+        title: workspaceDisplayName(),
         body: `${notification.title}\n${notification.body}`,
         section: notification.section,
         entityId: notification.entityId ?? undefined,
@@ -915,13 +1005,31 @@ export function App() {
 
   useEffect(() => {
     if (session === undefined) return;
-    return subscribeToWorkspaceEvents(session.accessToken, () => {
-      void refreshWorkspace(session.accessToken).catch(reportError);
-      void loadSupportRegistry(session.accessToken).then(setSupportRegistry).catch(reportError);
+    const token = session.accessToken;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && activeToken.current === token;
+    const refreshSupport = createRefreshQueue(
+      (accessToken) => loadSupportRegistry(accessToken, controller.signal),
+      setSupportRegistry,
+      () => isCurrent() ? token : undefined,
+    );
+    const sync = { token, refresh: refreshSupport };
+    supportSync.current = sync;
+    // Support indicators are secondary: do not hold login or session restore
+    // behind a complete request registry. The dialog can already open safely.
+    void refreshSupport(token).catch(() => undefined);
+    const unsubscribe = subscribeToWorkspaceEvents(token, () => {
+      void refreshWorkspace(token).catch(reportError);
+      void refreshSupport(token).catch((error: unknown) => { if (isCurrent()) reportError(error); });
       if (workspacePlatform.kind === "electron") {
-        void loadDesktopUpdatePolicy(session.accessToken).then(setUpdatePolicy).catch(() => undefined);
+        void loadDesktopUpdatePolicy(token).then(setUpdatePolicy).catch(() => undefined);
       }
     }, reportError);
+    return () => {
+      controller.abort();
+      if (supportSync.current === sync) supportSync.current = undefined;
+      unsubscribe();
+    };
   }, [refreshWorkspace, reportError, session, activeApiOrigin]);
 
   useEffect(() => {
@@ -1010,9 +1118,13 @@ export function App() {
     }
   };
 
-  const handleDownloadAttachment = async (attachment: WorkspaceAttachment) => {
+  const handleDownloadAttachment = async (attachment: WorkspaceAttachment, relatedAttachments?: readonly WorkspaceAttachment[]) => {
     if (fileViewerKind(attachment) === "unsupported") await handleSaveAttachment(attachment);
-    else setPreviewAttachment(attachment);
+    else {
+      setPreviewRelatedAttachments(relatedAttachments);
+      setPreviewHistoryImages(historyMedia?.images.some(image => image.attachment.id === attachment.id) ? historyMedia.images : []);
+      setPreviewAttachment(attachment);
+    }
   };
 
   const handleDeleteTaskAttachment = async (attachment: WorkspaceAttachment) => {
@@ -1050,7 +1162,8 @@ export function App() {
     refreshWorkspace.invalidate(session.accessToken);
     setWorkspace((current) => ({
       ...current,
-      messages: current.messages.some((item) => item.id === message.id)
+      messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1,
+      messages: current.messageHistoryPaged ? [message] : current.messages.some((item) => item.id === message.id)
         ? current.messages.map((item) => item.id === message.id ? message : item)
         : [...current.messages, message],
     }));
@@ -1562,9 +1675,8 @@ export function App() {
       ) : corrected;
       setWorkspace((current) => ({
         ...current,
-        requests: current.requests.map((item) =>
-          item.id === resubmitted.id ? resubmitted : item,
-        ),
+        requests: mergeActiveApprovalRequests(current.requests, resubmitted),
+        linkedArchivedPayments: (current.linkedArchivedPayments ?? []).filter(item => item.id !== resubmitted.id),
       }));
       setConnectionDetail(request.status === "needs_revision"
         ? "Исправленная заявка отправлена повторно" : "Заявка обновлена; текущий этап сохранён");
@@ -1594,8 +1706,14 @@ export function App() {
       );
       setWorkspace((current) => ({
         ...current,
-        requests: current.requests.map((item) => (item.id === request.id ? request : item)),
+        requests: mergeActiveApprovalRequests(current.requests, request),
+        linkedArchivedPayments: [
+          ...(current.linkedArchivedPayments ?? []).filter(item => item.id !== request.id),
+          ...(isArchivedPayment(request) && (request.details.projectId || request.calendarEventId) ? [approvalRequestLink(request)] : []),
+        ],
       }));
+      refreshWorkspace.invalidate(session.accessToken);
+      void refreshWorkspace(session.accessToken).catch(reportError);
     } catch (error) {
       reportError(error);
       throw error;
@@ -1609,6 +1727,7 @@ export function App() {
       setWorkspace((current) => ({
         ...current,
         requests: current.requests.filter((item) => item.id !== request.id),
+        linkedArchivedPayments: (current.linkedArchivedPayments ?? []).filter(item => item.id !== request.id),
         attachments: current.attachments.filter(
           (attachment) => attachment.ownerType !== "approval_request" || attachment.ownerId !== request.id,
         ),
@@ -1657,9 +1776,7 @@ export function App() {
   const mergeTripRequest = (tripRequest: TripRequest) => {
     setWorkspace((current) => ({
       ...current,
-      tripRequests: current.tripRequests.some((item) => item.id === tripRequest.id)
-        ? current.tripRequests.map((item) => item.id === tripRequest.id ? tripRequest : item)
-        : [tripRequest, ...current.tripRequests],
+      tripRequests: mergeActiveTripRequests(current.tripRequests, tripRequest),
     }));
     return tripRequest;
   };
@@ -1669,6 +1786,7 @@ export function App() {
   ): Promise<TripRequest | undefined> => {
     if (session === undefined) return undefined;
     const token = session.accessToken;
+    setBackgroundError("");
     try {
       const updated = await mutation(token);
       if (activeToken.current !== token) return undefined;
@@ -1678,7 +1796,7 @@ export function App() {
       return updated;
     } catch (error) {
       reportError(error);
-      return undefined;
+      throw error;
     }
   };
 
@@ -1922,6 +2040,10 @@ export function App() {
       setMemoFocus({ userId: workspace.currentUser.id, id: notification.entityId }); return;
     }
     if (notification.section === "feed" && notification.entityId) { void openFeedPost(notification.entityId); return; }
+    if (notification.kind === "leadership_suggestion" && session && !isSaasBuild()) {
+      setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
+      return;
+    }
     if (notification.kind === "support") {
       setSupportFocusRequestId(notification.entityId ?? undefined);
       setSupportOpen(true);
@@ -1957,6 +2079,10 @@ export function App() {
         void openFeedPost(notification.entityId);
         return;
       }
+      if (notification.kind === "leadership_suggestion" && !isSaasBuild()) {
+        setSuggestionFocus({ userId: session.user.id, id: notification.entityId ?? undefined });
+        return;
+      }
       if (notification.kind === "support") {
         setSupportFocusRequestId(notification.entityId ?? undefined);
         setSupportOpen(true);
@@ -1984,7 +2110,7 @@ export function App() {
   useEffect(() => {
     if (!preloadToken || workspace.currentUser.id !== preloadUserId) return;
     const allowed = new Set(preloadAllowedKeys.split("|"));
-    if (["admin", "superadmin"].includes(workspace.currentUser.role)) allowed.add("telegram_access");
+    if (!isSaasBuild() && ["admin", "superadmin"].includes(workspace.currentUser.role)) allowed.add("telegram_access");
     let cancelled = false;
     const artworkStops = new Set<() => void>();
     const stopPreloading = preloadWorkspaceModules(allowed, () => prepareEmployeeProfile(preloadToken, preloadUserId).then((stop) => {
@@ -2139,16 +2265,19 @@ export function App() {
   const hiddenNavigationKeys = chairmanHome
     ? (workspace.personalPreferences.hiddenNavigationKeys ?? []).filter((key) => key !== "team_overview")
     : workspace.personalPreferences.hiddenNavigationKeys ?? [];
+  const workspaceNavigationLabels = isSaasBuild()
+    ? { ...navigationLabels, incoming_letters: "Документооборот" }
+    : navigationLabels;
   const orderedNavItems = visibleNavigation(workspace.personalPreferences.navigationOrder, hiddenNavigationKeys, canView)
     .filter((key) => key !== "project_funding" && key !== "notifications" && (!chairmanHome || key !== "home"))
-    .map((key) => navItems.find((item) => item.key === key)!);
+    .map((key) => ({ ...navItems.find((item) => item.key === key)!, label: workspaceNavigationLabels[key] }));
   if (chairmanHome) {
     const teamHomeIndex = orderedNavItems.findIndex((item) => item.key === "team_overview");
     if (teamHomeIndex > 0) orderedNavItems.unshift(...orderedNavItems.splice(teamHomeIndex, 1));
   }
   const sidebarItems = groupAiNavigation(orderedNavItems);
   const aiModuleGroup = sidebarItems.find((item) => item.key === "ai_modules");
-  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 46 + 9 : 0;
+  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 44 + 4 : 0;
   const activeSectionDenied = activeSection !== "notifications" &&
     !canView(activeSection);
   const fallbackSection = orderedNavItems.find((item) => item.key !== "settings")?.key ?? "notifications";
@@ -2173,6 +2302,9 @@ export function App() {
     chats={displayChats}
     personalPreferences={workspace.personalPreferences}
     messages={workspace.messages}
+    messageHistoryPaged={workspace.messageHistoryPaged}
+    messageHistoryRevision={workspace.messageHistoryRevision}
+    onHistoryMediaChange={handleHistoryMediaChange}
     tasks={workspace.tasks}
     attachments={workspace.attachments}
     people={displayPeople}
@@ -2208,6 +2340,8 @@ export function App() {
     onPersonalChat: (chatId, action) => personalMutation((token) => changePersonalChat(token, chatId, action)),
     onPinnedOrder: (order) => personalMutation((token) => reorderPinnedChats(token, order, workspace.personalPreferences.revision)),
     messages: workspace.messages, tasks: workspace.tasks, attachments: workspace.attachments,
+    messageHistoryPaged: workspace.messageHistoryPaged, messageHistoryRevision: workspace.messageHistoryRevision,
+    onHistoryMediaChange: handleHistoryMediaChange,
     people: displayPeople, departments: workspace.departments, currentUserId: workspace.currentUser.id,
     currentUserRole: workspace.currentUser.role, chatActions,
     onSendMessage: handleSendMessage, onForwardContent: handleForwardContent, onOpenFeedPost: openFeedPost,
@@ -2240,12 +2374,16 @@ export function App() {
         void prepareEmployeeProfile(session.accessToken, userId).catch(() => undefined);
       }}>
       <a className="skip-to-content" href="#workspace-content">Перейти к содержимому</a>
-      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}`}>
-        <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
+      <div className={`app-shell ${railCollapsed ? "rail-collapsed" : ""}${browserCompact ? " browser-compact" : ""}${embeddedWorkspace ? " embedded-workspace" : ""}`}>
+        {!embeddedWorkspace && <BrowserNavigation compact={browserCompact} open={browserMenuOpen} returnFocusRef={browserMenuTrigger} onOpenChange={(open) => { if (open) setBrowserMenuOpen(true); else closeBrowserMenu(); }}>
         <aside className="app-rail sidebar-palette" data-sidebar-theme={sidebarTheme} aria-label="Основная навигация">
-          <div className="workspace-logo" aria-label="Yuksalish Workspace">
+          <div className="workspace-logo" aria-label={isSaasBuild() ? runtimeState.runtime?.branding.companyName : "Yuksalish Workspace"}>
             <button type="button" className="rail-toggle" disabled={!browserCompact && navigationEditing} aria-label={browserCompact ? "Закрыть меню" : railCollapsed ? "Развернуть меню" : "Свернуть меню"} aria-expanded={browserCompact ? browserMenuOpen : !railCollapsed} onClick={() => browserCompact ? closeBrowserMenu() : setRailPreference(!railCollapsed)}><Navigation24Regular /></button>
-            <CompanyLogo tone={sidebarTheme === "light" ? "color" : "white"} className="rail-brand" />
+            <button type="button" className="rail-home" aria-label="Перейти на Главную" title="Главная"
+              aria-current={displayedSection === "home" ? "page" : undefined} disabled={navigationEditing || !canView("home")}
+              onClick={() => { closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("home"); }}>
+              <CompanyLogo tone={sidebarTheme === "light" ? "color" : "white"} className="rail-brand" />
+            </button>
           </div>
           <div className="rail-customize">
             <span>Меню</span>
@@ -2262,29 +2400,24 @@ export function App() {
               }}><Edit16Regular /></button>
           </div>
           {navigationEditing ? <NavigationEditor key={workspace.currentUser.id}
-            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={navigationLabels}
+            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={workspaceNavigationLabels}
             hiddenKeys={["projects", "project_funding", ...(chairmanHome ? (["home"] as const) : []), ...hiddenNavigationKeys, ...navItems.filter((item) => !canView(item.key)).map((item) => item.key)]}
             icons={Object.fromEntries(navItems.map((item) => [item.key, item.icon]))}
             badges={badgeBySection}
             onClose={() => setNavigationEditing(false)}
             onSave={(order, revision) => personalMutation((token) => reorderNavigation(token, order, revision))}
-          /> : <AdaptiveNavigation scrollable={browserCompact} sidebarTheme={sidebarTheme} items={sidebarItems} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
+          /> : <AdaptiveNavigation scrollable={browserCompact} sidebarTheme={sidebarTheme} items={sidebarItems} activeKey={aiModuleGroup?.key === "ai_modules" && aiModuleGroup.modules.some(item => item.key === displayedSection) ? "ai_modules" : displayedSection} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
               if (item.key === "ai_modules") return <div key={item.key} className="rail-slot" data-navigation-key={item.key}>
                 <AiModulesNavigation sidebarTheme={sidebarTheme} modules={item.modules} activeKey={displayedSection} inOverflow={inOverflow} inline={!railCollapsed} open={aiModulesOpen} onOpenChange={setAiModulesOpen}
                   onSelect={(key) => { if (key === "settings") return; closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setActiveSection(key); }} />
               </div>;
               const badge = badgeBySection[item.key];
-              const icon = displayedSection === item.key && item.key === "messenger"
-                ? <Chat24Filled />
-                : displayedSection === item.key && item.key === "tasks"
-                  ? <TaskListSquareLtr24Filled />
-                  : item.icon;
               return (
                 <div key={item.key} className="rail-slot" data-navigation-key={item.key}><button
                   className={`rail-action ${displayedSection === item.key ? "active" : ""}`}
                   type="button"
                   aria-label={item.label}
-                  title={item.label}
+                  title={railCollapsed && !inOverflow ? item.label : undefined}
                   aria-current={displayedSection === item.key ? "page" : undefined}
                   onClick={() => {
                     closeBrowserMenu();
@@ -2296,7 +2429,7 @@ export function App() {
                     setActiveSection(item.key);
                   }}
                 >
-                  <span className="rail-icon">{icon}</span>
+                  <span className="rail-icon">{item.icon}</span>
                   <span className="rail-label">{item.label}</span>
                   {badge ? <span className="rail-badge">{badge > 99 ? "99+" : badge}</span> : null}
                 </button></div>
@@ -2309,10 +2442,10 @@ export function App() {
             </button>
           </div>
         </aside>
-        </BrowserNavigation>
+        </BrowserNavigation>}
 
-        <div className={`app-stage ${backgroundError ? "has-feedback" : ""}`}>
-          <header className="global-bar">
+        <div className={`app-stage ${backgroundError || readOnly ? "has-feedback" : ""}`}>
+          {!embeddedWorkspace && <header className="global-bar workspace-topbar">
             {browserCompact ? <button ref={browserMenuTrigger} type="button" className="browser-menu-trigger" aria-label="Открыть меню" aria-controls={browserMenuOpen ? "browser-navigation" : undefined} aria-haspopup="dialog" aria-expanded={browserMenuOpen} onClick={(event) => { event.currentTarget.focus({ preventScroll: true }); setBrowserMenuOpen(true); }}><Navigation24Regular /></button> : null}
             <SectionJump items={orderedNavItems} commands={[
               ...(canView("tasks") ? workspace.tasks.map(task => ({ id: `task:${task.id}`, label: task.title, context: `Задача · ${task.project}`, icon: <TaskListSquareLtr24Regular />, onSelect: () => { setPreparedAction(undefined); setFocusTarget(current => ({ section: "tasks", entityId: task.id, revision: (current?.revision ?? 0) + 1 })); setActiveSection("tasks"); } })) : []),
@@ -2332,42 +2465,51 @@ export function App() {
               <NotificationBell unreadCount={badgeBySection.notifications ?? 0} active={activeSection === "notifications"}
                 onOpen={() => { setPreparedAction(undefined); setFocusNotification(undefined); setFocusTarget(undefined); setActiveSection("notifications"); }} />
               <ColorThemeToggle userId={session.user.id} />
-              {workspace.currentUser.adminModeEnabled != null && <AdminModeToggle
-                token={session.accessToken} enabled={workspace.currentUser.adminModeEnabled} />}
               {canUseAssistant && <YuksalishAssistant key={session.user.id} token={session.accessToken}
                 onOpenReference={openAssistantReference} onPrepareAction={prepareAssistantAction} />}
               <div className="workspace-workday-person">
                 <WorkdayControl token={session.accessToken} />
-                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
+                <WorkspaceIdentity person={displayCurrentUser} token={session.accessToken} adminModeEnabled={workspace.currentUser.adminModeEnabled}
+                  ownerConsoleUrl={!isSaasBuild() && isAdmin ? workspace.ownerConsoleUrl : undefined}
+                  onLeadershipSuggestions={!isSaasBuild() ? () => setSuggestionFocus({ userId: session.user.id }) : undefined}
+                  onProfile={() => setProfileUserId(workspace.currentUser.id)} onSupport={() => { setSupportFocusRequestId(undefined); setSupportOpen(true); }} supportMode={supportRegistry?.mode ?? (isAdmin ? "inbox" : "support")} supportIndicator={supportRegistry?.indicator} supportUnreadCount={supportRegistry?.unreadResponseCount} onSettings={() => setAccountOpen(true)} onLogout={() => void handleLogout()} />
               </div></div>
-          </header>
+          </header>}
+          {embeddedSection === "assistant" && canUseAssistant && <YuksalishAssistant
+            key={session.user.id} token={session.accessToken} initialOpen
+            onOpenReference={openAssistantReference} onPrepareAction={prepareAssistantAction} />}
 
-          <DossierReminderPrompt key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
+          <DossierReminderPrompt key={`dossier:${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={session.user.id} people={displayPeople}
-            paused={accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
-          <HisobotDraftPrompt key={workspace.currentUser.id} token={session.accessToken}
+            paused={embeddedWorkspace || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || switchingNetwork} />
+          <HisobotDraftPrompt key={`hisobot:${workspace.currentUser.id}:${activeApiOrigin}`} token={session.accessToken}
             userId={workspace.currentUser.id} notifications={workspace.notifications}
             enabled={modulePermissions.ai_hisobot?.view === true}
             editingReport={displayedSection === "ai_hisobot"}
+            paused={embeddedWorkspace || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(previewAttachment) || Boolean(forwardPhoto) || monthlyWindow.open || Boolean(teamDecision) || switchingNetwork}
             onEdit={(draft) => {
               setHisobotIncoming({ userId: workspace.currentUser.id, draft });
               setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("ai_hisobot");
             }} />
           {canView("ai_monthly_reports") && <>
             <MonthlyReportPrompts key={`monthly-prompt:${session.user.id}`} resource={monthlyReports} token={session.accessToken} userId={session.user.id}
-              paused={displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
+              paused={embeddedWorkspace || displayedSection === "ai_monthly_reports" || monthlyWindow.open || accountOpen || Boolean(profileUserId) || supportOpen || Boolean(teamDecision) || switchingNetwork}
               onOpen={monthlyWindow.show} />
             <MonthlyReportsView key={`monthly-window:${session.user.id}`} token={session.accessToken} resource={monthlyReports}
               open={monthlyWindow.open} onClose={monthlyWindow.hide} onAfterClose={monthlyWindow.afterClose} />
           </>}
 
+          {backgroundError || readOnly ? <div className="workspace-feedback-stack">
+          <WorkspaceSubscriptionNotice />
           {backgroundError ? <WorkspaceNotice tone="warning" className="workspace-feedback" role="alert" actions={<><Button size="small" onClick={() => void refreshWorkspace(session.accessToken).catch(reportError)}>Обновить данные</Button><Button size="small" appearance="subtle" aria-label="Закрыть сообщение об ошибке" onClick={() => setBackgroundError("")}>×</Button></>}>
             <span>{backgroundError}</span>
           </WorkspaceNotice> : null}
+          </div> : null}
 
           <WorkspaceSectionContent authorityKey={JSON.stringify([session.user.id, session.user.role, workspace.moduleAccess])} section={displayedSection}>
             <RecoveryBoundary key={`${session.user.id}:${displayedSection}`} onHome={() => setActiveSection(chairmanHome ? "team_overview" : "home")}>
             {displayedSection === "home" ? <>
+              {embeddedSection === "home" && <div className="embedded-workday-control"><WorkdayControl token={session.accessToken} /></div>}
               <ChairmanMemoLauncher token={session.accessToken} userId={session.user.id} compact onOpen={() => setMemoFocus({ userId: session.user.id })} />
               <PersonalHomeView
               key={session.user.id}
@@ -2398,7 +2540,7 @@ export function App() {
                   setWorkspace(current => ({ ...current, notifications: current.notifications.filter(item => item.id !== notification.id) }));
                 }}
                 onUpdatePreferences={handleNotificationPreferences}
-                onTestSystemNotification={async () => {
+                onTestSystemNotification={embeddedWorkspace ? undefined : async () => {
                   if (workspacePlatform.kind === "web" && !window.isSecureContext) {
                     throw new Error("Системные уведомления требуют защищённого подключения HTTPS.");
                   }
@@ -2406,7 +2548,7 @@ export function App() {
                   if (!allowed) throw new Error("Разрешите уведомления для этого сайта в браузере и Windows.");
                   const shown = await workspacePlatform.showNotification({
                     id: `workspace-test-${Date.now()}`,
-                    title: "Yuksalish Workspace",
+                    title: workspaceDisplayName(),
                     body: "Проверка системных уведомлений",
                     section: "notifications",
                     testOnly: true,
@@ -2441,6 +2583,7 @@ export function App() {
               <WorkingUserIdsContext.Provider value={workspace.workingUserIds ?? []}>
               <TeamDecisionFrame active={teamDecision?.section === "tasks"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.tasks.some((item) => item.id === teamDecision?.entityId)}>
               <TasksView
+                canCreate={modulePermissions.tasks?.create ?? false}
                 canViewIncomingLetters={canView("incoming_letters")}
                 dialogOnly={teamDecision?.section === "tasks"}
                 onDialogClose={teamDecision?.section === "tasks" ? closeTeamDecision : undefined}
@@ -2559,11 +2702,11 @@ export function App() {
                 onDialogClose={closeTeamDecision} onOpenTask={(id) => setTeamDecision({ section: "tasks", entityId: id })} />
             </TeamDecisionFrame> : null}
             {(displayedSection === "payment_requests" || teamDecision?.section === "payment_requests" && canView("payment_requests")) && workspace.workflow ? (
-              <TeamDecisionFrame active={teamDecision?.section === "payment_requests"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.requests.some((item) => item.id === teamDecision?.entityId)}>
+              <TeamDecisionFrame active={teamDecision?.section === "payment_requests"} onClose={closeTeamDecision} onRetry={refreshTeamDecision}>
               <ApprovalsView
                 dialogOnly={teamDecision?.section === "payment_requests"}
                 onDialogClose={teamDecision?.section === "payment_requests" ? closeTeamDecision : undefined}
-                key={teamDecision?.section === "payment_requests" ? teamDecision.entityId : JSON.stringify([workspace.workflow, focusTarget?.revision])}
+                key={JSON.stringify([teamDecision?.section === "payment_requests" ? teamDecision.entityId : focusTarget?.section === "payment_requests" ? focusTarget.revision : null, workspace.currentUser.id])}
                 token={session.accessToken}
                 calendarEvents={workspace.calendarEvents}
                 createContext={paymentCreateContext}
@@ -2579,6 +2722,7 @@ export function App() {
                 departments={workspace.departments}
                 positions={workspace.positions}
                 requests={workspace.requests}
+                archiveCounts={workspace.approvalArchiveCounts?.payments}
                 attachments={workspace.attachments}
                 workflow={workspace.workflow}
                 onSaveWorkflow={handleSaveWorkflow}
@@ -2619,7 +2763,9 @@ export function App() {
                 departments={workspace.departments}
                 currentUserId={workspace.currentUser.id}
                 canEdit={modulePermissions.incoming_letters?.edit ?? false}
-                canManageAccess={isAdmin}
+                canManageAccess={isAdmin && !readOnly}
+                manualRegistry={isSaasBuild()}
+                canRegister={isSaasBuild() && !readOnly && modulePermissions.incoming_letters?.create === true}
                 onOpenTask={async (taskId) => {
                   await refreshWorkspace(session.accessToken);
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
@@ -2632,7 +2778,9 @@ export function App() {
                 incomingDraft={hisobotIncoming?.userId === workspace.currentUser.id ? hisobotIncoming.draft : undefined}
                 onDraftHandled={() => setHisobotIncoming(undefined)} />
             ) : null}
-            {displayedSection === "ai_monthly_reports" ? <MonthlyReportsView key={session.user.id} token={session.accessToken} resource={monthlyReports} /> : null}
+            {displayedSection === "ai_monthly_reports" ? <ReportsSection key={session.user.id} token={session.accessToken} resource={monthlyReports}
+              annualFocusRevision={focusTarget?.section === "ai_monthly_reports" && focusTarget.entityId === annualReport2026NotificationTarget
+                ? focusTarget.revision : undefined} /> : null}
             {displayedSection === "telegram_access" && isAdmin ? (
               <TelegramAccessView token={session.accessToken} departments={workspace.departments} />
             ) : null}
@@ -2690,7 +2838,7 @@ export function App() {
                 canCreateProject={modulePermissions.project_hub?.create ?? false}
                 canCreateRequest={modulePermissions.project_funding?.create ?? false}
                 canViewFunding={modulePermissions.project_funding?.view ?? false}
-                paymentRequests={workspace.requests}
+                paymentRequests={linkedPaymentReferences}
                 canCreatePaymentRequest={workspace.canCreatePaymentRequests}
                 onOpenPaymentRequest={(requestId) => {
                   setFocusTarget((current) => ({ section: "payment_requests", entityId: requestId, revision: (current?.revision ?? 0) + 1 }));
@@ -2743,14 +2891,15 @@ export function App() {
               onPreviewAttachment={setPreviewAttachment} onDownloadAttachment={handleSaveAttachment}
             /></TeamDecisionFrame> : null}
             {(displayedSection === "trip_approvals" || teamDecision?.section === "trip_approvals" && canView("trip_approvals")) ? (
-              <TeamDecisionFrame active={teamDecision?.section === "trip_approvals"} onClose={closeTeamDecision} onRetry={refreshTeamDecision} available={workspace.tripRequests.some((item) => item.id === teamDecision?.entityId)}>
+              <TeamDecisionFrame active={teamDecision?.section === "trip_approvals"} onClose={closeTeamDecision} onRetry={refreshTeamDecision}>
               <TripApprovalsView
                 dialogOnly={teamDecision?.section === "trip_approvals"}
                 onDialogClose={teamDecision?.section === "trip_approvals" ? closeTeamDecision : undefined}
-                key={teamDecision?.section === "trip_approvals" ? teamDecision.entityId : focusTarget?.revision}
+                key={JSON.stringify([teamDecision?.section === "trip_approvals" ? teamDecision.entityId : focusTarget?.revision, workspace.currentUser.id, workspace.currentUser.role, workspace.currentUser.positionId, workspace.currentUser.departmentId, workspace.currentUser.jobTitle, workspace.currentUser.adminModeEnabled, modulePermissions.trip_approvals])}
                 token={session.accessToken}
                 assistantDraft={canUseAssistant && preparedAction?.kind === "trip" ? preparedAction : undefined}
                 requests={workspace.tripRequests}
+                archiveCounts={workspace.approvalArchiveCounts?.trips}
                 people={displayPeople}
                 departments={workspace.departments}
                 currentUser={displayCurrentUser}
@@ -2774,14 +2923,16 @@ export function App() {
             ) : null}
             {displayedSection === "calendar" ? (
               <CalendarView
-                key={focusTarget?.revision}
+                key={`${focusTarget?.revision ?? 0}:${readOnly}`}
                 token={session.accessToken}
+                readOnly={readOnly}
                 canLinkProjects={canView("project_hub")}
+                canViewPaymentRequests={canView("payment_requests")}
                 canInviteCalendarAudience={workspace.canInviteCalendarAudience === true}
                 events={workspace.calendarEvents}
-                createFromChat={calendarChatDraft}
+                createFromChat={readOnly ? undefined : calendarChatDraft}
                 tasks={workspace.tasks}
-                requests={workspace.requests}
+                requests={linkedPaymentReferences}
                 onOpenTask={(taskId) => {
                   setFocusTarget((current) => ({ section: "tasks", entityId: taskId, revision: (current?.revision ?? 0) + 1 }));
                   setActiveSection("tasks");
@@ -2797,8 +2948,8 @@ export function App() {
                 onCreate={handleCreateCalendarEvent}
                 onUpdate={handleUpdateCalendarEvent}
                 onCancel={handleCancelCalendarEvent}
-                onRespond={handleCalendarResponse}
-                onCreateTask={handleCreateTask}
+                onRespond={readOnly ? undefined : handleCalendarResponse}
+                onCreateTask={isSaasBuild() && !modulePermissions.tasks?.create ? undefined : handleCreateTask}
                 canCreatePaymentRequest={workspace.canCreatePaymentRequests}
                 onCreatePayment={handleCreateApproval}
                 focusEventId={focusTarget?.section === "calendar" ? focusTarget.entityId : undefined}
@@ -2898,7 +3049,7 @@ export function App() {
           </WorkspaceSectionContent>
         </div>
       </div>
-      {canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
+      {(!embeddedWorkspace || displayedSection === "messenger") && canView("messenger") ? <FloatingMessenger key={workspace.currentUser.id} messenger={messengerProps}
         fullPage={displayedSection === "messenger" || messengerPageSlot !== null} pageSlot={messengerPageSlot}
         onMinimizeFullPage={() => setActiveSection(lastMessengerBackground.current)}
         onOpenFullPage={(chatId) => {
@@ -2915,7 +3066,7 @@ export function App() {
           onLocaleChange={(locale) => personalMutation((token) => changeInterfaceLocale(token, locale, workspace.personalPreferences.revision))}
           onClose={closeAccount}
           initialSection={accountInvite ? "invite" : undefined}
-          onLogout={() => void handleLogout()}
+          onLogout={handleAccountLogout}
           onAvatarChanged={(avatarVersion) => setWorkspace((current) => ({
             ...current,
             currentUser: { ...current.currentUser, avatarVersion },
@@ -2955,6 +3106,11 @@ export function App() {
       /></Suspense> : null}
       {memoFocus?.userId === session.user.id ? <ChairmanMemosDialog key={session.user.id + ":" + (memoFocus.id ?? "list")} token={session.accessToken} userId={session.user.id}
         initialId={memoFocus.id} onClose={() => setMemoFocus(undefined)} /> : null}
+      {suggestionFocus?.userId === session.user.id ? <Suspense fallback={null}>
+        <LeadershipSuggestionsDialog key={`${session.user.id}:${suggestionFocus.id ?? ""}`}
+          token={session.accessToken} people={displayPeople} initialId={suggestionFocus.id}
+          onClose={() => setSuggestionFocus(undefined)} />
+      </Suspense> : null}
       {supportOpen ? (
         <Suspense fallback={null}>
         <SupportDialog
@@ -2966,25 +3122,25 @@ export function App() {
             setSupportOpen(open);
             if (!open) setSupportFocusRequestId(undefined);
           }}
-          onRegistryChange={setSupportRegistry}
+          onRegistryChange={handleSupportRegistryChange}
         />
         </Suspense>
       ) : null}
       {previewAttachment ? <Suspense fallback={null}><FileViewer key={previewAttachment.id} attachment={previewAttachment}
-        onClose={() => setPreviewAttachment(undefined)} onLoad={handleLoadAttachment}
+        onClose={closeAttachmentPreview} onLoad={handleLoadAttachment}
         images={previewImages}
         onGoToMessage={(image) => {
-          setPreviewAttachment(undefined);
+          closeAttachmentPreview();
           const target = image.messageId ? document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(image.messageId)}"]`) : null;
           if (target) requestAnimationFrame(() => target.scrollIntoView({ block: "center", behavior: "instant" }));
           else if (image.chatId) { setFocusTarget((current) => ({ section: "messenger", entityId: image.chatId, messageId: image.messageId, revision: (current?.revision ?? 0) + 1 })); setActiveSection("messenger"); }
         }}
-        onForward={canView("messenger") ? (image) => { setPreviewAttachment(undefined); setForwardPhoto(image); } : undefined}
+        onForward={canView("messenger") ? (image) => { closeAttachmentPreview(); setForwardPhoto(image); } : undefined}
         onLoadOffice={handleLoadOffice} onDownload={handleSaveAttachment} /></Suspense> : null}
       {forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
         chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}
       <WorkspaceReleaseUpdates key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
-        mandatory={Boolean(updatePolicy?.mandatory)} onAvailabilityChange={setWebUpdateAvailable} />
+        mandatory={Boolean(updatePolicy?.mandatory)} showHistory={!embeddedWorkspace} onAvailabilityChange={setWebUpdateAvailable} />
       </EmployeeProfileProvider>
       </WorkspacePeopleProvider>
       </UndoActionsProvider>

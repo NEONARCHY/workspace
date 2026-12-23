@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { motion, type Variants } from "framer-motion";
 import type { MessageEntity } from "@yuksalish/contracts";
 import { RichMessageText } from "./message-rich-text";
+import { messageLinks } from "./message-links";
 
 // The owner's blurInUp preset, restricted to message text (never the chat canvas).
 export const MESSAGE_TEXT_DURATION = 0.35;
@@ -13,19 +14,20 @@ const item: Variants = {
   exit: { opacity: 0, filter: "blur(10px)", top: 20, transition: { duration: MESSAGE_TEXT_DURATION } },
 };
 
-export function MessageTextAnimate({ children, entities, enabled, disabled, outgoing = false, onComplete }: {
+export function MessageTextAnimate({ children, entities, enabled, disabled, outgoing = false, interactiveLinks = true, onComplete }: {
   readonly children: string;
   readonly entities?: readonly MessageEntity[];
   readonly enabled: boolean;
   readonly disabled: boolean;
   readonly outgoing?: boolean;
+  readonly interactiveLinks?: boolean;
   readonly onComplete?: () => void;
 }) {
   const [active, setActive] = useState(enabled && !disabled);
   if (disabled && active) setActive(false);
-  if (entities?.length) return !enabled || disabled || !active ? <RichMessageText text={children} entities={entities} />
+  if (entities?.length || (interactiveLinks && messageLinks(children, 1).length)) return !enabled || disabled || !active ? <RichMessageText text={children} entities={entities} interactiveLinks={interactiveLinks} />
     : <motion.span className="message-text-word" initial={outgoing ? "show" : "hidden"} animate={outgoing ? "exit" : "show"} variants={item}
-      onAnimationComplete={() => { setActive(false); onComplete?.(); }}><RichMessageText text={children} entities={entities} /></motion.span>;
+      onAnimationComplete={() => { setActive(false); onComplete?.(); }}><RichMessageText text={children} entities={entities} interactiveLinks={interactiveLinks} /></motion.span>;
   if (!enabled || disabled || !active) return <>{children}</>;
   const segments = children.split(/(\s+)/u);
   const words = segments.filter(segment => segment && !/^\s+$/u.test(segment));
@@ -90,7 +92,7 @@ export function ComposerSendTransition({ inputRef, text, entities, scrollLeft, s
   if (disabled) return null;
   return <div ref={ref} className="composer-send-text" aria-hidden="true">
     <span style={{ display: "block", transform: `translate(${-scrollLeft}px, ${-scrollTop}px)` }}>
-      <MessageTextAnimate entities={entities} enabled disabled={false} outgoing onComplete={onComplete}>{text}</MessageTextAnimate>
+      <MessageTextAnimate entities={entities} enabled disabled={false} outgoing interactiveLinks={false} onComplete={onComplete}>{text}</MessageTextAnimate>
     </span>
   </div>;
 }

@@ -14,13 +14,14 @@ from yuksalish_api import monthly_report_service as service
 from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.grant_files_service import GrantInitialFile
 from yuksalish_api.monthly_report_schemas import CalendarDayWrite, MonthlySubmission
-from yuksalish_api.monthly_report_tables import calendar_days, cycles, members, reports
+from yuksalish_api.monthly_report_tables import calendar_days, cycles, exemptions, members, reports
 from yuksalish_api.object_storage import InMemoryObjectStorage, ObjectStorageError
 from yuksalish_api.seed import seed_demo_data
 from yuksalish_api.tables import (
     audit_events,
     departments,
     module_access_rules,
+    positions,
     users,
     workspace_notifications,
 )
@@ -56,6 +57,113 @@ def test_regional_parent_excludes_a_central_child_and_unassigned_staff_are_centr
     }
     assert not service.is_central(child, directory)
     assert service.is_central(None, directory)
+
+
+@pytest.mark.parametrize("title", [
+    "Rais o'rinbosari", "Rais birinchi o\u2018rinbosari \u2013 ijrochi direktor",
+    "  RAIS  o\u02bbrinbosari ", "Заместитель председателя", "Первый заместитель председателя",
+    "Раис ўринбосари", "Раиснинг биринчи ўринбосари",
+])
+def test_deputy_positions_are_exempt(title):
+    assert service.leadership_exemption(title)
+
+
+@pytest.mark.parametrize("title", [
+    "Bo'lim boshlig'i", "Tadbirkorlik masalalari bo'yicha rais maslahatchisi",
+    "Rais yordamchisi", "Rais o'rinbosari yordamchisi", "Заместитель начальника отдела",
+])
+def test_advisers_assistants_and_department_deputies_still_report(title):
+    assert service.leadership_exemption(title) is None
+
+
+@pytest.mark.postgres
+def test_exemptions_freeze_counts_submission_and_reminders_and_expire_in_december(monkeypatch):
+    url = os.environ.get("YUKSALISH_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
+
+    async def scenario():
+        engine = create_async_engine(url)
+        await seed_demo_data(engine)
+        november, december = date(2097, 11, 1), date(2097, 12, 1)
+        now = datetime(2097, 11, 28, 12, tzinfo=UTC)
+        ids = [uuid4() for _ in range(6)]
+        chair, deputy, permanent, temporary, regular, blocked = ids
+        position = uuid4()
+        try:
+            async with engine.connect() as c:
+                await c.execute(insert(positions).values(
+                    id=position, name=f"Rais o'rinbosari - QA {position.hex}", is_active=True,
+                    created_at=now, updated_at=now,
+                ))
+                for index, uid in enumerate(ids):
+                    await c.execute(insert(users).values(
+                        id=uid, username=f"exemption-{uid.hex}", full_name=f"Exemption QA {index}",
+                        role="employee", status="blocked" if uid == blocked else "active",
+                        position_id=position if uid == deputy else None,
+                        created_at=now, updated_at=now,
+                    ))
+
+                async def actors(_c):
+                    return chair, None, None
+
+                monkeypatch.setattr(service, "_actors", actors)
+                await c.execute(insert(exemptions), [
+                    {"user_id": permanent, "from_month": november, "through_month": None,
+                     "reason": "Permanent exemption"},
+                    {"user_id": temporary, "from_month": november, "through_month": november,
+                     "reason": "Reports start in December"},
+                ])
+                await service.ensure_cycle(c, november, now)
+                row = (await c.execute(select(cycles).where(cycles.c.month == november)))
+                summary = await service._cycle_response(c, row.mappings().one(), roster=True)
+                required = {UUID(m.user_id) for m in summary.members}
+                assert regular in required
+                assert not required.intersection({chair, deputy, permanent, temporary, blocked})
+                # An exempt employee's previously uploaded files remain in personal history,
+                # but never inflate the required/submitted payroll totals.
+                await c.execute(insert(reports).values(
+                    id=uuid4(), month=november, user_id=temporary, revision=1, comment="",
+                    digest="qa", files=[], submitted_at=now,
+                ))
+                viewer = AuthenticatedUser(
+                    id=temporary, username="qa", full_name="QA", role="employee",
+                    position_id=None, job_title=None, department_id=None,
+                )
+                personal = await service.overview(c, viewer, now=now)
+                assert len(personal.reports) == 1 and personal.reminder_month is None
+                assert all(not cycle.can_submit for cycle in personal.cycles)
+                with pytest.raises(HTTPException) as denied:
+                    await service.submit(
+                        c, viewer, MonthlySubmission(id=uuid4(), month=november),
+                        [GrantInitialFile("report.txt", "text/plain", b"qa")],
+                        InMemoryObjectStorage(),
+                    )
+                assert denied.value.status_code == 403
+                await service.materialize_monthly_reports(c, now=now)
+                reminded = set((await c.execute(select(workspace_notifications.c.user_id).where(
+                    workspace_notifications.c.event_key == f"monthly-report:{november}",
+                    workspace_notifications.c.resolved_at.is_(None),
+                ))).scalars())
+                assert regular in reminded
+                assert not reminded.intersection({chair, deputy, permanent, temporary, blocked})
+                await service.ensure_cycle(c, december, datetime(2097, 12, 28, tzinfo=UTC))
+                row = (await c.execute(select(cycles).where(cycles.c.month == december)))
+                december_summary = await service._cycle_response(
+                    c, row.mappings().one(), roster=True
+                )
+                december_required = {UUID(m.user_id) for m in december_summary.members}
+                assert {regular, temporary} <= december_required
+                assert not december_required.intersection({chair, deputy, permanent, blocked})
+                assert december_summary.total == summary.total + 1
+                row = (await c.execute(select(cycles).where(cycles.c.month == november)))
+                unchanged = await service._cycle_response(c, row.mappings().one(), roster=True)
+                assert unchanged.total == summary.total and unchanged.submitted == 0
+                await c.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 class FailingStorage(InMemoryObjectStorage):
@@ -138,6 +246,9 @@ def test_monthly_report_workflow_preserves_versions_private_files_and_one_salary
                 base = await service.overview(c, chair, now=now)
                 assert base.dashboard_visible and base.can_review and not base.can_authorize
                 assert region_user.id not in {UUID(m.user_id) for m in base.cycles[0].members}
+                assert not {chair.id, deputy.id}.intersection(
+                    UUID(m.user_id) for m in base.cycles[0].members
+                )
                 assert (await service.overview(c, owner, now=now)).reminder_month == month
                 assert not (await service.overview(c, region_user, now=now)).reminder_month
                 assert not (await service.overview(c, owner, now=now)).cycles[0].members

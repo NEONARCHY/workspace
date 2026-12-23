@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import type { MessageEntity, MessageQuote } from "@yuksalish/contracts";
+import { validatedWebLink } from "../shared/web-link";
+import { MessageExternalLink } from "./MessageExternalLink";
+import { messageLinks } from "./message-links";
 
 export interface RichDocument { readonly text: string; readonly entities: readonly MessageEntity[] }
 export const EMPTY_ENTITIES: readonly MessageEntity[] = [];
 export function safeMessageUrl(url: string): string | undefined {
-  if (Array.from(url).some(c => c.charCodeAt(0) <= 32)) return undefined;
-  try { const parsed = new URL(url); return /^https?:$/u.test(parsed.protocol) && parsed.hostname ? url : undefined; }
-  catch { return undefined; }
+  return validatedWebLink(url);
 }
 export function trimRichDocument(text: string, entities: readonly MessageEntity[]): RichDocument {
   const start = text.length - text.trimStart().length, end = text.trimEnd().length;
@@ -23,8 +24,12 @@ export function richSegments(text: string, entities: readonly MessageEntity[] = 
   return points.slice(0, -1).map((start, i) => ({ start, text: text.slice(start, points[i + 1]),
     entities: valid.filter(e => e.offset <= start && e.offset + e.length >= points[i + 1]!) }));
 }
-export function RichMessageText({ text, entities }: { readonly text: string; readonly entities?: readonly MessageEntity[] }) {
-  const groups = quoteGroups(text, entities);
+export function RichMessageText({ text, entities, interactiveLinks = true }: { readonly text: string; readonly entities?: readonly MessageEntity[]; readonly interactiveLinks?: boolean }) {
+  const implicitLinks: MessageEntity[] = (interactiveLinks ? messageLinks(text) : []).filter(link => !(entities ?? []).some(
+    entity => (entity.type === "link" || entity.type === "code")
+      && entity.offset < link.offset + link.length && entity.offset + entity.length > link.offset,
+  )).map(link => ({ type: "link", ...link }));
+  const groups = quoteGroups(text, [...entities ?? [], ...implicitLinks]);
   return <>{groups.map(group => {
     const children = group.segments.map(segment => {
     let content: ReactNode = segment.text;
@@ -37,7 +42,7 @@ export function RichMessageText({ text, entities }: { readonly text: string; rea
         case "underline": content = <u>{content}</u>; break;
         case "strikethrough": content = <s>{content}</s>; break;
         case "code": content = <code>{content}</code>; break;
-        case "link": content = <a href={entity.url} target="_blank" rel="noopener noreferrer">{content}</a>; break;
+        case "link": if (interactiveLinks) content = <MessageExternalLink href={entity.url!}>{content}</MessageExternalLink>; break;
       }
     }
     return <span key={segment.start}>{content}</span>;

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -16,6 +18,51 @@ from integrations.exat.workspace_integration.offline_replay import replay_one_dr
 from integrations.exat.workspace_integration.offline_workflow import OfflineWorkflow
 from integrations.exat.workspace_integration.shared_bot import SharedBot
 from integrations.exat.workspace_integration.state import State
+
+
+@pytest.fixture
+def offline_telegram(monkeypatch):
+    """Provide the external Exat Telegram protocol in a Workspace-only checkout."""
+    class TelegramApiRequestError(RuntimeError):
+        pass
+
+    class TelegramDocumentDeliveryError(RuntimeError):
+        pass
+
+    def send_document(actor, path, *, caption):
+        return {
+            "ok": True,
+            "result": {
+                "message_id": 100 + len(telegram.send_document.call_args_list),
+                "chat": {"id": actor},
+                "document": {
+                    "file_id": "synthetic:" + path.name,
+                    "file_name": path.name,
+                    "file_size": path.stat().st_size,
+                },
+            },
+        }
+
+    def receipt(response, actor, name, size):
+        assert response["ok"] is True
+        message = response["result"]
+        assert message["chat"]["id"] == actor
+        document = message["document"]
+        assert (document["file_name"], document["file_size"]) == (name, size)
+        return {**document, "recipient": actor, "message_id": message["message_id"]}
+
+    monkeypatch.setitem(
+        sys.modules, "src.outgoing.telegram_delivery", SimpleNamespace(
+            TELEGRAM_DOCUMENT_UPLOAD_LIMIT_BYTES=50 * 1024 * 1024,
+            TelegramApiRequestError=TelegramApiRequestError,
+            TelegramDocumentDeliveryError=TelegramDocumentDeliveryError,
+            document_delivery_receipt=receipt,
+        ),
+    )
+    telegram = Mock()
+    telegram.send_document.side_effect = send_document
+    telegram._multipart_api.return_value = {"ok": True}
+    return telegram
 
 
 def _offline_journal(tmp_path):
@@ -839,7 +886,7 @@ def test_bobur_route_keeps_preliminary_reviewer_first(tmp_path):
     assert "approve" in workflow.read("999", letter["id"])["availableActions"]
 
 
-def test_voice_return_is_bound_to_reviewer_and_revision(tmp_path):
+def test_voice_return_is_bound_to_reviewer_and_revision(tmp_path, offline_telegram):
     journal, _, reviewer = _offline_journal(tmp_path)
     workflow = OfflineWorkflow(journal)
     letter = workflow.create("123", str(uuid4()), _draft(reviewer))
@@ -916,19 +963,22 @@ def test_voice_return_is_bound_to_reviewer_and_revision(tmp_path):
     with pytest.raises(WorkspaceError) as private:
         workflow.comment_audio_file("789", letter["id"], audio["id"])
     assert private.value.status == 403
-    api, telegram = Mock(), Mock()
+    api, telegram = Mock(), offline_telegram
     api.request.side_effect = AssertionError("offline voice contacted Workspace")
-    telegram._multipart_api.return_value = {"ok": True}
     bot = SharedBot(telegram, api, State(tmp_path / "voice-bot.sqlite"), journal)
     bot.show = Mock()
     bot.offline_notifications()
     telegram._multipart_api.assert_called_once()
+    assert telegram.send_document.call_args.args[0] == "123"
     bot.offline_notifications()
     telegram._multipart_api.assert_called_once()
+    telegram.send_document.assert_called_once()
     api.request.assert_not_called()
 
 
-def test_sender_can_return_prepared_pdf_and_offline_notice_only_reaches_sender(tmp_path):
+def test_sender_can_return_prepared_pdf_and_offline_notice_only_reaches_sender(
+    tmp_path, offline_telegram,
+):
     journal, _, reviewer = _offline_journal(tmp_path)
     bobur = journal.offline_actor("999")["userId"]
     workflow = OfflineWorkflow(journal)
@@ -959,9 +1009,8 @@ def test_sender_can_return_prepared_pdf_and_offline_notice_only_reaches_sender(t
     prepared = workflow.read("123", letter["id"])
     assert "return_for_revision" in prepared["availableActions"]
     assert "release_delivery" in prepared["availableActions"]
-    api, telegram = Mock(), Mock()
+    api, telegram = Mock(), offline_telegram
     api.request.side_effect = AssertionError("offline notice contacted Workspace")
-    telegram.send_document.return_value = {"ok": True}
     bot = SharedBot(telegram, api, State(tmp_path / "bot.sqlite"), journal)
     bot.show = Mock()
     bot.offline_notifications()
@@ -1193,7 +1242,7 @@ def test_referent_can_return_prepared_letter_but_not_review_as_reviewer(tmp_path
     assert action["required_action"] == "admin"
 
 
-def test_sign_only_pages_are_durable_downloadable_and_notified_offline(tmp_path):
+def test_sign_only_pages_are_durable_downloadable_and_notified_offline(tmp_path, offline_telegram):
     journal, _, reviewer = _offline_journal(tmp_path)
     workflow = OfflineWorkflow(journal)
     letter = workflow.create("123", str(uuid4()), {
@@ -1234,9 +1283,8 @@ def test_sign_only_pages_are_durable_downloadable_and_notified_offline(tmp_path)
         )
     with pytest.raises(WorkspaceError):
         workflow.packet_file("456", letter["id"], pages[0]["id"], "packet")
-    api, telegram = Mock(), Mock()
+    api, telegram = Mock(), offline_telegram
     api.request.side_effect = AssertionError("offline signed pages contacted Workspace")
-    telegram.send_document.return_value = {"ok": True}
     bot = SharedBot(telegram, api, State(tmp_path / "signed-bot.sqlite"), journal)
     bot.show = Mock()
     bot.offline_notifications()

@@ -1,3 +1,4 @@
+import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import type {
@@ -41,6 +42,7 @@ import { DepartmentIcon } from "./DepartmentIcon";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { assistantLines, assistantResolvedIds } from "./assistant-form-handoff";
 import { TaskPlanPicker } from "./TaskPlanPicker";
+import { loadTaskProposalContext } from "./workspace-api";
 
 type DraftParticipant = NonNullable<WorkspaceTaskCreateInput["participants"]>[number];
 type DraftDependency = NonNullable<WorkspaceTaskCreateInput["dependencies"]>[number];
@@ -85,7 +87,7 @@ function dateTimeLabel(value: string): string {
   if (!value) return "Без срока";
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? date.toLocaleString("ru-RU", { dateStyle: "medium", timeStyle: "short" })
+    ? formatRussianDateTime(date, { dateStyle: "medium", timeStyle: "short" })
     : "Проверьте дату";
 }
 
@@ -118,7 +120,25 @@ export function TaskComposer({
   const [authorId, setAuthorId] = useState(currentUserId);
   const canPropose = Boolean(onPropose);
   const proposalRequestId = useRef(crypto.randomUUID());
-  const needsConsent = Boolean(onPropose && authorId !== currentUserId);
+  const needsConsent = canPropose && authorId !== currentUserId;
+  const [proposalContext, setProposalContext] = useState<{
+    token: string; chairmanAuthorId?: string | null; error?: boolean;
+  }>();
+  const [contextRevision, setContextRevision] = useState(0);
+  const activeProposalContext = proposalContext?.token === token ? proposalContext : undefined;
+  const chairmanAuthorId = activeProposalContext?.chairmanAuthorId;
+  const assigneeLocked = needsConsent && authorId !== chairmanAuthorId;
+  const proposalContextLoading = Boolean(token && canPropose && !activeProposalContext);
+  useEffect(() => {
+    if (!open || !canPropose || !token) return;
+    const request = new AbortController();
+    void loadTaskProposalContext(token, request.signal).then(({ chairmanAuthorId }) => {
+      if (!request.signal.aborted) setProposalContext({ token, chairmanAuthorId });
+    }).catch(() => {
+      if (!request.signal.aborted) setProposalContext({ token, error: true });
+    });
+    return () => request.abort();
+  }, [open, canPropose, token, contextRevision]);
   const [title, setTitle] = useState(initialTitle);
   const [description, setDescription] = useState(initialDescription);
   const [projectId, setProjectId] = useState(assistantFields.projectId ?? "");
@@ -238,7 +258,7 @@ export function TaskComposer({
     () => new Map(tasks.map((task) => [task.id, task])),
     [tasks],
   );
-  const effectiveAssigneeId = needsConsent ? currentUserId : assigneeId;
+  const effectiveAssigneeId = assigneeLocked ? currentUserId : assigneeId;
   const assignee = peopleById.get(effectiveAssigneeId);
   const suggestedMatches = suggestedProject && !projectTouched && !projectId
     ? projectOptions.filter((option) => [option.title, option.code].some((value) =>
@@ -278,7 +298,7 @@ export function TaskComposer({
   };
 
   const addDepartment = (asResponsible = false) => {
-    if (asResponsible && needsConsent) return;
+    if (asResponsible && assigneeLocked) return;
     const department = departments.find((item) => item.id === departmentId);
     if (!department) return;
     const activeIds = (department.memberIds ?? []).filter((id) => activePeople.some((person) => person.id === id));
@@ -338,7 +358,7 @@ export function TaskComposer({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (needsConsent && proposalContextLoading)) return;
     if (!title.trim()) {
       setError("Укажите название задачи.");
       return;
@@ -401,7 +421,7 @@ export function TaskComposer({
         project: selectedProject?.title ?? "Без проекта",
         projectId: selectedProject?.id ?? null,
         ...(planIds.length ? { planIds } : {}),
-        assigneeId: needsConsent ? currentUserId : assigneeId,
+        assigneeId: effectiveAssigneeId,
         calendarEventId,
         priority,
         dueAt: dueAt ? new Date(dueAt).toISOString() : undefined,
@@ -446,7 +466,7 @@ export function TaskComposer({
             busy={busy}
             error={error}
             submitLabel={needsConsent ? "Отправить на подтверждение" : "Добавить задачу"}
-            submitDisabled={!title.trim() || !effectiveAssigneeId}
+            submitDisabled={!title.trim() || !effectiveAssigneeId || (needsConsent && proposalContextLoading)}
             hint={needsConsent ? "Задача появится только после личного подтверждения выбранным постановщиком." : "Задача и все её правила сохранятся одним действием."}
             onClose={onClose}
             aside={(
@@ -525,12 +545,21 @@ export function TaskComposer({
                     departments={departments} disabled={busy} value={authorId}
                     onChange={(next) => {
                       setAuthorId(next || currentUserId);
-                      if (next && next !== currentUserId) {
+                      if (next && next !== currentUserId && next !== chairmanAuthorId) {
                         setAssigneeId(currentUserId);
                         setParticipants((current) => current.filter((item) => item.userId !== currentUserId));
                       }
                     }} />
-                  <small>{needsConsent ? "Вы — исполнитель. Выбранный сотрудник должен лично одобрить всю форму." : "Если выбрать другого человека, ему придёт заявка на подтверждение."}</small>
+                  <small>{assigneeLocked ? "Вы — исполнитель. Выбранный сотрудник должен лично одобрить заявку."
+                    : needsConsent ? "Выберите ответственного. Задача появится после одобрения председателем."
+                      : "Если выбрать другого человека, ему придёт заявка на подтверждение."}</small>
+                  {needsConsent && activeProposalContext?.error ? <small role="status">
+                    Не удалось проверить право на выбор ответственного.
+                    <Button type="button" appearance="subtle" onClick={() => {
+                      setProposalContext(undefined);
+                      setContextRevision(current => current + 1);
+                    }}>Повторить</Button>
+                  </small> : null}
                 </label> : null}
                 <label>
                   <span>Ответственный <b aria-hidden="true">*</b></span>
@@ -538,7 +567,7 @@ export function TaskComposer({
                     label="Ответственный новой задачи"
                     people={activePeople}
                     departments={departments}
-                    disabled={busy || needsConsent}
+                    disabled={busy || assigneeLocked}
                     value={effectiveAssigneeId}
                     onChange={(next) => {
                       setAssigneeId(next);
@@ -618,9 +647,9 @@ export function TaskComposer({
                       </WorkspaceSelect></label>
                       <div className="task-team-department-buttons">
                         <Button type="button" disabled={!departmentId} onClick={() => addDepartment(false)}>Добавить участников</Button>
-                        <Button type="button" appearance="primary" disabled={!departmentId || needsConsent} onClick={() => addDepartment(true)}>Назначить отдел ответственным</Button>
+                        <Button type="button" appearance="primary" disabled={!departmentId || assigneeLocked} onClick={() => addDepartment(true)}>Назначить отдел ответственным</Button>
                       </div>
-                      <small>{needsConsent ? "В заявке ответственным остаётесь вы. Сотрудников отдела можно добавить соисполнителями или наблюдателями." : "Главное лицо отдела станет ответственным; если оно не назначено — первый активный сотрудник. Остальные будут соисполнителями."}</small>
+                      <small>{assigneeLocked ? "В заявке ответственным остаётесь вы. Сотрудников отдела можно добавить соисполнителями или наблюдателями." : "Главное лицо отдела станет ответственным; если оно не назначено — первый активный сотрудник. Остальные будут соисполнителями."}</small>
                     </div>
                   </>}
                 </div>

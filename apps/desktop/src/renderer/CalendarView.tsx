@@ -1,3 +1,4 @@
+import { formatRussianDateTime, formatRussianTime, russianDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { CalendarAudienceActions } from "./CalendarAudienceActions";
@@ -9,6 +10,7 @@ import type {
   CalendarEventInput,
   CalendarEventType,
   ApprovalRequestSummary,
+  ApprovalRequestLink,
   PaymentProjectTargets,
   WorkspacePerson,
   WorkspaceDepartment,
@@ -42,16 +44,19 @@ import { useCalendarEventClock } from "./useCalendarEventClock";
 import { CalendarAppearance, CalendarIcon, calendarAppearanceStyle } from "./CalendarAppearance";
 import { CalendarFilters } from "./CalendarFilters";
 import { CalendarSchedule } from "./CalendarSchedule";
+import { ProgressiveCalendarAgenda } from "./ProgressiveCalendarAgenda";
 import { CalendarAgendaDrawer } from "./CalendarAgendaDrawer";
 import { CalendarEventDialog } from "./CalendarEventDialog";
 import { CalendarZoomDetails } from "./CalendarZoomDetails";
 import { SlidingSegmented } from "./SlidingSegmented";
-import { calendarDayInRange, calendarItemsOnDay, emptyCalendarFilters, filterCalendarSchedule, type CalendarFilters as Filters } from "./calendar-filters";
+import { calendarDayInRange, calendarItemsOnDay, emptyCalendarFilters, filterCalendarSchedule, indexCalendarDays, type CalendarFilters as Filters } from "./calendar-filters";
 import "./calendar-ux.css";
 
 interface CalendarViewProps {
   readonly token?: string;
+  readonly readOnly?: boolean;
   readonly canLinkProjects?: boolean;
+  readonly canViewPaymentRequests?: boolean;
   readonly canInviteCalendarAudience?: boolean;
   readonly focusEventId?: string;
   readonly createFromChat?: {
@@ -62,7 +67,7 @@ interface CalendarViewProps {
   readonly events: readonly CalendarEvent[];
   /** Used only by an event's linked work and the task composer. */
   readonly tasks?: readonly WorkspaceTask[];
-  readonly requests?: readonly ApprovalRequestSummary[];
+  readonly requests?: readonly ApprovalRequestLink[];
   readonly onOpenTask?: (taskId: string) => void;
   /** Conferences of the shared Zoom host, shown read-only next to the events. */
   readonly zoomMeetings?: readonly ZoomMeeting[];
@@ -122,7 +127,7 @@ function isPastDay(value: Date): boolean {
 }
 
 function dateLabel(value: Date, weekday = true): string {
-  return new Intl.DateTimeFormat("ru-RU", {
+  return russianDateTimeFormatter({
     weekday: weekday ? "long" : undefined,
     day: "numeric",
     month: "long",
@@ -132,7 +137,7 @@ function dateLabel(value: Date, weekday = true): string {
 
 function eventTime(event: CalendarEvent): string {
   if (event.allDay) return "Весь день";
-  const format = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const format = russianDateTimeFormatter({ hour: "2-digit", minute: "2-digit" });
   return `${format.format(new Date(event.startsAt))}–${format.format(new Date(event.endsAt))}`;
 }
 
@@ -186,7 +191,9 @@ function editDraft(event: CalendarEvent): CalendarEventInput {
 
 export function CalendarView({
   token = "",
+  readOnly = false,
   canLinkProjects = false,
+  canViewPaymentRequests = true,
   canInviteCalendarAudience = false,
   focusEventId,
   createFromChat,
@@ -228,7 +235,7 @@ export function CalendarView({
   const [selectedZoomState, setSelectedZoom] = useState<ZoomMeeting>();
   const [draft, setDraft] = useState<CalendarEventInput>();
   const [editAttendeeScope, setEditAttendeeScope] = useState<EmployeeScope>("central");
-  const activePeople = people.filter(person => !person.status || person.status === "active");
+  const activePeople = useMemo(() => people.filter(person => !person.status || person.status === "active"), [people]);
   const selectAudience = (scope: NonNullable<CalendarEventInput["audienceScope"]>) => {
     if (!canInviteCalendarAudience || !draft || busy) return;
     setDraft({ ...draft, audienceScope: scope, attendeeIds: [...new Set([currentUserId,
@@ -298,7 +305,7 @@ export function CalendarView({
     observer.observe(frame);
     return () => observer.disconnect();
   }, []);
-  const monthLabel = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric" }).format(month);
+  const monthLabel = russianDateTimeFormatter({ month: "long", year: "numeric" }).format(month);
   const selectedFromEvents = events.find((item) => item.id === selectedState?.id);
   const selected = selectedState && selectedFromEvents
     ? Date.parse(selectedFromEvents.updatedAt) > Date.parse(selectedState.updatedAt)
@@ -312,9 +319,8 @@ export function CalendarView({
   const schedule = useMemo(() => filterCalendarSchedule(events, zoomMeetings ?? [], filters), [events, zoomMeetings, filters]);
   const monthStart = month.getTime();
   const monthEnd = new Date(month.getFullYear(), month.getMonth() + 1, 1).getTime();
-  const monthItems = schedule.filter(item => Date.parse(item.record.startsAt) < monthEnd && Date.parse(item.record.endsAt) > monthStart);
+  const monthItems = useMemo(() => schedule.filter(item => Date.parse(item.record.startsAt) < monthEnd && Date.parse(item.record.endsAt) > monthStart), [schedule, monthStart, monthEnd]);
   const listItems = filters.from || filters.to ? schedule : monthItems;
-  const selectedDayItems = calendarItemsOnDay(schedule, selectedDay, filters);
   const hasFilters = Boolean(filters.employeeId || filters.query.trim() || filters.from || filters.to || !filters.showCancelled);
   const changeFilters = (next: Filters) => {
     setFilters(next); setListLimit(100); setSelected(undefined); setSelectedZoom(undefined); setError("");
@@ -380,8 +386,11 @@ export function CalendarView({
     });
   }, [month]);
 
+  const itemsByDay = useMemo(() => indexCalendarDays(schedule, days, filters), [schedule, days, filters]);
+  const selectedDayItems = useMemo(() => itemsByDay.get(dayKey(selectedDay)) ?? calendarItemsOnDay(schedule, selectedDay, filters), [itemsByDay, schedule, selectedDay, filters]);
+
   useEffect(() => {
-    if (!createFromChat || createFromChat.key === lastChatDraftKey.current) return;
+    if (readOnly || !createFromChat || createFromChat.key === lastChatDraftKey.current) return;
     lastChatDraftKey.current = createFromChat.key;
     const today = new Date();
     setMonth(new Date(today.getFullYear(), today.getMonth(), 1));
@@ -395,7 +404,7 @@ export function CalendarView({
     setPreparedTasks([]);
     setPreparedPayment(undefined);
     setError("");
-  }, [createFromChat, currentUserId]);
+  }, [createFromChat, currentUserId, readOnly]);
 
   const chooseDay = (day: Date, showAgenda = false) => {
     setSelectedDay(startOfDay(day));
@@ -415,7 +424,7 @@ export function CalendarView({
   };
 
   const createForDay = (day: Date) => {
-    if (isPastDay(day)) return;
+    if (readOnly || isPastDay(day)) return;
     setSelectedDay(startOfDay(day));
     setSelected(undefined);
     setDraft(emptyDraft(currentUserId, day));
@@ -463,7 +472,7 @@ export function CalendarView({
   };
 
   const save = async () => {
-    if (!draft?.title.trim() || busy) return;
+    if (readOnly || !draft?.title.trim() || busy) return;
     const start = new Date(draft.startsAt);
     const end = new Date(draft.endsAt);
     if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) {
@@ -683,25 +692,25 @@ export function CalendarView({
       </div>
       <div className="calendar-day-summary">
         <span>{selectedDayItems.length}</span><p>записей в расписании</p>
-        {!selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} appearance="primary" icon={<Add24Regular />} onClick={() => createForDay(selectedDay)}>Добавить</Button> : null}
+        {!readOnly && !selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} appearance="primary" icon={<Add24Regular />} onClick={() => createForDay(selectedDay)}>Добавить</Button> : null}
       </div>
-      {selectedDayIsPast ? <WorkspaceNotice tone="info" className="calendar-past-note">Новые события задним числом недоступны. Уже созданные события можно открыть и изменить.</WorkspaceNotice> : null}
-      <div className="calendar-day-agenda">
-        {selectedDayItems.length ? <CalendarSchedule items={selectedDayItems} currentUserId={currentUserId} disabled={Boolean(draft) || busy}
+      {!readOnly && selectedDayIsPast ? <WorkspaceNotice tone="info" className="calendar-past-note">Новые события задним числом недоступны. Уже созданные события можно открыть и изменить.</WorkspaceNotice> : null}
+      <ProgressiveCalendarAgenda total={selectedDayItems.length} resetKey={JSON.stringify([dayKey(selectedDay), filters])} disabled={Boolean(draft) || busy}>
+        {shown => selectedDayItems.length ? <CalendarSchedule items={selectedDayItems.slice(0, shown)} currentUserId={currentUserId} disabled={Boolean(draft) || busy}
           people={people} onEvent={openScheduleEvent} onZoom={openZoomEvent} /> : <div className="calendar-empty">
           <span aria-hidden="true">{selectedDayIsPast ? "✓" : "+"}</span>
           <h3>{hasFilters ? "Нет событий по фильтрам" : selectedDayIsPast ? "День без событий" : "Пока свободно"}</h3>
           <p>{hasFilters ? "Это результат поиска, а не подтверждение свободного времени. Попробуйте изменить фильтры." : selectedDayIsPast ? "На эту дату событий не было." : "Выберите удобное время и добавьте событие."}</p>
           {hasFilters && <Button disabled={Boolean(draft) || busy} onClick={resetFilters}>Сбросить фильтры</Button>}
-          {!selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} onClick={() => createForDay(selectedDay)}>Создать событие</Button> : null}
+          {!readOnly && !selectedDayIsPast ? <Button disabled={Boolean(draft) || busy} onClick={() => createForDay(selectedDay)}>Создать событие</Button> : null}
         </div>}
-      </div>
+      </ProgressiveCalendarAgenda>
     </div>
   </>;
   return (
-    <section ref={frameRef} className={`workspace-view calendar-view calendar-ux ${agendaCompact ? "calendar-agenda-compact" : "calendar-agenda-inline"}${agendaDense ? " calendar-agenda-dense" : ""}${view === "list" ? " calendar-tiles-mode" : ""}`} aria-label="Календарь">
+    <section ref={frameRef} className={`workspace-view workspace-queue calendar-view calendar-ux ${agendaCompact ? "calendar-agenda-compact" : "calendar-agenda-inline"}${agendaDense ? " calendar-agenda-dense" : ""}${view === "list" ? " calendar-tiles-mode" : ""}`} aria-label="Календарь">
       <CalendarFilters value={filters} onChange={changeFilters} onReset={resetFilters}
-        people={people} token={token} currentUserId={currentUserId} disabled={Boolean(draft) || busy} actions={<Button
+        people={people} token={token} currentUserId={currentUserId} disabled={Boolean(draft) || busy} actions={!readOnly && <Button
               className="calendar-new-event"
               appearance="primary"
               icon={<Add24Regular />}
@@ -762,7 +771,7 @@ export function CalendarView({
           >
             {days.map((day) => {
               const key = dayKey(day);
-               const dayItems = calendarItemsOnDay(schedule, day, filters);
+               const dayItems = itemsByDay.get(key) ?? [];
                const dayItemCount = dayItems.length;
               const outside = day.getMonth() !== month.getMonth();
               const today = key === dayKey(new Date());
@@ -813,8 +822,8 @@ export function CalendarView({
                         {...eventFocusTarget}
                         className={`calendar-event-pill ${item.kind === "zoom" ? "zoom" : `${item.record.eventType} ${item.record.status}`}`}
                         style={item.kind === "event" ? calendarAppearanceStyle(item.record) : undefined}
-                        aria-label={`${item.kind === "event" ? eventTime(item.record) : `Zoom · ${new Date(item.record.startsAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}`} · ${item.title}`}
-                        title={`${item.title} · ${new Date(item.record.startsAt).toLocaleString("ru-RU")}`}
+                        aria-label={`${item.kind === "event" ? eventTime(item.record) : `Zoom · ${formatRussianTime(new Date(item.record.startsAt), { hour: "2-digit", minute: "2-digit" })}`} · ${item.title}`}
+                        title={`${item.title} · ${formatRussianDateTime(new Date(item.record.startsAt))}`}
                         key={item.key}
                         type="button"
                         onClick={(clickEvent) => {
@@ -827,7 +836,7 @@ export function CalendarView({
                           setError("");
                         }}
                       >
-                        <span>{item.kind === "event" && item.record.allDay ? "День" : dayKey(new Date(item.record.startsAt)) === key ? new Date(item.record.startsAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) : "↳"}</span>
+                        <span>{item.kind === "event" && item.record.allDay ? "День" : dayKey(new Date(item.record.startsAt)) === key ? formatRussianTime(new Date(item.record.startsAt), { hour: "2-digit", minute: "2-digit" }) : "↳"}</span>
                         <CalendarIcon zoom={item.kind === "zoom"} iconKey={item.kind === "event" ? item.record.iconKey : undefined} /><strong>{item.title}</strong>
                       </button>
                     ))}
@@ -958,7 +967,7 @@ export function CalendarView({
             <div className="calendar-linked-records">
               <div className="calendar-linked-records-heading">
                 <span>Внутренние задачи</span>
-                {selected.canEdit && selected.status === "scheduled" && onCreateTask ? (
+                {!readOnly && selected.canEdit && selected.status === "scheduled" && onCreateTask ? (
                   <Button appearance="secondary" size="small" onClick={() => setTaskComposerEvent(selected)}>+ Внутренняя задача</Button>
                 ) : null}
               </div>
@@ -969,10 +978,10 @@ export function CalendarView({
                 </button>
               )) : <p>Задач пока нет.</p>}
             </div>
-            <div className="calendar-linked-records">
+            {canViewPaymentRequests && <div className="calendar-linked-records">
               <div className="calendar-linked-records-heading">
                 <span>Заявки на оплату</span>
-                {selected.canEdit && selected.status === "scheduled"
+                {!readOnly && selected.canEdit && selected.status === "scheduled"
                   && ["meeting", "general"].includes(selected.eventType)
                   && Date.parse(selected.endsAt) > calendarNow
                   && canCreatePaymentRequest && onCreatePayment ? (
@@ -985,9 +994,9 @@ export function CalendarView({
                   <span>{request.stageLabel}</span>
                 </div>
               )) : <p>Заявок пока нет.</p>}
-            </div>
+            </div>}
             {selected.status === "cancelled" ? <span className="calendar-cancelled">Событие отменено</span> : null}
-            {selected.canEdit && selected.status === "scheduled" ? (
+            {!readOnly && selected.canEdit && selected.status === "scheduled" ? (
               <div className="calendar-form-actions">
                 <Button appearance="primary" disabled={busy} onClick={() => { setError(""); setDraft(editDraft(selected)); }}>Изменить</Button>
                 <Button appearance="subtle" disabled={busy} onClick={() => void cancel(selected)}>Отменить событие</Button>
@@ -996,9 +1005,9 @@ export function CalendarView({
             {ownAttendance && selected.status === "scheduled" && selected.organizerUserId !== currentUserId ? (
               <div className="calendar-form-actions" aria-label="Ответ на приглашение">
                 {ownAttendance === "accepted" ? <span className="calendar-attendance-confirmed" role="status">{selected.eventType === "trip" && !selected.canRespond ? "Участие в поездке утверждено" : "Вы подтвердили участие"}</span>
-                  : <Button appearance="primary" disabled={busy || !selected.canRespond} onClick={() => void respond(selected, "accepted")}>Подтвердить участие</Button>}
+                  : !readOnly && <Button appearance="primary" disabled={busy || !selected.canRespond} onClick={() => void respond(selected, "accepted")}>Подтвердить участие</Button>}
                 {ownAttendance === "declined" ? <span className="calendar-attendance-declined" role="status">Вы отказались от участия</span>
-                  : selected.canRespond ? <Button appearance="subtle" disabled={busy} onClick={() => void respond(selected, "declined")}>Отказаться</Button> : null}
+                  : !readOnly && selected.canRespond ? <Button appearance="subtle" disabled={busy} onClick={() => void respond(selected, "declined")}>Отказаться</Button> : null}
               </div>
             ) : null}
           </div>

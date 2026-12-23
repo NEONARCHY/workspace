@@ -17,6 +17,8 @@ dependencies = [
   "defusedxml==0.7.1",
   "fastapi==0.141.1",
   "httpx==0.28.1",
+  "jsonschema==4.26.0",
+  "mcp==1.30.0",
   "minio==7.2.20",
   "openpyxl==3.1.5",
   "xlrd==2.0.2",
@@ -26,7 +28,7 @@ dependencies = [
   "pydantic-settings==2.15.0",
   "redis==8.1.0",
   "reportlab==5.0.1",
-  "pypdf==6.21.4",
+  "pypdf==7.4.2",
   "sqlalchemy==2.0.52",
   "structlog==26.1.0",
   "tzdata==2026.3",
@@ -45,10 +47,13 @@ dev = [
   "ruff==0.16.5",
   "setuptools==84.1.0",
   "types-defusedxml==0.7.0.20260504",
+  "types-jsonschema==4.26.0.20261006",
 ]
 
 [project.scripts]
 yuksalish-api = "yuksalish_api.main:run"
+yuksalish-connector = "yuksalish_api.connector.app:run"
+yuksalish-connector-pilot = "yuksalish_api.connector.pilot:run"
 yuksalish-worker = "yuksalish_worker.main:run"
 yuksalish-scheduler = "yuksalish_scheduler.main:run"
 yuksalish-bootstrap-admin = "yuksalish_api.bootstrap_admin:main"
@@ -66,6 +71,8 @@ where = [
 [tool.setuptools.package-data]
 hisobot_import = ["spec/*.json"]
 yuksalish_api = ["organization_knowledge.json", "hr_assets/*.ttf", "hr_assets/*.md", "hr_assets/*.json", "hr_assets/*.pdf", "hr_assets/*.docx", "trip_assets/*.png"]
+
+"yuksalish_api.connector" = ["contracts.json", "assets/*.woff2", "assets/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]

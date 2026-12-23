@@ -1,0 +1,531 @@
+[
+  {
+    "name": "forbid-write-mode",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/meta/readOnly",
+        "value": false
+      }
+    ]
+  },
+  {
+    "name": "forbid-other-schema-version",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/meta/schemaVersion",
+        "value": "2.0"
+      }
+    ]
+  },
+  {
+    "name": "forbid-missing-timezone",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/meta/generatedAt",
+        "value": "2026-11-02T15:30:00"
+      }
+    ]
+  },
+  {
+    "name": "forbid-invalid-calendar-date",
+    "base": "calendar-personal",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/0/startsAt",
+        "value": "2026-02-30T10:00:00+05:00"
+      }
+    ]
+  },
+  {
+    "name": "forbid-wrong-output-offset",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/meta/generatedAt",
+        "value": "2026-11-02T10:30:00Z"
+      }
+    ]
+  },
+  {
+    "name": "forbid-invalid-uuid",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/id",
+        "value": "not-a-uuid"
+      }
+    ]
+  },
+  {
+    "name": "forbid-fake-status",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/status",
+        "value": "signed"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-accessToken",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/accessToken",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-refreshToken",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/refreshToken",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-signatureKey",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/signatureKey",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-chatId",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/chatId",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-comments",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/comments",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-attachments",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/attachments",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-task-downloadUrl",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/downloadUrl",
+        "value": "forbidden-fixture"
+      }
+    ]
+  },
+  {
+    "name": "forbid-private-person-field",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/author/email",
+        "value": "fixture@example.invalid"
+      }
+    ]
+  },
+  {
+    "name": "forbid-description-in-list",
+    "base": "tasks-page",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/0/description",
+        "value": "not-permitted-in-list"
+      }
+    ]
+  },
+  {
+    "name": "forbid-open-redirect",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/webUrl",
+        "value": "https://other.example.invalid/task"
+      }
+    ]
+  },
+  {
+    "name": "forbid-http-link",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/webUrl",
+        "value": "http://workspace.opinions.uz/"
+      }
+    ]
+  },
+  {
+    "name": "forbid-write-scope",
+    "base": "me-all-read-scopes",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/connection/grantedScopes/0",
+        "value": "workspace.tasks.write"
+      }
+    ]
+  },
+  {
+    "name": "forbid-wildcard-scope",
+    "base": "me-all-read-scopes",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/connection/grantedScopes/0",
+        "value": "workspace.*"
+      }
+    ]
+  },
+  {
+    "name": "forbid-write-tool",
+    "base": "me-all-read-scopes",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/availableTools/0",
+        "value": "approve_payment"
+      }
+    ]
+  },
+  {
+    "name": "forbid-executable-decision",
+    "base": "decisions-four-types",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/items/0/executionAllowed",
+        "value": true
+      }
+    ]
+  },
+  {
+    "name": "forbid-creation-without-reject",
+    "base": "decisions-create-denied-reject-only",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/items/0/possibleDecisions",
+        "value": [
+          "approve"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "forbid-decision-type-confusion",
+    "base": "decisions-four-types",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/items/0/type",
+        "value": "calendar_invitation"
+      }
+    ]
+  },
+  {
+    "name": "forbid-approve-review-label",
+    "base": "decisions-four-types",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/items/0/possibleDecisions/0",
+        "value": "approve"
+      }
+    ]
+  },
+  {
+    "name": "forbid-private-decision-summary",
+    "base": "decisions-four-types",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/items/0/summary/fileKey",
+        "value": "private"
+      }
+    ]
+  },
+  {
+    "name": "forbid-negative-count",
+    "base": "overview-all",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/taskCounters/active",
+        "value": -1
+      }
+    ]
+  },
+  {
+    "name": "forbid-restricted-zero",
+    "base": "overview-calendar-withheld",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/decisionCounters/calendar_invitation/value",
+        "value": 0
+      }
+    ]
+  },
+  {
+    "name": "forbid-available-null",
+    "base": "overview-all",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/decisionCounters/task_result_review/value",
+        "value": null
+      }
+    ]
+  },
+  {
+    "name": "forbid-enabled-finance",
+    "base": "overview-all",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/coverage/payments",
+        "value": "available"
+      }
+    ]
+  },
+  {
+    "name": "forbid-page-limit-51",
+    "base": "tasks-page",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/page/limit",
+        "value": 51
+      }
+    ]
+  },
+  {
+    "name": "forbid-more-without-cursor",
+    "base": "tasks-page",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/page/hasMore",
+        "value": true
+      }
+    ]
+  },
+  {
+    "name": "forbid-cursor-on-last-page",
+    "base": "tasks-page",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/page/nextCursor",
+        "value": "extra"
+      }
+    ]
+  },
+  {
+    "name": "forbid-calendar-attendee-list",
+    "base": "calendar-personal",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/0/attendeeIds",
+        "value": [
+          "00000000-0000-4000-8000-000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "forbid-long-result",
+    "base": "task-detail",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/resultText",
+        "value": {
+          "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "totalChars": 3001,
+          "truncated": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "forbid-unknown-null-result-field",
+    "base": "task-null-fields",
+    "level": "schema",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/resultText",
+        "value": {
+          "text": "",
+          "truncated": false,
+          "totalChars": 0,
+          "secret": null
+        }
+      }
+    ]
+  },
+  {
+    "name": "forbid-pretend-complete-excerpt",
+    "base": "task-detail",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/description/totalChars",
+        "value": 999
+      }
+    ]
+  },
+  {
+    "name": "forbid-checklist-overcount",
+    "base": "task-detail",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/checklistDone",
+        "value": 3
+      }
+    ]
+  },
+  {
+    "name": "forbid-hidden-truncation",
+    "base": "task-truncation-explicit",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/participants/truncated",
+        "value": false
+      }
+    ]
+  },
+  {
+    "name": "forbid-items-over-page-limit",
+    "base": "decisions-four-types",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/page/limit",
+        "value": 1
+      }
+    ]
+  },
+  {
+    "name": "forbid-items-from-closed-category",
+    "base": "decisions-four-types",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/coverage/task_result_review",
+        "value": "scope_missing"
+      }
+    ]
+  },
+  {
+    "name": "forbid-backwards-calendar",
+    "base": "calendar-personal",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/0/endsAt",
+        "value": "2026-11-03T09:00:00+05:00"
+      }
+    ]
+  },
+  {
+    "name": "forbid-backwards-extension",
+    "base": "task-pending-extension",
+    "level": "semantic",
+    "patch": [
+      {
+        "op": "set",
+        "path": "/data/pendingDeadlineRequest/proposedDueAt",
+        "value": "2026-11-01T18:00:00+05:00"
+      }
+    ]
+  }
+]

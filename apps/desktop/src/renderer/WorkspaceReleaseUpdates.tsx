@@ -4,10 +4,11 @@ import { WebUpdateNotice } from "./WebUpdateNotice";
 import { workspacePlatform } from "./platform-adapter";
 
 /** Mount keyed by account and server. Never acknowledge notes for a future build. */
-export function WorkspaceReleaseUpdates({ token, mandatory, onAvailabilityChange }: {
+export function WorkspaceReleaseUpdates({ token, mandatory, onAvailabilityChange, showHistory = true }: {
   readonly token: string;
   readonly mandatory?: boolean;
   readonly onAvailabilityChange?: (available: boolean) => void;
+  readonly showHistory?: boolean;
 }) {
   const [available, setAvailable] = useState<boolean>();
   const reportAvailability = useCallback((next: boolean) => {
@@ -16,7 +17,7 @@ export function WorkspaceReleaseUpdates({ token, mandatory, onAvailabilityChange
   }, [onAvailabilityChange]);
   return <>
     <WebUpdateNotice mandatory={mandatory} onAvailabilityChange={reportAvailability} />
-    <AccountReleaseUpdates token={token}
-      deferred={workspacePlatform.kind === "web" && available !== false} />
+    {showHistory && <AccountReleaseUpdates token={token}
+      deferred={workspacePlatform.kind === "web" && available !== false} />}
   </>;
 }

@@ -1,6 +1,7 @@
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
-import { useState } from "react";
+import { ProgressiveRecordList } from "./ProgressiveRecordList";
+import { useMemo, useState } from "react";
 
 import type { TaskPlan, TaskPlanWrite, WorkspacePerson, WorkspaceTask } from "@yuksalish/contracts";
 import { Button, Input } from "@fluentui/react-components";
@@ -49,13 +50,14 @@ export function TaskPlansView({
   const [statusBusyId, setStatusBusyId] = useState<string | null>(null);
   const [statusConfirmId, setStatusConfirmId] = useState<string | null>(null);
   const [statusError, setStatusError] = useState("");
-  const taskNames = new Map(tasks.map((task) => [task.id, task.title]));
+  const taskNames = useMemo(() => new Map(tasks.map((task) => [task.id, task.title])), [tasks]);
   const activePeople = people.filter((person) => !person.status || person.status === "active");
-  const personNames = new Map(people.map((person) => [person.id, person.name]));
+  const personNames = useMemo(() => new Map(people.map((person) => [person.id, person.name])), [people]);
   const currentRole = people.find((person) => person.id === currentUserId)?.role;
-  const visiblePlans = plans.filter((plan) => (showCompleted || plan.status !== "completed")
-    && (!search.trim() || `${plan.title} ${personNames.get(plan.ownerUserId) ?? ""}`
-      .toLocaleLowerCase("ru").includes(search.trim().toLocaleLowerCase("ru"))));
+  const query = search.trim().toLocaleLowerCase("ru");
+  const visiblePlans = useMemo(() => plans.filter((plan) => (showCompleted || plan.status !== "completed")
+    && (!query || `${plan.title} ${personNames.get(plan.ownerUserId) ?? ""}`
+      .toLocaleLowerCase("ru").includes(query))), [plans, showCompleted, personNames, query]);
 
   function resetForm() {
     setTitle(""); setKind("work"); setPeriodStart(""); setPeriodEnd("");
@@ -156,8 +158,9 @@ export function TaskPlansView({
       <div className="task-plan-card-meta"><SkeletonBlock width="100px" height="22px" /><SkeletonBlock width="80px" height="22px" /></div>
       <h3><SkeletonBlock width="80%" height="20px" /></h3><p><SkeletonBlock width="70%" /></p><p><SkeletonBlock width="85%" /></p><SkeletonBlock width="110px" />
       <div className="task-plan-card-actions"><SkeletonBlock width="140px" height="32px" /></div>
-    </article>)}</div></LoadingSkeleton> : error ? <WorkspaceNotice tone="error" className="task-plan-error" role="alert" actions={<><Button appearance="secondary" onClick={onRetry}>Повторить</Button></>}>{error} </WorkspaceNotice> : visiblePlans.length === 0 ? <p className="task-plan-empty">{plans.length === 0 ? "Планов пока нет. Создайте первый план, затем привяжите задачи в их карточках." : "По выбранным условиям планов нет."}</p> : <div className="task-plan-grid">
-      {visiblePlans.map((plan) => <article className="task-plan-card" key={plan.id}>
+    </article>)}</div></LoadingSkeleton> : error ? <WorkspaceNotice tone="error" className="task-plan-error" role="alert" actions={<><Button appearance="secondary" onClick={onRetry}>Повторить</Button></>}>{error} </WorkspaceNotice> : visiblePlans.length === 0 ? <p className="task-plan-empty">{plans.length === 0 ? "Планов пока нет. Создайте первый план, затем привяжите задачи в их карточках." : "По выбранным условиям планов нет."}</p> : <ProgressiveRecordList
+      className="task-plan-grid" items={visiblePlans} resetKey={`${showCompleted}:${query}`} focusSelector=".task-plan-open">
+      {plan => <article className="task-plan-card" key={plan.id}>
         <div className="task-plan-card-meta"><span className="task-plan-kind">{kindLabels[plan.kind]}</span><span className="task-plan-status">{plan.status === "completed" ? "Завершённый" : "Активный"}</span></div>
         <h3>{plan.title}</h3>
         <p>Постановщик: {personNames.get(plan.ownerUserId) ?? "Сотрудник"}</p>
@@ -165,7 +168,7 @@ export function TaskPlansView({
         <span>{plan.taskIds.length} доступных задач</span>
         {plan.taskIds.length ? <ul>{plan.taskIds.slice(0, 3).map((id) => <li key={id}>{taskNames.get(id) ?? "Задача"}</li>)}</ul> : null}
         <div className="task-plan-card-actions">
-          <Button appearance="secondary" onClick={() => onSelect(plan.id)}>Показать задачи</Button>
+          <Button className="task-plan-open" appearance="secondary" onClick={() => onSelect(plan.id)}>Показать задачи</Button>
           {canEdit(plan) && onUpdate ? <Button appearance="subtle" disabled={saving} onClick={() => startEdit(plan)}>Изменить</Button> : null}
           {canEdit(plan) && onStatusChange ? <Button appearance="subtle" disabled={statusBusyId === plan.id} onClick={() => {
             if (plan.status === "active") setStatusConfirmId(plan.id);
@@ -177,7 +180,7 @@ export function TaskPlansView({
           <Button appearance="primary" disabled={statusBusyId === plan.id} onClick={() => void changeStatus(plan, "completed")}>{statusBusyId === plan.id ? "Сохраняем…" : "Подтвердить завершение"}</Button>
           <Button appearance="subtle" disabled={statusBusyId === plan.id} onClick={() => setStatusConfirmId(null)}>Отмена</Button>
         </div> : null}
-      </article>)}
-    </div>}
+      </article>}
+    </ProgressiveRecordList>}
   </div>;
 }

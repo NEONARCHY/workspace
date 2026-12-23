@@ -1,0 +1,169 @@
+/* Project working portfolio. Surfaces and spacing carry the hierarchy. */
+.project-hub-action-short { display: none; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .fui-Button { border: 0; color: #fff; background: var(--ws-header-action-fill, #123f54); box-shadow: none; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .fui-Button:hover { background: var(--ws-header-action-hover, #185367); }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .project-hub-primary-action { color: #293a55; background: #fff; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .project-hub-primary-action:hover { background: #e7f4f4; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-layout {
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 16px;
+}
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue :is(.project-hub-index, .project-hub-canvas) {
+  border: 0;
+  border-radius: 20px;
+  box-shadow: none;
+  background: var(--ws-surface);
+}
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index { padding: 16px 12px 8px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index-top { padding-inline: 4px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-project { gap: 4px; padding: 12px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-project strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+}
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-project > span:first-child { font-size: 11px; color: var(--ws-muted); }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-mini-budget { margin: 0; padding: 3px 0 0; border: 0; font-size: 11px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-canvas { padding: 24px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title { padding: 0; border: 0; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title h2 { max-width: 48ch; margin: 8px 0 12px; font-size: 24px; line-height: 32px; letter-spacing: -.025em; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title .view-kicker { color: var(--ws-muted); font-size: 12px; letter-spacing: 0; text-transform: none; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title p.project-hub-identity { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 0; max-width: none; color: var(--ws-muted); font-size: 12px; line-height: 20px; }
+.project-hub-identity > :not(:last-child)::after { content: "·"; display: inline-block; padding-inline: 10px; color: var(--ws-muted); font-weight: 400; }
+.project-hub-identity > strong { color: var(--ws-text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.project-hub-description { margin-top: 10px; max-width: 78ch; }
+.project-hub-description summary { width: fit-content; padding-block: 4px; color: var(--ws-link); cursor: pointer; font-size: 12px; }
+.project-hub-description > p { white-space: pre-wrap; font-size: 14px; line-height: 1.6; margin-block: 8px 0; }
+.project-hub-description-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 8px; color: var(--ws-muted); font-size: 13px; line-height: 20px; }
+.project-hub-description[open] .project-hub-description-preview { display: none; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection .project-hub-item-detail { position: sticky; top: 0; max-height: min(640px, calc(100dvh - 200px)); background: color-mix(in srgb, var(--ws-selected) 40%, var(--ws-surface)); }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title-actions { margin-top: 16px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 20px 0 0; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics > div { min-height: 80px; gap: 4px; padding: 12px; border: 0; border-radius: 12px; box-shadow: none; background: var(--ws-muted-surface); }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics > div.attention { background: var(--colorPaletteYellowBackground1); }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics :is(span, small) { font-size: 11px; font-weight: 400; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics strong { font-size: 18px; line-height: 24px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-context { gap: 8px 16px; padding: 12px 0 0; border: 0; font-size: 12px; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-work { margin-top: 24px; padding-top: 0; }
+body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-section-head { align-items: start; gap: 12px; margin-bottom: 16px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-section-head h3 { margin: 0; line-height: 26px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-section-head p { margin: 4px 0 0; font-size: 12px; line-height: 18px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workstream-card { border: 0; box-shadow: none; transition: background-color 160ms ease; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workstream-card:hover { transform: none; background: var(--ws-selected); }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workstream-numbers { padding-top: 4px; border: 0; font-size: 12px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-subproject-summary { gap: 8px 16px; padding: 12px 16px; border: 0; border-radius: 12px; background: var(--ws-muted-surface); font-size: 12px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-subproject-summary p { margin: 0 0 6px; line-height: 20px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-subproject-summary span { padding: 0; border: 0; background: transparent; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-subproject-actions { margin-block: 12px 16px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-payment-links { margin-block: 0 16px; padding: 12px 0; border: 0; background: transparent; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-payment-links .project-hub-section-head { margin-bottom: 6px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-payment-links h4 { margin: 0; font-size: 14px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-payment-links .view-kicker { display: none; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-board { grid-template-columns: repeat(5, minmax(240px, 1fr)); gap: 12px; padding: 0 0 12px; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-lane { display: flex; flex-direction: column; min-width: 240px; min-height: 220px; max-height: 560px; padding: 12px; border: 0; border-radius: 16px; box-shadow: none; scroll-snap-align: start; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-lane-head { flex: none; min-height: 32px; margin-bottom: 8px; padding: 0; border: 0; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-lane-head h4 { font-size: 13px; font-weight: 600; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-stack { min-height: 0; overflow-y: auto; padding: 0 1px 4px; scrollbar-width: thin; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-card { border: 0; border-radius: 12px; box-shadow: none; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-card.selected { background: var(--ws-selected); }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-open { display: grid; align-content: start; gap: 8px; padding: 12px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-open strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; font-size: 14px; line-height: 20px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-open :is(small, span) { font-size: 11px; line-height: 16px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-detail { position: static; min-width: 0; max-height: 640px; overflow-y: auto; padding: 20px; border: 0; border-radius: 16px; background: var(--ws-muted-surface); box-shadow: none; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-detail h4 { margin: 8px 0 12px; font-size: 18px; line-height: 26px; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-detail > p { max-width: 80ch; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; padding: 0; border: 0; background: transparent; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-facts span { display: grid; justify-content: start; gap: 4px; border: 0; }
+.project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-facts strong { text-align: start; }
+.project-page-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding-block: 8px; color: var(--ws-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.project-page-navigation > div { display: flex; gap: 4px; }
+.project-hub-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.project-hub-detail-head > button { margin-inline-start: auto; }
+.project-page-navigation button { width: 36px; height: 36px; min-width: 36px; min-height: 36px; padding: 0; }
+.project-hub-refined .project-portfolio .project-portfolio-intro h2 { font-size: 24px; line-height: 32px; margin: 0 0 4px; }
+.project-hub-refined .project-portfolio .project-portfolio-intro .view-kicker { display: none; }
+.project-hub-refined .project-portfolio { gap: 16px; }
+.project-hub-refined .project-portfolio .project-portfolio-metrics { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.project-hub-refined .project-portfolio .project-portfolio-metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 12px 16px; min-height: 76px; border-radius: 12px; }
+.project-hub-refined .project-portfolio .project-portfolio-metric > span { font-size: 12px; line-height: 18px; }
+.project-hub-refined .project-portfolio .project-portfolio-metric > strong { grid-column: 2; grid-row: 1 / span 2; font-size: 26px; line-height: 32px; letter-spacing: -.025em; }
+.project-hub-refined .project-portfolio .project-portfolio-metric > small { grid-column: 1; margin: 0; font-size: 11px; line-height: 16px; }
+.project-hub-refined .project-portfolio :is(.project-portfolio-panel, .project-portfolio-budget, .project-portfolio-register) { padding: 20px; }
+.project-hub-refined .project-portfolio .project-portfolio-section-title { margin-bottom: 12px; }
+.project-hub-refined .project-portfolio .project-portfolio-currencies > button { gap: 4px; padding: 12px 16px; }
+.project-hub-refined .project-portfolio .project-portfolio-currencies strong { font-size: 20px; line-height: 28px; }
+.project-hub-refined .project-portfolio .project-portfolio-insights { align-items: start; }
+.project-hub-refined .project-portfolio .project-portfolio-deadlines { max-height: 420px; overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
+.project-hub-refined .project-portfolio .project-portfolio-deadline { padding: 10px 0; gap: 12px; background: transparent; border-radius: 0; }
+.project-hub-refined .project-portfolio .project-portfolio-deadline > span:nth-child(2) > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.project-hub-refined .project-portfolio .project-portfolio-project { padding: 16px; gap: 16px; }
+.project-portfolio-issue-links { display: flex; flex-wrap: wrap; }
+.project-portfolio-issue-links > button { padding: 4px 0; min-height: 28px; font-size: 12px; color: var(--colorPaletteRedForeground1); }
+.project-hub-refined .project-portfolio .project-portfolio-stream-link { padding: 4px 0; justify-content: start; min-height: 28px; font-size: 12px; }
+@media (max-width: 1100px) {
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-layout { grid-template-columns: 224px minmax(0, 1fr); gap: 12px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-canvas { padding: 20px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-hub-refined .project-portfolio .project-portfolio-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header { gap: 12px; padding: 16px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header h1 { margin: 0; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header > div > p { display: none; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-side { width: 100%; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions { display: flex; flex-wrap: nowrap; width: 100%; gap: 8px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .fui-Button { flex: 1; min-width: 0; min-height: 44px; padding: 8px; gap: 4px; font-size: 12px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-header-actions .project-hub-refresh-action { flex: 0 0 44px; width: 44px; padding: 0; }
+  .project-hub-refined.is-projects .project-hub-header-actions .fui-Button__icon { width: 20px; height: 20px; margin: 0; }
+  .project-hub-refined.is-projects .project-hub-header-actions svg { width: 20px; height: 20px; }
+  .project-hub-refined.is-projects :is(.project-hub-action-full, .project-hub-refresh-label) { display: none; }
+  .project-hub-refined.is-projects .project-hub-action-short { display: inline; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; gap: 8px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index { padding: 8px 12px; border-radius: 16px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-canvas { padding: 16px; overflow: visible; border-radius: 16px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title h2 { font-size: 20px; line-height: 27px; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-title p.project-hub-identity { display: grid; gap: 4px; }
+  .project-hub-identity > :not(:last-child)::after { content: none; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics { margin-top: 16px; gap: 8px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics > div { min-height: 72px; padding: 10px; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-metrics strong { font-size: 16px; line-height: 22px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-context { display: flex; flex-wrap: wrap; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-task-board { grid-template-columns: repeat(5, minmax(240px, 85%)); }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-detail { padding: 16px; max-height: 70dvh; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-item-facts { grid-template-columns: minmax(0, 1fr); }
+  .project-page-navigation button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection { grid-template-columns: minmax(0, 1fr); }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection .project-hub-item-detail { position: static; max-height: 70dvh; }
+  .project-hub-refined .project-portfolio { gap: 12px; }
+  .project-hub-refined .project-portfolio .project-portfolio-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .project-hub-refined .project-portfolio .project-portfolio-metric { padding: 10px 12px; gap: 4px; min-height: 72px; }
+  .project-hub-refined .project-portfolio .project-portfolio-metric:first-child { grid-column: 1 / -1; }
+  .project-hub-refined .project-portfolio .project-portfolio-metric > strong { font-size: 24px; }
+  .project-hub-refined .project-portfolio :is(.project-portfolio-panel, .project-portfolio-budget, .project-portfolio-register) { padding: 16px; }
+  .project-hub-refined .project-portfolio .project-portfolio-currencies { grid-template-columns: minmax(0, 1fr); }
+  .project-hub-refined .project-portfolio .project-portfolio-currencies > button { grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 12px; }
+  .project-hub-refined .project-portfolio .project-portfolio-currencies strong { justify-self: end; font-size: 18px; }
+  .project-hub-refined .project-portfolio .project-portfolio-currencies small { grid-column: 1 / -1; }
+  .project-hub-refined .project-portfolio .project-portfolio-project { padding: 12px; gap: 12px; }
+  .project-hub-refined .project-portfolio .project-portfolio-deadlines { max-height: 380px; }
+  .project-hub-refined .project-portfolio .project-portfolio-due { grid-column: 2; justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) { .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workstream-card { transition: none; } }
+@container project-space (max-width: 850px) {
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index { padding: 8px 12px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index-toggle { display: flex; min-height: 44px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index-body[data-open="false"] { display: none; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index-body[data-open="true"] { padding-top: 12px; }
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-index-list { max-height: 240px; }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection { grid-template-columns: minmax(0, 1fr); }
+  .project-hub-view.project-hub-refined.is-projects.workspace-queue .project-hub-workspace.has-selection .project-hub-item-detail { position: static; max-height: 70dvh; }
+}
+@media (forced-colors: active) {
+  body .app-provider .project-hub-view.project-hub-refined.is-projects.workspace-queue :is(.project-hub-index, .project-hub-canvas, .project-hub-task-lane) { border: 1px solid CanvasText; }
+}

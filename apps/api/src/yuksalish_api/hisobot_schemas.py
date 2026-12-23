@@ -85,6 +85,8 @@ class HisobotProfile(ApiModel):
     region_name: str | None
     report_required: bool
     management_access: bool
+    day_required: bool = True
+    can_manage_reporting_days: bool = False
     absence_kind: Literal["vacation", "sick_leave", "personal_time"] | None
     today: date
     can_submit: bool
@@ -98,6 +100,20 @@ class HisobotProfile(ApiModel):
     today_unit_report: HisobotUnitReport | None = None
     covered_by_report: bool = False
     activity_draft: HisobotActivityDraft | None = None
+
+
+class HisobotReportingDay(ApiModel):
+    report_date: date
+    force_required: bool
+    required: bool
+
+
+class HisobotReportingDayInput(ApiModel):
+    force_required: bool
+
+
+class BridgeReportingDays(ApiModel):
+    days: list[date]
 
 
 class BridgeReport(ApiModel):

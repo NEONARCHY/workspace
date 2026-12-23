@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -16,11 +16,13 @@ from .hisobot_activity import ensure_activity_draft, read_activity_draft
 from .hisobot_schemas import (
     BridgeReport,
     BridgeReportExemption,
+    BridgeReportingDays,
     BridgeRosterMember,
     BridgeUnitReport,
     BridgeVacationSnapshot,
     HisobotProfile,
     HisobotReport,
+    HisobotReportingDay,
     HisobotReportInput,
     HisobotUnit,
     HisobotUnitReport,
@@ -29,9 +31,11 @@ from .hisobot_schemas import (
 from .hisobot_scope import effective_hisobot_scope
 from .tables import (
     absence_requests,
+    audit_events,
     departments,
     hisobot_live_reports,
     hisobot_live_vacations,
+    hisobot_reporting_days,
     hisobot_unit_reports,
     telegram_bot_grants,
     telegram_identities,
@@ -52,12 +56,88 @@ def local_now(now: datetime | None = None) -> datetime:
     return value.astimezone(TASHKENT)
 
 
-def report_window_status(current: datetime) -> Literal["closed", "on_time", "late"]:
+def report_window_status(current: datetime, *, required: bool = True) -> Literal[
+    "closed", "on_time", "late"
+]:
     local = local_now(current)
     clock = local.time().replace(tzinfo=None)
-    if local.weekday() >= 5 or not REPORT_OPEN <= clock < REPORT_CLOSE:
+    if not REPORT_OPEN <= clock < REPORT_CLOSE:
         return "closed"
-    return "late" if clock >= REPORT_DEADLINE else "on_time"
+    return "late" if required and clock >= REPORT_DEADLINE else "on_time"
+
+
+async def reporting_day_required(connection: AsyncConnection, day: date) -> bool:
+    if day.weekday() < 5:
+        return True
+    return bool(await connection.scalar(select(hisobot_reporting_days.c.report_date).where(
+        hisobot_reporting_days.c.report_date == day
+    )))
+
+
+async def reporting_day_status(connection: AsyncConnection, day: date) -> HisobotReportingDay:
+    forced = bool(await connection.scalar(select(hisobot_reporting_days.c.report_date).where(
+        hisobot_reporting_days.c.report_date == day
+    )))
+    return HisobotReportingDay(
+        report_date=day, force_required=forced, required=day.weekday() < 5 or forced,
+    )
+
+
+async def bridge_reporting_days(
+    connection: AsyncConnection, start: date, end: date,
+) -> BridgeReportingDays:
+    if end < start or (end - start).days > 400:
+        raise HTTPException(422, "Период отчётных дней должен быть не длиннее 400 дней.")
+    days = (await connection.execute(select(hisobot_reporting_days.c.report_date).where(
+        hisobot_reporting_days.c.report_date.between(start, end)
+    ).order_by(hisobot_reporting_days.c.report_date))).scalars().all()
+    return BridgeReportingDays(days=list(days))
+
+
+async def set_reporting_day(
+    connection: AsyncConnection, user: AuthenticatedUser, day: date,
+    *, force_required: bool, now: datetime | None = None,
+) -> HisobotReportingDay:
+    if user.role not in {"admin", "superadmin"}:
+        raise HTTPException(403, "Управлять отчётными днями может только администратор.")
+    current = local_now(now)
+    if day < current.date():
+        raise HTTPException(409, "Прошедшие отчётные дни менять нельзя.")
+    previous = await reporting_day_status(connection, day)
+    if (force_required != previous.force_required and day == current.date()
+            and current.time().replace(tzinfo=None) >= REPORT_DEADLINE):
+        raise HTTPException(409, "Правило сегодняшнего дня можно менять только до 18:30.")
+    if previous.force_required == force_required:
+        return previous
+    timestamp = datetime.now(UTC)
+    if force_required:
+        statement = pg_insert(hisobot_reporting_days).values(
+            report_date=day, updated_by_user_id=user.id, updated_at=timestamp,
+        )
+        await connection.execute(statement.on_conflict_do_update(
+            index_elements=[hisobot_reporting_days.c.report_date],
+            set_={"updated_by_user_id": user.id, "updated_at": timestamp},
+        ))
+    else:
+        await connection.execute(delete(hisobot_reporting_days).where(
+            hisobot_reporting_days.c.report_date == day
+        ))
+        if day.weekday() >= 5:
+            await connection.execute(update(workspace_notifications).where(
+                workspace_notifications.c.kind == "hisobot",
+                workspace_notifications.c.event_key.like(f"hisobot:{day.isoformat()}:%"),
+                workspace_notifications.c.dismissed_at.is_(None),
+            ).values(resolved_at=timestamp, dismissed_at=timestamp))
+    await connection.execute(insert(audit_events).values(
+        id=uuid4(), actor_user_id=user.id, action="hisobot.reporting_day.changed",
+        target_type="hisobot_reporting_day", target_id=None,
+        details={"report_date": day.isoformat(), "force_required": force_required},
+        created_at=timestamp,
+    ))
+    return HisobotReportingDay(
+        report_date=day, force_required=force_required,
+        required=day.weekday() < 5 or force_required,
+    )
 
 
 def _report(row: object) -> HisobotReport:
@@ -113,6 +193,8 @@ async def profile(connection: AsyncConnection, user: AuthenticatedUser,
                    now: datetime | None = None) -> HisobotProfile:
     grant = await _grant(connection, user)
     current = local_now(now)
+    day_required = await reporting_day_required(connection, current.date())
+    window = report_window_status(current, required=day_required)
     today_report = await _today_report(connection, grant["telegram_id"], current.date())
     department = (await connection.execute(
         select(departments.c.id, departments.c.name, departments.c.lead_user_id)
@@ -157,13 +239,15 @@ async def profile(connection: AsyncConnection, user: AuthenticatedUser,
         position=user.job_title or "", report_scope=scope,
         region_name=grant["region_name"], report_required=bool(grant["report_required"]),
         management_access=bool(grant["hisobot_manager"]), today=current.date(),
+        day_required=day_required,
+        can_manage_reporting_days=user.role in {"admin", "superadmin"},
         absence_kind=absence_kind,
-        can_submit=bool(grant["report_required"] and report_window_status(current) != "closed"
+        can_submit=bool(window != "closed"
                         and not (
                             today_unit_report and
                             today_unit_report["reporter_telegram_id"] == grant["telegram_id"]
                         )),
-        can_submit_unit=bool(unit and unit.is_lead and report_window_status(current) != "closed"
+        can_submit_unit=bool(unit and unit.is_lead and window != "closed"
                              and today_report is None
                              and (
                                  today_unit_report is None or
@@ -174,11 +258,11 @@ async def profile(connection: AsyncConnection, user: AuthenticatedUser,
         today_unit_report=_unit_report(today_unit_report) if today_unit_report else None,
         covered_by_report=covered,
         activity_draft=(await read_activity_draft(connection, user, current.date())
-                        if grant["report_required"] and not covered
+                        if grant["report_required"] and day_required and not covered
                         and absence_kind is None
-                        and report_window_status(current) != "closed" else None),
-        is_overdue=bool(grant["report_required"] and not covered and not absence_kind
-                        and report_window_status(current) == "late"),
+                        and window != "closed" else None),
+        is_overdue=bool(grant["report_required"] and day_required and not covered
+                        and not absence_kind and window == "late"),
     )
 
 
@@ -235,16 +319,17 @@ async def submit_report(connection: AsyncConnection, user: AuthenticatedUser,
                         payload: HisobotReportInput) -> HisobotReport:
     current = local_now()
     grant = await _grant(connection, user)
-    if not grant["report_required"]:
-        raise HTTPException(403, "Для вас сдача отчёта не требуется.")
-    if report_window_status(current) == "closed":
-        raise HTTPException(409, "Приём отчётов по будням: 12:00-21:00.")
+    window = report_window_status(
+        current, required=await reporting_day_required(connection, current.date())
+    )
+    if window == "closed":
+        raise HTTPException(409, "Приём отчётов ежедневно: 12:00-21:00.")
     return await _store_report(
         connection, telegram_id=grant["telegram_id"], employee_key=str(user.id),
         full_name=user.full_name, position=user.job_title or "",
         report_scope=grant["report_scope"] or "central", region_name=grant["region_name"],
         report_date=current.date(), content=payload.content, submitted_at=current,
-        is_late=report_window_status(current) == "late", source="workspace",
+        is_late=window == "late", source="workspace",
     )
 
 
@@ -315,8 +400,11 @@ async def submit_unit_report(
     connection: AsyncConnection, user: AuthenticatedUser, payload: HisobotReportInput,
 ) -> HisobotUnitReport:
     current = local_now()
-    if report_window_status(current) == "closed":
-        raise HTTPException(409, "Приём отчётов по будням: 12:00-21:00.")
+    window = report_window_status(
+        current, required=await reporting_day_required(connection, current.date())
+    )
+    if window == "closed":
+        raise HTTPException(409, "Приём отчётов ежедневно: 12:00-21:00.")
     grant = await _grant(connection, user)
     department = (await connection.execute(
         select(departments.c.id, departments.c.name)
@@ -337,7 +425,7 @@ async def submit_unit_report(
         report_scope=scope, region_name=grant["region_name"],
         covered_telegram_ids=covered_ids, report_date=current.date(),
         content=payload.content, submitted_at=current,
-        is_late=report_window_status(current) == "late",
+        is_late=window == "late",
         source="workspace",
     )
 
@@ -637,6 +725,8 @@ async def resolve_reminders(connection: AsyncConnection, day: date, telegram_id:
 async def _unsubmitted_report_members(
     connection: AsyncConnection, day: date, roster: list[BridgeRosterMember],
 ) -> list[BridgeRosterMember]:
+    if not await reporting_day_required(connection, day):
+        return []
     rows = (await connection.execute(select(
         hisobot_live_reports.c.telegram_id, hisobot_live_reports.c.report_scope,
         hisobot_live_reports.c.region_name
@@ -697,9 +787,13 @@ async def collapse_hisobot_notification_backlog(
         dismissed_at=utc_now,
     ))
     latest: dict[UUID, date] = {}
+    required_days: dict[date, bool] = {}
     for row in rows:
         day = row["occurred_at"].astimezone(TASHKENT).date()
-        if not row["read_at"] and not row["desktop_delivered_at"] and day.weekday() < 5:
+        if day not in required_days:
+            required_days[day] = await reporting_day_required(connection, day)
+        if (not row["read_at"] and not row["desktop_delivered_at"]
+                and required_days[day]):
             latest[row["user_id"]] = max(latest.get(row["user_id"], day), day)
     if not latest:
         return len(rows)
@@ -767,7 +861,8 @@ async def materialize_hisobot_reminders(connection: AsyncConnection,
             requires_action=False,
         ))
     due = [slot for slot in REMINDER_SLOTS if slot <= clock]
-    if current.weekday() >= 5 or clock >= REPORT_DEADLINE or not due:
+    if (not await reporting_day_required(connection, current.date())
+            or clock >= REPORT_DEADLINE or not due):
         return changed
     slot = due[-1]
     pending = await _unsubmitted_report_members(

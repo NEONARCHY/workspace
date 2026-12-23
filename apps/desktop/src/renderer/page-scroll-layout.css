@@ -1,7 +1,8 @@
 /* One page scroll owner and one trailing rail. Nested tables, lanes, messages
    and portal dialogs keep their own native scroll regions. */
 .app-shell {
-  --ws-process-board-scrollbar-size: 4px;
+  --ws-process-board-scrollbar-size: 6px;
+  --ws-process-board-scrollbar-gap: 4px;
   --ws-page-scrollbar-fallback: 6px;
   --ws-page-scrollbar-width: var(--ws-page-scrollbar-fallback);
   --ws-page-scrollbar-inset: var(--ws-page-scrollbar-width);
@@ -12,7 +13,10 @@
    all stages fit; opening a wider window must not change the lane baseline. */
 @supports selector(::-webkit-scrollbar) {
   .app-shell .app-stage > .app-content:has(> :is(.approvals-view, .trips-view) .approval-kanban) {
-    margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-size));
+    margin-block-end: calc(-1 * var(--ws-process-board-scrollbar-gap));
+  }
+  .app-shell :is(.approvals-view, .trips-view) .approval-kanban {
+    padding-block-end: var(--ws-process-board-scrollbar-gap);
   }
 }
 .app-shell .app-stage > .app-content {
@@ -64,8 +68,13 @@ html body .app-provider .app-shell .app-stage > .app-content > div > .survey-ana
 }
 @media (max-width: 1023px), (max-width: 1366px) and (any-pointer: coarse) {
   .web-platform .app-shell.browser-compact {
-    /* The compact shell already reserves 12px outside the scroll owner. */
-    --ws-page-scroll-outer-inset: max(12px, env(safe-area-inset-right));
+    /* The shell owns both exterior gutters; the page rail lives inside the right one. */
+    --ws-compact-page-edge: max(12px, env(safe-area-inset-left), env(safe-area-inset-right));
+    --ws-page-scroll-outer-inset: 0px;
   }
-  .web-platform .app-shell.browser-compact .app-stage > .app-content { --ws-page-scroll-edge: 0px; }
+  .web-platform .app-provider > .app-shell.browser-compact { padding-inline: var(--ws-compact-page-edge); }
+  .web-platform .app-shell.browser-compact .app-stage > .app-content {
+    --ws-page-scroll-edge: 0px;
+    margin-inline-end: calc(-1 * var(--ws-page-scrollbar-width));
+  }
 }

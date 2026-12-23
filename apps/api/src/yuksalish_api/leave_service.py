@@ -12,11 +12,12 @@ from typing import Any, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, insert, select, update
+from sqlalchemy import and_, func, insert, select, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
 
 from .auth import AuthenticatedUser
@@ -422,14 +423,21 @@ async def _application(
     return key, hashlib.sha256(content).hexdigest()
 
 
+def leave_visibility_condition(
+    user: AuthenticatedUser, hr_id: UUID, deputy_id: UUID
+) -> ColumnElement[bool]:
+    if user.role in {"admin", "superadmin"} or user.id in {hr_id, deputy_id}:
+        return true()
+    return leave_requests.c.requester_user_id == user.id
+
+
 async def visible_leaves(
     connection: AsyncConnection,
     user: AuthenticatedUser,
 ) -> list[LeaveRequestResponse]:
     hr_id, deputy_id = await _reviewers(connection)
-    query = select(leave_requests).order_by(leave_requests.c.updated_at.desc())
-    if user.role not in {"admin", "superadmin"} and user.id not in {hr_id, deputy_id}:
-        query = query.where(leave_requests.c.requester_user_id == user.id)
+    query = select(leave_requests).where(leave_visibility_condition(user, hr_id, deputy_id))
+    query = query.order_by(leave_requests.c.updated_at.desc())
     rows = (await connection.execute(query)).mappings().all()
     return [await _response(connection, user, row, hr_id, deputy_id) for row in rows]
 

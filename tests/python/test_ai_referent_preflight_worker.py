@@ -34,7 +34,7 @@ def test_dispatch_uses_pinned_pdf_and_current_gui_send_setting(
         archive_root=str(tmp_path), outgoing_settings={"exat_send": {"allow_real_send": automatic}}
     )
     service.database.get_outgoing_letter.return_value = {
-        "signed_file_path": str(pdf), "status": "approved",
+        "signed_file_path": str(pdf), "status": "approved", "destination_route": "webmail",
     }
     state = modules.state.State(tmp_path / "state.sqlite")
     worker = modules.worker.DeliveryWorker(service, Mock(agent_id="test"), state)

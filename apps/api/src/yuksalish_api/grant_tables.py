@@ -22,6 +22,7 @@ grant_requests = sa.Table(
     sa.Column("creation_hash", sa.String(64)),
     sa.Column("title", sa.String(240)),
     sa.Column("description", sa.Text()),
+    sa.Column("registry", postgresql.JSONB()),
     sa.Column("author_user_id", uuid_type),
     sa.Column("initiator_user_id", uuid_type),
     sa.Column("workflow_version", sa.SmallInteger()),
@@ -53,6 +54,14 @@ grant_events = sa.Table(
     sa.Column("created_at", sa.DateTime(timezone=True)),
     sa.Column("old_due_at", sa.DateTime(timezone=True)),
     sa.Column("due_at", sa.DateTime(timezone=True)),
+)
+
+grant_register_viewers = sa.Table(
+    "grant_register_viewers",
+    metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("granted_by_user_id", uuid_type),
+    sa.Column("granted_at", sa.DateTime(timezone=True)),
 )
 
 grant_deadline_requests = sa.Table(

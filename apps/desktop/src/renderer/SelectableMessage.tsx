@@ -47,6 +47,9 @@ export function SelectableMessage({ messageId, label, className, children, onKey
       if (!selection.active || (event.target as HTMLElement).closest(".message-select")) return;
       event.preventDefault(); event.stopPropagation(); selection.toggle(messageId);
     }}
+    onAuxClickCapture={event => {
+      if (selection.active) { event.preventDefault(); event.stopPropagation(); }
+    }}
     onKeyDown={event => {
       if (selection.active && event.key === "Escape") {
         event.preventDefault(); selection.cancel(); return;

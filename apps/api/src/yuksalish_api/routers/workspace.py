@@ -25,9 +25,11 @@ from fastapi import (
 )
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif.as_plugin import register_heif_opener
+from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from starlette.datastructures import UploadFile
 
 from yuksalish_api.absence_service import (
     AbsenceError,
@@ -50,11 +52,19 @@ from yuksalish_api.events import WorkspaceEventBus
 from yuksalish_api.file_preview import OfficePreview, preview_office
 from yuksalish_api.object_storage import ObjectStorage, ObjectStorageError
 from yuksalish_api.office_pdf_preview import render_word_pdf
+from yuksalish_api.payment_submission import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_PAYLOAD_BYTES,
+    MAX_TOTAL_BYTES,
+    MAX_TOTAL_MIB,
+    PaymentSourceFile,
+    submit_payment,
+)
 from yuksalish_api.repository import (
     WorkspaceRepositoryError,
     accept_task_result,
     act_on_request,
-    act_on_trip_request,
     add_feed_comment,
     add_task_checklist_item,
     add_task_comment,
@@ -80,10 +90,15 @@ from yuksalish_api.repository import (
     dismiss_notification,
     extend_task_deadline,
     get_attachment,
-    get_trip_request,
     list_task_project_options,
     load_feed_post,
+    load_payment_archive,
+    load_payment_archive_counts,
+    load_payment_archive_years,
     load_task_history,
+    load_trip_archive,
+    load_trip_archive_counts,
+    load_trip_map,
     load_workspace,
     mark_all_notifications_read,
     mark_chat_read,
@@ -91,6 +106,8 @@ from yuksalish_api.repository import (
     mark_notification_read,
     pin_feed_post,
     publish_workflow,
+    read_approval_request,
+    read_trip_request,
     remove_task_dependency,
     remove_task_participant,
     reopen_completed_task,
@@ -117,18 +134,21 @@ from yuksalish_api.repository import (
     update_trip_request,
     validate_attachment_owner,
 )
-from yuksalish_api.tables import ai_referent_letters, trip_requests, users
-from yuksalish_api.trip_document_service import issue_order, prepare_signed_brief
-from yuksalish_api.trip_hr_service import apply_resolution, complete_order
-from yuksalish_api.trip_order_revision_permissions import REVISION_ACTIONS
-from yuksalish_api.trip_order_revision_service import act_on_order_revision
+from yuksalish_api.settings import Settings
+from yuksalish_api.tables import ai_referent_letters, attachments, users
+from yuksalish_api.trip_actions_service import perform_trip_action
 from yuksalish_api.web_security import is_allowed_web_origin
 from yuksalish_api.workspace_schemas import (
     AbsenceActionRequest,
     AbsenceRequestResponse,
     AbsenceWriteRequest,
     ApprovalActionRequest,
+    ApprovalArchiveCounts,
+    ApprovalArchiveScope,
+    ApprovalArchiveStatus,
+    ApprovalRequestDetail,
     ApprovalRequestResponse,
+    ArchivePage,
     AttachmentOwnerType,
     AttachmentResponse,
     CalendarEventResponse,
@@ -151,6 +171,7 @@ from yuksalish_api.workspace_schemas import (
     NotificationPreferencesResponse,
     NotificationPreferencesUpdate,
     NotificationResponse,
+    PaymentArchiveYears,
     PersonalEfficiencyResponse,
     PinFeedPostRequest,
     ProfileAvatarResponse,
@@ -161,6 +182,7 @@ from yuksalish_api.workspace_schemas import (
     ReturnTaskForRevisionRequest,
     SaveWorkflowRequest,
     SendMessageRequest,
+    SubmitApprovalRequest,
     SubmitTaskResultRequest,
     TaskCycleRequest,
     TaskDependencyRequest,
@@ -170,6 +192,7 @@ from yuksalish_api.workspace_schemas import (
     TaskProjectOption,
     TaskResponse,
     TripActionRequest,
+    TripMapResponse,
     TripRequestResponse,
     UpdateApprovalRequest,
     UpdateCalendarEventRequest,
@@ -252,13 +275,31 @@ def _safe_file_name(value: str) -> str:
 
 @router.get("/workspace/bootstrap", response_model=WorkspaceBootstrapResponse)
 async def workspace_bootstrap(
+    request: Request,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
+    include_message_history: Annotated[bool, Query(alias="includeMessageHistory")] = True,
+    approval_archive: Annotated[Literal["windowed"] | None, Query(alias="approvalArchive")] = None,
 ) -> WorkspaceBootstrapResponse:
     try:
-        return await load_workspace(connection, current_user)
+        workspace = await load_workspace(
+            connection, current_user, include_message_history=include_message_history,
+            windowed_approval_archive=approval_archive == "windowed",
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
+    settings: Settings | None = getattr(request.app.state, "settings", None)
+    if settings is None:
+        return workspace
+    console_url = settings.internal_owner_console_url
+    if (
+        console_url
+        and console_url != f"https://{request.url.hostname}"
+        and current_user.role in {"admin", "superadmin"}
+        and current_user.id in settings.owner_console_user_ids
+    ):
+        workspace.owner_console_url = console_url
+    return workspace
 
 
 @router.get("/efficiency", response_model=EfficiencyOverviewResponse)
@@ -1106,6 +1147,65 @@ async def post_publish_workflow(
     return result
 
 
+ArchiveQuery = Annotated[str, Query(alias="q", max_length=240)]
+ArchiveOffset = Annotated[int, Query(ge=0)]
+ArchiveYear = Annotated[int | None, Query(ge=1, le=9998)]
+
+
+@router.get("/approval-requests/archive")
+async def payment_archive(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    status: ApprovalArchiveStatus,
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+    offset: ArchiveOffset = 0,
+    year: ArchiveYear = None,
+) -> ArchivePage[ApprovalRequestResponse]:
+    try:
+        return await load_payment_archive(
+            connection, current_user, status, query, scope, offset, year,
+        )
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/archive/counts")
+async def payment_archive_counts(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+) -> ApprovalArchiveCounts:
+    try:
+        return await load_payment_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/archive/years")
+async def payment_archive_years(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> PaymentArchiveYears:
+    try:
+        return await load_payment_archive_years(connection, current_user)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/approval-requests/{request_id}")
+async def approval_request_detail(
+    request_id: UUID,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> ApprovalRequestDetail:
+    try:
+        return await read_approval_request(connection, current_user, request_id)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
 @router.post("/approval-requests", response_model=ApprovalRequestResponse, status_code=201)
 async def post_approval_request(
     payload: CreateApprovalRequest,
@@ -1118,6 +1218,84 @@ async def post_approval_request(
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     await _event_bus(request).publish({"type": "approval.created", "entityId": result.id})
+    return result
+
+
+async def _payment_submission_body(
+    request: Request,
+) -> tuple[SubmitApprovalRequest, list[PaymentSourceFile]]:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type == "application/json":
+        data = bytearray()
+        async for chunk in request.stream():
+            if len(data) + len(chunk) > MAX_PAYLOAD_BYTES:
+                raise HTTPException(413, "Превышен размер заявки")
+            data.extend(chunk)
+        return SubmitApprovalRequest.model_validate_json(data), []
+    if content_type != "multipart/form-data":
+        raise HTTPException(415, "Используйте JSON или multipart/form-data")
+    length = request.headers.get("content-length")
+    if length is None or request.headers.get("transfer-encoding"):
+        raise HTTPException(411, "Для файлов требуется известный размер запроса")
+    if not length.isascii() or not length.isdecimal() or len(length) > 12:
+        raise HTTPException(400, "Некорректный размер запроса")
+    if int(length) > MAX_TOTAL_BYTES + MAX_PAYLOAD_BYTES + 1024 * 1024:
+        raise HTTPException(413, f"Общий размер файлов должен быть не больше {MAX_TOTAL_MIB} МиБ")
+    async with request.form(
+        max_files=MAX_FILES, max_fields=1, max_part_size=MAX_PAYLOAD_BYTES,
+    ) as form:
+        raw_payload = form.get("payload")
+        if not isinstance(raw_payload, str) or any(
+            key not in {"payload", "primary", "additional"} for key in form
+        ):
+            raise HTTPException(422, "Передайте заявку и выбранные файлы")
+        payload = SubmitApprovalRequest.model_validate_json(raw_payload)
+        limit = min(request.app.state.settings.attachment_max_bytes, MAX_FILE_BYTES)
+        files: list[PaymentSourceFile] = []
+        total = 0
+        roles: tuple[Literal["primary", "additional"], ...] = ("primary", "additional")
+        for role in roles:
+            for upload in form.getlist(role):
+                if not isinstance(upload, UploadFile):
+                    raise HTTPException(422, "Проверьте вложения заявки")
+                content = await upload.read(limit + 1)
+                total += len(content)
+                if len(content) > limit or total > MAX_TOTAL_BYTES:
+                    raise HTTPException(413, "Превышен допустимый размер файлов")
+                if not content:
+                    raise HTTPException(422, "Нельзя прикрепить пустой файл")
+                files.append(PaymentSourceFile(
+                    role, _safe_file_name(upload.filename or ""),
+                    (upload.content_type or "application/octet-stream")[:160], content,
+                ))
+        return payload, files
+
+
+@router.post("/approval-requests/submit", response_model=ApprovalRequestDetail, status_code=201)
+async def post_payment_submission(
+    request: Request,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> ApprovalRequestDetail:
+    await ensure_module_action(connection, current_user, "payment_requests", "create")
+    try:
+        payload, files = await _payment_submission_body(request)
+        result, created = await submit_payment(
+            connection, current_user, payload, _object_storage(request), files,
+        )
+    except ValidationError as error:
+        raise HTTPException(422, "Проверьте поля заявки на оплату") from error
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+    except ObjectStorageError as error:
+        raise HTTPException(
+            503, "Не удалось сохранить файлы заявки. Повторите отправку.",  # noqa: RUF001
+        ) from error
+    await connection.commit()
+    if created:
+        await _event_bus(request).publish(
+            {"type": "approval.created", "entityId": result.request.id},
+        )
     return result
 
 
@@ -1273,6 +1451,57 @@ async def post_absence_action(
     return result
 
 
+@router.get("/trip-requests/archive")
+async def trip_archive(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    status: ApprovalArchiveStatus,
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+    offset: ArchiveOffset = 0,
+) -> ArchivePage[TripRequestResponse]:
+    try:
+        return await load_trip_archive(connection, current_user, status, query, scope, offset)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/archive/counts")
+async def trip_archive_counts(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+    query: ArchiveQuery = "",
+    scope: ApprovalArchiveScope = "all",
+) -> ApprovalArchiveCounts:
+    try:
+        return await load_trip_archive_counts(connection, current_user, query, scope)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/map")
+async def trip_map(
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> TripMapResponse:
+    try:
+        return await load_trip_map(connection, current_user)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
+@router.get("/trip-requests/{request_id}")
+async def trip_request_detail(
+    request_id: UUID,
+    current_user: Annotated[AuthenticatedUser, Depends(require_user)],
+    connection: Annotated[AsyncConnection, Depends(get_connection)],
+) -> TripRequestResponse:
+    try:
+        return await read_trip_request(connection, current_user, request_id)
+    except WorkspaceRepositoryError as error:
+        raise _translate(error) from error
+
+
 @router.post("/trip-requests", response_model=TripRequestResponse, status_code=201)
 async def post_trip_request(
     payload: CreateTripRequest,
@@ -1330,41 +1559,14 @@ async def post_trip_action(
     permission_action: ModuleAction = (
         "edit" if payload.action in {
             "submit", "resubmit", "withdraw", "annul", "revise_order", "cancel_revision",
+            "update_order_details",
         } else "approve"
     )
     await ensure_module_action(connection, current_user, "trip_approvals", permission_action)
     try:
-        if payload.action in REVISION_ACTIONS:
-            await act_on_order_revision(
-                connection, current_user, _object_storage(request), request_id, payload,
-            )
-            result = await get_trip_request(connection, current_user, request_id)
-        else:
-            if payload.action in {"submit", "resubmit", "approve", "complete"}:
-                route = (await connection.execute(select(
-                    trip_requests.c.workflow_version, trip_requests.c.hr_processing_required,
-                    trip_requests.c.stage,
-                ).where(trip_requests.c.id == request_id))).mappings().first()
-                if route and route["hr_processing_required"] and payload.action == "complete":
-                    await complete_order(
-                        connection, current_user, _object_storage(request), request_id, payload,
-                    )
-                elif route and route["hr_processing_required"] and payload.action == "approve" \
-                        and route["stage"] in {"manager_approval", "hr"}:
-                    await apply_resolution(
-                        connection, current_user, _object_storage(request), request_id,
-                    )
-                elif route and route["workflow_version"] >= 2 and payload.action != "complete":
-                    if payload.action in {"submit", "resubmit"}:
-                        await prepare_signed_brief(
-                            connection, current_user, _object_storage(request), request_id,
-                        )
-                    else:
-                        if route["stage"] == "manager_approval":
-                            await issue_order(
-                                connection, current_user, _object_storage(request), request_id,
-                            )
-            result = await act_on_trip_request(connection, current_user, request_id, payload)
+        result = await perform_trip_action(
+            connection, current_user, _object_storage(request), request_id, payload,
+        )
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     except ObjectStorageError as error:
@@ -1660,9 +1862,21 @@ async def put_attachment(
     image_width, image_height = await asyncio.to_thread(
         image_dimensions, bytes(content), content_type,
     )
+    digest = hashlib.sha256(content).hexdigest()
     storage_key = f"{owner_type}/{owner_id}/{uuid4()}"
     if owner_type == "ai_referent_letter":
-        storage_key = f"{owner_type}/{owner_id}/{hashlib.sha256(content).hexdigest()}"
+        # The letter row is locked. Reuse exact retries, including legacy keys,
+        # but give renamed files and different document roles their own object.
+        existing_key = await connection.scalar(
+            select(attachments.c.storage_key).where(
+                attachments.c.owner_type == owner_type,
+                attachments.c.owner_id == owner_id,
+                attachments.c.sha256 == digest,
+                attachments.c.file_name == safe_name,
+                attachments.c.document_role == document_role,
+            ).limit(1)
+        )
+        storage_key = existing_key or f"{owner_type}/{owner_id}/{digest}/{uuid4()}"
     storage = _object_storage(request)
     try:
         await storage.put(storage_key, bytes(content), content_type)
@@ -1674,7 +1888,7 @@ async def put_attachment(
             file_name=safe_name,
             content_type=content_type,
             byte_size=len(content),
-            sha256=hashlib.sha256(content).hexdigest(),
+            sha256=digest,
             storage_key=storage_key,
             document_role=document_role,
             media_kind=media_kind,

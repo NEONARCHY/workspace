@@ -127,7 +127,7 @@ const readyDraft: AIReferentLetter = {
 async function openComposer() {
   fireEvent.click(await screen.findByRole("button", { name: "Новое письмо" }));
   // JSDOM has no layout for Tabster's initial focus search. Model real focus.
-  const subject = await screen.findByPlaceholderText("Если пропустить — исходящий номер");
+  const subject = await screen.findByPlaceholderText("Если пропустить — будет автоматически поставлен исходящий номер");
   act(() => subject.focus());
 }
 
@@ -166,6 +166,204 @@ describe("AIReferentView", () => {
     vi.mocked(addAIReferentManualRecipient).mockResolvedValue({ id: "manual-new", name: "Новый адресат", addresses: ["office@example.org"], route: "webmail", categoryKey: "other", addressBookOrganization: "Новый адресат" });
   });
 
+  it("keeps one editable recipient list and the selected file through additions, removal and a save failure", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    vi.mocked(checkAIReferentDocument).mockResolvedValue(readyDraft.documentCheck!);
+    vi.mocked(createAIReferentLetter).mockRejectedValue(new Error("Ошибка сохранения"));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    const address = screen.getByRole("textbox", { name: "Ввести email" });
+    const file = new File(["PK"], "selected.docx");
+    fireEvent.change(screen.getByLabelText("Выбрать основной документ DOCX"), { target: { files: [file] } });
+    await screen.findByText("С письмом всё в порядке.");
+    fireEvent.change(address, { target: { value: "a@exat.uz; b@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    const list = within(screen.getByRole("list", { name: "Выбранные получатели" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+    expect(list.getByText("E-XAT")).toBeVisible();
+    expect(list.getByText("Webmail")).toBeVisible();
+    fireEvent.click(list.getByRole("button", { name: "Убрать b@example.test" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(1);
+
+    fireEvent.change(address, { target: { value: "A@EXAT.UZ\nb@example.test" } });
+    expect(screen.getByRole("button", { name: "Открыть выбранное письмо selected.docx" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(createAIReferentLetter).toHaveBeenCalledWith("token", expect.objectContaining({
+      recipientAddress: "a@exat.uz", mailingRecipients: [
+        { address: "a@exat.uz", organization: "a@exat.uz" },
+        { address: "b@example.test", organization: "b@example.test" },
+      ],
+    })));
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+    expect(list.getByText("b@example.test")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Открыть выбранное письмо selected.docx" })).toBeVisible();
+    expect(uploadWorkspaceAttachment).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invalid address in a list without saving the valid part", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    const input = screen.getByRole("textbox", { name: "Ввести email" });
+    fireEvent.change(input, { target: { value: "a@exat.uz; broken" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    expect((await screen.findAllByText("Проверьте адрес broken.")).length).toBeGreaterThan(0);
+    expect(input).toHaveValue("a@exat.uz; broken");
+    expect(screen.queryByRole("list", { name: "Выбранные получатели" })).not.toBeInTheDocument();
+    expect(createAIReferentLetter).not.toHaveBeenCalled();
+  });
+
+  it("rejects a 51-recipient batch without adding a partial list", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    const addresses = Array.from({ length: 51 }, (_, index) => `user${index}@example.test`).join("; ");
+    const input = screen.getByRole("textbox", { name: "Ввести email" });
+    fireEvent.change(input, { target: { value: addresses } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(screen.getByText("В письме может быть до 50 получателей.")).toBeVisible();
+    expect(input).toHaveValue(addresses);
+    expect(screen.queryByRole("list", { name: "Выбранные получатели" })).not.toBeInTheDocument();
+    expect(createAIReferentLetter).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed DOCX upload without creating a second mailing", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    vi.mocked(checkAIReferentDocument).mockResolvedValue(readyDraft.documentCheck!);
+    vi.mocked(createAIReferentLetter).mockResolvedValue(readyDraft);
+    vi.mocked(loadAIReferentLetter).mockResolvedValue(readyDraft);
+    vi.mocked(uploadWorkspaceAttachment).mockRejectedValueOnce(new Error("Не удалось загрузить DOCX"));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "a@exat.uz; b@example.test" } });
+    const file = new File(["PK"], "selected.docx");
+    fireEvent.change(screen.getByLabelText("Выбрать основной документ DOCX"), { target: { files: [file] } });
+    await screen.findByText("С письмом всё в порядке.");
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await screen.findAllByText("Не удалось загрузить DOCX");
+    expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(uploadWorkspaceAttachment).toHaveBeenCalledTimes(2));
+    expect(createAIReferentLetter).toHaveBeenCalledTimes(1);
+    expect(updateAIReferentLetter).not.toHaveBeenCalled();
+    expect(uploadWorkspaceAttachment).toHaveBeenLastCalledWith("token", "ai_referent_letter", readyDraft.id, file, "primary", undefined, readyDraft.revision);
+  });
+
+  it.each(["one@example.org", "one@example.org; ONE@example.org"])("saves one unique address as a single letter: %s", async (value) => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    vi.mocked(createAIReferentLetter).mockRejectedValue(new Error("Ошибка сохранения"));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getAllByRole("listitem")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(createAIReferentLetter).toHaveBeenCalledWith("token", expect.objectContaining({
+      recipientAddress: value.includes(";") ? "ONE@example.org" : value, mailingRecipients: undefined,
+    })));
+  });
+
+  it("adds separate addresses of one directory organization alongside pasted email", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({ writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true });
+    vi.mocked(loadAIReferentRecipients).mockResolvedValue({
+      entries: [{ id: "ministry-1", name: "Министерство финансов", categoryKey: "ministries", addresses: ["FIN 001", "office@example.test"], route: "exat", addressBookOrganization: "Минфин" }],
+      totalCount: 1, updatedAt: "2026-09-22T10:00:00Z",
+    });
+    vi.mocked(createAIReferentLetter).mockRejectedValueOnce(new Error("Сервер временно недоступен"));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    const input = screen.getByRole("textbox", { name: "Ввести email" });
+    fireEvent.change(input, { target: { value: "third@exat.uz" } });
+    fireEvent.click(screen.getByRole("button", { name: "Из справочника" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Добавить Министерство финансов, FIN 001" }));
+    fireEvent.click(screen.getByRole("button", { name: "Добавить Министерство финансов, office@example.test" }));
+    expect(screen.getByRole("button", { name: "Министерство финансов, FIN 001, добавлен" })).toHaveAttribute("aria-disabled", "true");
+    expect(input).toHaveValue("third@exat.uz");
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть справочник" }));
+    expect(input).toHaveValue("third@exat.uz");
+    const list = within(screen.getByRole("list", { name: "Выбранные получатели" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(createAIReferentLetter).toHaveBeenCalledWith("token", expect.objectContaining({
+      mailingRecipients: [
+        { address: "FIN 001", organization: "Минфин", directoryId: "ministry-1" },
+        { address: "office@example.test", organization: "Минфин", directoryId: "ministry-1" },
+        { address: "third@exat.uz", organization: "third@exat.uz" },
+      ],
+    })));
+    expect(await screen.findAllByText("Сервер временно недоступен")).not.toHaveLength(0);
+    expect(list.getAllByRole("listitem")).toHaveLength(3);
+  });
+
+  it("saves a single deduplicated address in the shared directory on explicit action", async () => {
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    fireEvent.click(screen.getByRole("button", { name: "Указать организацию" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Организация" }), { target: { value: "Новый адресат" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "one@example.org; ONE@example.org" } });
+    expect(addAIReferentManualRecipient).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Добавить в письмо и справочник" }));
+    await waitFor(() => expect(addAIReferentManualRecipient).toHaveBeenCalledWith("token", { name: "Новый адресат", address: "ONE@example.org", categoryKey: "other" }));
+    expect(await screen.findByText("Адрес сохранён в общем справочнике.")).toBeVisible();
+  });
+
+  it("keeps a directory identifier with spaces as a single recipient", async () => {
+    vi.mocked(loadAIReferentRecipients).mockResolvedValue({ entries: [{ id: "ministry-1", name: "Министерство финансов", categoryKey: "ministries", addresses: ["FIN 001"], route: "exat", addressBookOrganization: "Минфин" }], totalCount: 1, updatedAt: null });
+    vi.mocked(createAIReferentLetter).mockRejectedValue(new Error("Ошибка сохранения"));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await openComposer();
+    fireEvent.click(screen.getByRole("button", { name: "Из справочника" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Министерство финансов/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(createAIReferentLetter).toHaveBeenCalledWith("token", expect.objectContaining({ recipientAddress: "FIN 001", route: "exat", mailingRecipients: undefined })));
+  });
+
+  it("disables the recipient controls while a draft is saving", async () => {
+    vi.mocked(loadAIReferentAuthority).mockResolvedValue({
+      writable: true, mode: "legacy", leaseUntil: null, detail: "", mailingEnabled: true,
+    });
+    vi.mocked(createAIReferentLetter).mockImplementationOnce(() => new Promise(() => {}));
+    render(<FluentProvider theme={workspaceTheme}>
+      <AIReferentView token="token" people={[]} canCreate preferOutgoing />
+    </FluentProvider>);
+    await openComposer();
+    fireEvent.click(screen.getByRole("button", { name: "Из справочника" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "a@exat.uz b@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить черновик" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Поиск адресата" })).toBeDisabled());
+    expect(screen.getByRole("textbox", { name: "Ввести email" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Убрать a@exat.uz" })).toBeDisabled();
+  });
+
+  it("submits a reconciliation for the selected recipient only", async () => {
+    const letter: AIReferentLetter = {
+      ...registry.letters[0]!, status: "delivery_unknown",
+      availableActions: ["confirm_recipient_sent", "confirm_recipient_not_sent"],
+      mailingRecipients: [
+        { id: "a", organization: "Первый адресат", address: "a@example.test", route: "webmail", status: "sent", detail: "Принято сервером", attempts: 1 },
+        { id: "b", organization: "Второй адресат", address: "b@exat.uz", route: "exat", status: "unknown", detail: "Связь потеряна", attempts: 1 },
+      ],
+    };
+    vi.mocked(loadAIReferentLetter).mockResolvedValue(letter);
+    vi.mocked(actOnAIReferentLetter).mockResolvedValueOnce(letter);
+    render(<FluentProvider theme={workspaceTheme}>
+      <AIReferentView token="token" people={[]} canCreate={false} canAdmin focusRequestId="letter-1" />
+    </FluentProvider>);
+    expect(await screen.findByText("Принято почтовым сервисом")).toBeVisible();
+    expect(screen.getByText("Результат неизвестен")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Письмо не отправлено · b@exat.uz" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Результат сверки с внешним журналом" }), {
+      target: { value: "Проверен журнал отправленных писем" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
+    await waitFor(() => expect(actOnAIReferentLetter).toHaveBeenCalledWith(
+      "token", letter, "confirm_recipient_not_sent", "Проверен журнал отправленных писем",
+      expect.any(String), undefined, "b",
+    ));
+  });
+
   it("opens personal outgoing first for reviewers and puts incoming before Telegram", async () => {
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
     await waitFor(() => expect(screen.getByRole("tab", { name: "Входящие" })).toBeInTheDocument());
@@ -173,7 +371,7 @@ describe("AIReferentView", () => {
     expect(tabs.map(tab => tab.textContent)).toEqual(["Исходящие", "На подпись", "Архив и журналы", "Входящие", "Мой Telegram"]);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("button", { name: "Мои", pressed: true })).toBeInTheDocument();
-    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenCalledWith("token", expect.objectContaining({ participation: "mine", workflowKind: "delivery" })));
+    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenCalledWith("token", expect.objectContaining({ participation: "mine", workflowKind: "delivery" }), expect.any(AbortSignal)));
     expect(loadAIReferentIncomingRegistry).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("tab", { name: "Входящие" }));
     await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenCalled());
@@ -187,17 +385,36 @@ describe("AIReferentView", () => {
     expect(screen.getByRole("button", { name: "Все", pressed: true })).toBeInTheDocument();
   });
 
+  it("waits for incoming visibility before showing the initial register tabs", async () => {
+    let resolveVisibility!: (value: Awaited<ReturnType<typeof loadAIReferentVisibility>>) => void;
+    let resolveAuthority!: (value: Awaited<ReturnType<typeof loadAIReferentAuthority>>) => void;
+    vi.mocked(loadAIReferentVisibility).mockReturnValue(new Promise(resolve => { resolveVisibility = resolve; }));
+    vi.mocked(loadAIReferentAuthority).mockReturnValue(new Promise(resolve => { resolveAuthority = resolve; }));
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
+    expect(screen.queryByRole("tablist", { name: "Реестры корреспонденции" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Проверяем доступ к входящим")).toBeInTheDocument();
+    expect(loadAIReferentIncomingRegistry).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Новое письмо" })).not.toBeInTheDocument();
+    await act(async () => resolveVisibility({ incomingMode: "all", canViewJournals: true, canManageVisibility: false, revision: 0 }));
+    expect(screen.getByRole("tab", { name: "Входящие", selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Новое письмо" })).not.toBeInTheDocument();
+    await act(async () => resolveAuthority({ writable: true, mode: "legacy", leaseUntil: null, detail: "" }));
+    expect(screen.getByRole("button", { name: "Новое письмо" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Исходящие" }));
+    expect(screen.getByRole("tab", { name: "Исходящие", selected: true })).toBeInTheDocument();
+  });
+
   it("combines personal scope with search and status and clears stale rows on switch", async () => {
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
     await screen.findByRole("button", { name: /Ответ партнёру/ });
     fireEvent.change(screen.getByRole("textbox", { name: "Поиск исходящих писем" }), { target: { value: "номер" } });
     fireEvent.click(screen.getByRole("button", { name: "На согласовании" }));
-    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "mine", query: "номер", status: "pending_review", offset: 0 })));
+    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "mine", query: "номер", status: "pending_review", offset: 0 }), expect.any(AbortSignal)));
     vi.mocked(loadAIReferentRegistry).mockRejectedValueOnce(new Error("Scope unavailable"));
     fireEvent.click(screen.getByRole("button", { name: "Все" }));
     expect(screen.queryByRole("button", { name: /Ответ партнёру/ })).not.toBeInTheDocument();
     await screen.findByText("Scope unavailable");
-    expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "all", query: "номер", status: "pending_review", offset: 0 }));
+    expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "all", query: "номер", status: "pending_review", offset: 0 }), expect.any(AbortSignal));
     fireEvent.click(screen.getByRole("button", { name: "Обновить" }));
     await screen.findByRole("button", { name: /Ответ партнёру/ });
   });
@@ -207,8 +424,8 @@ describe("AIReferentView", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: "Входящие", selected: true })).toBeInTheDocument());
     view.unmount();
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "На подпись" }));
-    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ workflowKind: "sign_only", participation: undefined })));
+    fireEvent.click(await screen.findByRole("tab", { name: "На подпись" }));
+    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ workflowKind: "sign_only", participation: undefined }), expect.any(AbortSignal)));
     expect(screen.queryByRole("group", { name: "Участие в исходящих письмах" })).not.toBeInTheDocument();
   });
 
@@ -240,10 +457,42 @@ describe("AIReferentView", () => {
     const pages = screen.getByRole("group", { name: "Страницы исходящих писем" });
     await waitFor(() => expect(within(pages).getByRole("button", { name: "Далее" })).toBeEnabled());
     fireEvent.click(within(pages).getByRole("button", { name: "Далее" }));
-    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "mine", offset: 50 })));
+    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "mine", offset: 50 }), expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole("button", { name: "Все" }));
-    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "all", offset: 0 })));
+    await waitFor(() => expect(loadAIReferentRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ participation: "all", offset: 0 }), expect.any(AbortSignal)));
     expect(within(pages).getByText("Страница 1")).toBeInTheDocument();
+  });
+
+  it("shows immediate placeholders on scope changes until a real empty result or error arrives", async () => {
+    let finishAll: ((value: AIReferentRegistry) => void) | undefined;
+    let rejectMine: ((reason: Error) => void) | undefined;
+    let mineReads = 0;
+    vi.mocked(loadAIReferentRegistry).mockImplementation(async (_token, filters) => {
+      if (filters?.participation === "all") return new Promise(resolve => { finishAll = resolve; });
+      if (mineReads++ === 0) return { ...registry, participation: "mine" };
+      return new Promise<AIReferentRegistry>((_, reject) => { rejectMine = reject; });
+    });
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate preferOutgoing /></FluentProvider>);
+    await screen.findByRole("button", { name: /Ответ партнёру/ });
+    fireEvent.click(screen.getByRole("button", { name: "Все" }));
+    expect(screen.getByRole("status", { name: "Загружаем письма" })).not.toHaveAttribute("data-skeleton-deferred");
+    expect(screen.getByText("Загружаем письма…")).toBeInTheDocument();
+    expect(screen.queryByText("Найдено 0")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ответ партнёру/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Исходящих писем пока нет" })).not.toBeInTheDocument();
+    await waitFor(() => expect(finishAll).toBeTypeOf("function"));
+    await act(async () => finishAll?.({ ...registry, participation: "all", letters: [], totalCount: 0 }));
+    expect(await screen.findByRole("heading", { name: "Исходящих писем пока нет" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Загружаем письма" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Мои" }));
+    expect(screen.getByRole("status", { name: "Загружаем письма" })).not.toHaveAttribute("data-skeleton-deferred");
+    expect(screen.queryByRole("heading", { name: "Исходящих писем пока нет" })).not.toBeInTheDocument();
+    await waitFor(() => expect(rejectMine).toBeTypeOf("function"));
+    await act(async () => rejectMine?.(new Error("Сеть недоступна")));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Сеть недоступна");
+    expect(screen.queryByRole("status", { name: "Загружаем письма" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Найдено 0")).not.toBeInTheDocument();
   });
 
   it("ignores a late All response after returning to Mine", async () => {
@@ -268,7 +517,7 @@ describe("AIReferentView", () => {
     expect(screen.queryByRole("tab", { name: "Адресная книга" })).not.toBeInTheDocument();
     view.unmount();
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate canAdmin /></FluentProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Адресная книга" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Адресная книга" }));
     expect(await screen.findByText("Пока нет добавленных адресов. Справочник робота продолжает работать как прежде.")).toBeInTheDocument();
   });
 
@@ -293,28 +542,32 @@ describe("AIReferentView", () => {
   });
 
   it("does not assume incoming access when the visibility check fails", async () => {
-    vi.mocked(loadAIReferentVisibility).mockRejectedValue(new Error("Не удалось проверить права"));
+    vi.mocked(loadAIReferentVisibility).mockRejectedValueOnce(new Error("Не удалось проверить права"))
+      .mockResolvedValue({ incomingMode: "all", canViewJournals: true, canManageVisibility: false, revision: 0 });
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate canAdmin /></FluentProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось проверить права");
     expect(screen.queryByRole("tab", { name: "Входящие" })).not.toBeInTheDocument();
     expect(loadAIReferentIncomingRegistry).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Повторить проверку доступа" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Исходящие", selected: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Повторить проверку доступа" }));
+    expect(await screen.findByRole("tab", { name: "Входящие" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Исходящие", selected: true })).toBeInTheDocument();
   });
 
   it("searches the shared address book and fills the selected destination", async () => {
-    const onSelect = vi.fn();
+    const onAdd = vi.fn();
     render(<FluentProvider theme={workspaceTheme}><AIReferentRecipientPicker
-      token="token" organization="" address="" onSelect={onSelect} onManualChange={vi.fn()}
+      token="token" addedAddresses={new Set()} disabled={false} onAdd={onAdd}
     /></FluentProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Открыть: поиск адресата" }));
     const search = screen.getByRole("textbox", { name: "Поиск адресата" });
     fireEvent.change(search, { target: { value: "финанс" } });
     await waitFor(() => expect(loadAIReferentRecipients).toHaveBeenCalledWith("token", expect.objectContaining({ query: "финанс" })));
     fireEvent.click(await screen.findByRole("button", { name: /Министерство финансов/ }));
-    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ addressBookOrganization: "Минфин", addresses: ["FIN-001"] }));
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ addressBookOrganization: "Минфин" }), "FIN-001");
   });
 
-  it("loads every recipient while scrolling and numbers category icons", async () => {
+  it("loads every recipient while scrolling and keeps the category icons", async () => {
     const entries = Array.from({ length: 65 }, (_unused, index) => ({
       id: `recipient-${index + 1}`,
       name: `Организация ${index + 1}`,
@@ -329,7 +582,7 @@ describe("AIReferentView", () => {
       updatedAt: "2026-09-30T08:00:00Z",
     }));
     const { container } = render(<FluentProvider theme={workspaceTheme}><AIReferentRecipientPicker
-      token="token" organization="" address="" onSelect={vi.fn()} onManualChange={vi.fn()}
+      token="token" addedAddresses={new Set()} disabled={false} onAdd={vi.fn()}
     /></FluentProvider>);
     const list = container.querySelector<HTMLDivElement>(".ai-referent-picker-results");
     if (!list) throw new Error("Recipient results were not rendered");
@@ -344,7 +597,7 @@ describe("AIReferentView", () => {
     fireEvent.scroll(list);
     await waitFor(() => expect(list.querySelectorAll(".ai-referent-picker-result")).toHaveLength(65));
     expect(loadAIReferentRecipients).toHaveBeenCalledWith("token", { query: "", category: "", offset: 60, limit: 30 });
-    expect(list.querySelectorAll(".ai-referent-picker-result-number")[64]).toHaveTextContent("65");
+    expect(within(list).getByRole("button", { name: /Организация 65/ })).toBeVisible();
     const icons = list.querySelectorAll(".ai-referent-picker-result-mark svg");
     expect(icons).toHaveLength(65);
     expect(icons[0]?.innerHTML).not.toBe(icons[1]?.innerHTML);
@@ -370,7 +623,7 @@ describe("AIReferentView", () => {
       };
     });
     const { container } = render(<FluentProvider theme={workspaceTheme}><AIReferentRecipientPicker
-      token="token" organization="" address="" onSelect={vi.fn()} onManualChange={vi.fn()}
+      token="token" addedAddresses={new Set()} disabled={false} onAdd={vi.fn()}
     /></FluentProvider>);
     const list = container.querySelector<HTMLDivElement>(".ai-referent-picker-results");
     if (!list) throw new Error("Recipient results were not rendered");
@@ -388,48 +641,44 @@ describe("AIReferentView", () => {
     expect(nextPageAttempts).toBe(2);
   });
 
-  it("keeps manual address entry available when the catalog has not synced", async () => {
+  it("keeps manual entry available when the catalog has not synced", async () => {
     vi.mocked(loadAIReferentRecipients).mockResolvedValue({ entries: [], totalCount: 0, updatedAt: null });
-    const onManualChange = vi.fn();
-    render(<FluentProvider theme={workspaceTheme}><AIReferentRecipientPicker
-      token="token" organization="" address="" onSelect={vi.fn()} onManualChange={onManualChange}
-    /></FluentProvider>);
-    expect(await screen.findByText("Справочник ещё не синхронизирован с ПК референта.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Ввести вручную" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Организация-получатель" }), { target: { value: "Новый адресат" } });
-    expect(onManualChange).toHaveBeenCalledWith("Новый адресат", "");
-  });
-
-  it("asks before sharing a manually entered address and keeps the draft local when declined", async () => {
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
     await openComposer();
-    fireEvent.click(screen.getByRole("button", { name: "Ввести вручную" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Организация-получатель" }), { target: { value: "Новый адресат" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Адрес или получатель" }), { target: { value: "office@example.org" } });
-    expect(screen.getByRole("group", { name: "Сохранение нового адресата" })).toHaveTextContent("Сохранить введённый адрес в справочник?");
-    expect(screen.getByRole("button", { name: "Сохранить черновик" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Нет, только для письма" }));
-    expect(screen.getByRole("button", { name: "Сохранить черновик" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Из справочника" }));
+    expect(await screen.findByText("Справочник ещё не синхронизирован с ПК референта.")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "office@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getByText("office@example.test")).toBeVisible();
     expect(addAIReferentManualRecipient).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole("textbox", { name: "Адрес или получатель" }), { target: { value: "new@example.org" } });
-    fireEvent.click(screen.getByRole("button", { name: "Да, сохранить для всех" }));
-    await waitFor(() => expect(addAIReferentManualRecipient).toHaveBeenCalledWith("token", { name: "Новый адресат", address: "new@example.org", categoryKey: "other" }));
-    expect(await screen.findByText("Адрес сохранён в общем справочнике.")).toBeInTheDocument();
   });
 
-  it("keeps the sharing decision open after a server error without claiming the address was saved", async () => {
+  it("adds an organization to the letter without changing the address book", async () => {
+    render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
+    await openComposer();
+    fireEvent.click(screen.getByRole("button", { name: "Указать организацию" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Организация" }), { target: { value: "Новый адресат" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "office@example.org" } });
+    expect(screen.getByRole("button", { name: "Добавить в письмо и справочник" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getByText("Новый адресат")).toBeVisible();
+    expect(addAIReferentManualRecipient).not.toHaveBeenCalled();
+  });
+
+  it("preserves manual input after a shared directory write fails and allows adding it to the letter", async () => {
     vi.mocked(addAIReferentManualRecipient).mockRejectedValue(new Error("Справочник временно недоступен"));
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
     await openComposer();
-    fireEvent.click(screen.getByRole("button", { name: "Ввести вручную" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Организация-получатель" }), { target: { value: "Новый адресат" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Адрес или получатель" }), { target: { value: "office@example.org" } });
-    fireEvent.click(screen.getByRole("button", { name: "Да, сохранить для всех" }));
-    expect(await screen.findByText("Справочник временно недоступен")).toHaveAttribute("role", "alert");
+    fireEvent.click(screen.getByRole("button", { name: "Указать организацию" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Организация" }), { target: { value: "Новый адресат" } });
+    const input = screen.getByRole("textbox", { name: "Ввести email" });
+    fireEvent.change(input, { target: { value: "office@example.org" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить в письмо и справочник" }));
+    expect(await screen.findByText("Справочник временно недоступен")).toBeVisible();
     expect(screen.queryByText("Адрес сохранён в общем справочнике.")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Сохранить черновик" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Нет, только для письма" }));
-    expect(screen.getByRole("button", { name: "Сохранить черновик" })).toBeEnabled();
+    expect(input).toHaveValue("office@example.org");
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+    expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getByText("office@example.org")).toBeVisible();
   });
 
   it("uses a readable Windows-safe packet name", () => {
@@ -490,7 +739,7 @@ describe("AIReferentView", () => {
     act(() => document.querySelector<HTMLButtonElement>(".file-viewer-header button")?.focus());
     expect(previewAIReferentLocalFile).toHaveBeenLastCalledWith("token", primary, 0, 0, expect.any(AbortSignal));
     fireEvent.click(await screen.findByRole("button", { name: "Закрыть просмотрщик" }));
-    act(() => document.querySelector<HTMLInputElement>('.ai-referent-form-dialog input[placeholder="Если пропустить — исходящий номер"]')?.focus());
+    act(() => document.querySelector<HTMLInputElement>('.ai-referent-form-dialog input[placeholder="Если пропустить — будет автоматически поставлен исходящий номер"]')?.focus());
     expect(screen.getByRole("button", { name: "Открыть выбранное письмо selected.docx" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Просмотреть выбранное вложение appendix.docx" }));
     expect(await screen.findByText("Просмотр выбранного оригинала", {}, { timeout: 5_000 })).toBeInTheDocument();
@@ -546,17 +795,15 @@ describe("AIReferentView", () => {
     expect(reviewer).toHaveTextContent("Умид Ражабов");
   });
 
-  it.each([["office@example.test", "Webmail", "E-XAT"], ["  office@EXAT.UZ  ", "E-XAT", "Webmail"]])(
-    "locks the channel to recipient %s",
-    async (address, selectedChannel, forbiddenChannel) => {
+  it.each([["office@example.test", "Webmail"], ["  office@EXAT.UZ  ", "E-XAT"]])(
+    "shows the destination channel for %s in the recipient list",
+    async (address, selectedChannel) => {
       render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
       await openComposer();
-      fireEvent.click(await screen.findByRole("button", { name: "Ввести вручную" }));
-      fireEvent.change(await screen.findByRole("textbox", { name: "Адрес или получатель" }), { target: { value: address } });
-      const channel = screen.getByRole("combobox", { name: "Канал отправки" });
-      expect(channel).toHaveTextContent(selectedChannel);
-      fireEvent.change(channel, { target: { value: forbiddenChannel === "E-XAT" ? "exat" : "webmail" } });
-      expect(channel).toHaveTextContent(selectedChannel);
+      fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: address } });
+      fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
+      expect(within(screen.getByRole("list", { name: "Выбранные получатели" })).getByText(selectedChannel)).toBeVisible();
+      expect(screen.queryByRole("combobox", { name: "Канал отправки" })).not.toBeInTheDocument();
     },
   );
 
@@ -571,10 +818,10 @@ describe("AIReferentView", () => {
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
     await openComposer();
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Согласующий" })).toBeEnabled());
-    fireEvent.click(await screen.findByRole("button", { name: "Ввести вручную" }));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Организация-получатель" }), { target: { value: "Партнёр" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Адрес или получатель" }), { target: { value: "office@example.test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Нет, только для письма" }));
+    fireEvent.click(screen.getByRole("button", { name: "Указать организацию" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Организация" }), { target: { value: "Партнёр" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Ввести email" }), { target: { value: "office@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить" }));
     fireEvent.change(screen.getByRole("combobox", { name: "Согласующий" }), { target: { value: "user-2" } });
     const file = new File(["PK"], "letter.docx");
     fireEvent.change(screen.getByLabelText("Выбрать основной документ DOCX"), { target: { files: [file] } });
@@ -630,7 +877,7 @@ describe("AIReferentView", () => {
     const edit = await screen.findByRole("button", { name: "Редактировать" });
     act(() => edit.focus());
     fireEvent.click(edit);
-    const subject = await screen.findByPlaceholderText("Если пропустить — исходящий номер");
+    const subject = await screen.findByPlaceholderText("Если пропустить — будет автоматически поставлен исходящий номер");
     act(() => subject.focus());
     expect(within(screen.getByRole("list", { name: "Сохранённое письмо" })).getByText("Saved.docx")).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Сохранённые вложения" })).getByText("Appendix.pdf")).toBeInTheDocument();
@@ -658,14 +905,14 @@ describe("AIReferentView", () => {
       { key: "askar", userId: "askar", username: "askar", fullName: "Аскар", telegramId: null, enabled: true, canApprove: true, suggestedUsername: "askar", label: "Аскар", accountActive: true },
     ] });
     render(<FluentProvider theme={workspaceTheme}><AIReferentView token="token" people={[]} canCreate /></FluentProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Исходящие" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Исходящие" }));
     await waitFor(() => expect(loadAIReferentReviewers).toHaveBeenCalled());
     await openComposer();
     const reviewer = screen.getByRole("combobox", { name: "Согласующий" });
     fireEvent.change(reviewer, { target: { value: "bobur" } });
     expect(screen.getByRole("combobox", { name: /Предварительный согласующий/ })).toHaveTextContent("Выберите предварительного согласующего");
     expect(screen.queryByRole("option", { name: "Только Бобур" })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "Канал отправки" }).closest("label")).toBeNull();
+    expect(reviewer.closest("label")).toBeNull();
   });
 
   it("opens a notification target and requires a reason before returning a letter", async () => {
@@ -867,9 +1114,9 @@ describe("AIReferentView", () => {
     expect(pages.compareDocumentPosition(screen.getByRole("region", { name: "Реестр входящих писем" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("button", { name: "Пакет документов" })).toHaveTextContent("2 файла");
     fireEvent.click(within(pages).getByRole("button", { name: "Далее" }));
-    await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ offset: 100 })));
+    await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ offset: 100 }), expect.any(AbortSignal)));
     fireEvent.click(screen.getByRole("button", { name: /требуют внимания/ }));
-    await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ offset: 0, category: "attention" })));
+    await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenLastCalledWith("token", expect.objectContaining({ offset: 0, category: "attention" }), expect.any(AbortSignal)));
   });
 
   it("shows incoming letters from the robot and keeps the outgoing register available", async () => {
@@ -885,20 +1132,23 @@ describe("AIReferentView", () => {
     expect(screen.getByRole("button", { name: /Excel-журнал/ })).toBeEnabled();
     const incomingRefresh = screen.getByRole("button", { name: "Обновить" });
     expect(incomingRefresh.closest(".ai-referent-toolbar-actions")).not.toBeNull();
+    expect(incomingRefresh.closest(".ai-referent-register-tools")?.parentElement).toHaveClass("ai-referent-register-bar");
 
     fireEvent.click(screen.getByRole("tab", { name: "Исходящие" }));
     await waitFor(() => expect(screen.getByText("Ответ партнёру")).toBeInTheDocument());
     expect(screen.getByText("Организация-получатель")).toBeInTheDocument();
     expect(screen.getAllByText("На согласовании")).not.toHaveLength(0);
     const registerBar = screen.getByRole("tablist", { name: "Реестры корреспонденции" }).parentElement;
+    const header = screen.getByRole("heading", { name: "AI Referent" }).closest("header");
     const newLetter = screen.getByRole("button", { name: /Новое письмо/ });
     const signOnly = screen.getByRole("button", { name: "На подпись" });
     expect(newLetter).toBeEnabled();
-    expect(newLetter.closest(".ai-referent-register-actions")?.parentElement).toBe(registerBar);
-    expect(signOnly.closest(".ai-referent-register-actions")?.parentElement).toBe(registerBar);
-    expect(document.querySelector(".ai-referent-header-actions")).toBeNull();
+    expect(newLetter.closest(".ai-referent-register-actions")?.parentElement).toBe(header);
+    expect(signOnly.closest(".ai-referent-register-actions")?.parentElement).toBe(header);
+    expect(registerBar).not.toContainElement(newLetter);
     const outgoingRefresh = screen.getByRole("button", { name: "Обновить" });
     expect(outgoingRefresh.closest(".ai-referent-toolbar-actions")).not.toBeNull();
+    expect(outgoingRefresh.closest(".ai-referent-register-tools")?.parentElement).toHaveClass("ai-referent-register-bar");
     expect(outgoingRefresh.closest(".ai-referent-header-actions")).toBeNull();
   });
 
@@ -914,7 +1164,7 @@ describe("AIReferentView", () => {
     expect(screen.queryByRole("button", { name: "Все" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /требуют внимания/ }));
     await waitFor(() => expect(loadAIReferentIncomingRegistry).toHaveBeenCalledWith(
-      "token", expect.objectContaining({ category: "attention" }),
+      "token", expect.objectContaining({ category: "attention" }), expect.any(AbortSignal),
     ));
     expect(totalCard).toHaveTextContent("1");
     expect(screen.getByText("Страница 1 · Найдено 0")).toBeInTheDocument();

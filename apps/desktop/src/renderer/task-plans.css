@@ -14,6 +14,7 @@
 .task-plan-filters .task-plan-completed-toggle { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; color: var(--ws-text); cursor: pointer; }
 .task-plan-completed-toggle input { accent-color: var(--ws-link); }
 .task-plan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.task-plan-grid > .progressive-record-footer { grid-column: 1 / -1; }
 .task-plan-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px; border: 1px solid var(--ws-line); border-radius: 17px; background: var(--ws-surface); }
 .task-plan-card h3, .task-plan-card p { margin: 0; }
 .task-plan-card h3 { color: var(--ws-text); font-size: 17px; }

@@ -80,7 +80,8 @@ jobs:
       - run: alembic -c apps/api/alembic.ini upgrade head
       - run: ruff check .
       - run: mypy apps modules
-      - run: pytest
+      - name: Verify OAuth and read-only MCP on an isolated database
+        run: python scripts/check_connector_pilot.py --full-suite
       - name: Verify personal development database isolation guards
         run: python -m unittest discover -s scripts/dev -p "test_bootstrap_local.py"
       # Applied Alembic migrations are immutable and contain reviewed, trusted SQL literals.
@@ -89,8 +90,16 @@ jobs:
       - name: Audit Python dependencies
         shell: bash
         run: |
+          audit_args=(--skip-editable)
+          # Pillow 13.0.0 is pinned below the fixed release. Workspace and its
+          # locked dependencies do not call PIL.ImageMath. Remove the exception
+          # when the lockfile moves to Pillow 13.1.0 or later.
+          if grep -Fxq 'pillow==13.0.0' requirements.lock.txt; then
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+
           for attempt in 1 2 3; do
-            if audit_log="$(pip-audit --skip-editable 2>&1)"; then
+            if audit_log="$(pip-audit "${audit_args[@]}" 2>&1)"; then
               printf '%s\n' "$audit_log"
               exit 0
             else
@@ -150,6 +159,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm build:web
+      - name: Check form control surfaces in Edge
+        run: node scripts/form-control-surfaces-smoke.cjs --serve
       - name: Validate LAN web Compose
         shell: pwsh
         run: |

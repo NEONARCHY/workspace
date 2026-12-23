@@ -3,7 +3,7 @@ import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@
 import { WorkspaceDialog, focusWorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 
-function DecisionStatus({ loading = false, onClose, onRetry }: {
+export function DecisionStatus({ loading = false, onClose, onRetry }: {
   readonly loading?: boolean;
   readonly onClose: () => void;
   readonly onRetry: () => Promise<void>;

@@ -17,15 +17,15 @@ function offset(element: HTMLElement): number {
   return values?.length === 16 ? values[13] ?? 0 : values?.[5] ?? 0;
 }
 
-// Chat reads are atomic (all receipts), and bootstrap supplies the complete,
-// chronological visible history. Own/deleted messages do not consume unread.
+// Chat reads are atomic. Unread can start before the retained page, so place
+// the divider at the earliest incoming message available in this opening.
 export function firstUnreadMessageId(messages: readonly ChatMessage[], unread: number, currentUserId: string): string | undefined {
   if (unread <= 0) return undefined;
   const incoming = messages.filter(message => message.authorId !== currentUserId && !message.deletedAt);
   return incoming[Math.max(0, incoming.length - unread)]?.id;
 }
 
-export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest: followLatestRef, currentUserId, active = true, opened = true, ready = true, unread = 0 }: {
+export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest: followLatestRef, currentUserId, active = true, opened = true, ready = true, unread = 0, movingWindow = false, hasNewer = false, unreadAnchorId }: {
   readonly paneRef: RefObject<HTMLDivElement | null>;
   readonly messages: readonly ChatMessage[];
   readonly scope: string;
@@ -35,6 +35,9 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
   readonly opened?: boolean;
   readonly ready?: boolean;
   readonly unread?: number;
+  readonly movingWindow?: boolean;
+  readonly hasNewer?: boolean;
+  readonly unreadAnchorId?: string;
 }) {
   const [disabled, setDisabled] = useState(() => document.hidden || Boolean(window.matchMedia?.(preferences).matches));
   const [arrivingIds, setArrivingIds] = useState<ReadonlySet<string>>(new Set());
@@ -42,7 +45,10 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
   const [previousOpened, setPreviousOpened] = useState(opened);
   if (previousOpened !== opened) {
     setPreviousOpened(opened);
-    if (!opened) setUnreadMessageId(undefined);
+    if (!opened) {
+      setUnreadMessageId(undefined);
+      setArrivingIds(current => current.size ? new Set() : current);
+    }
   }
   const previous = useRef<{ scope: string; ids: string[]; tops: Map<string, number>; scrollTop: number } | undefined>(undefined);
   const animations = useRef(new Map<HTMLElement, Animation>());
@@ -83,7 +89,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
       cancel();
       return;
     }
-    if (entry.current?.scope !== scope) entry.current = { scope, unread, positioned: false };
+    if (entry.current?.scope !== scope) entry.current = { scope, unread, anchorId: unreadAnchorId, positioned: false };
     entry.current.anchorId ??= firstUnreadMessageId(messages, entry.current.unread, currentUserId);
     // Freeze unread before onMarkRead clears the summary, even if history arrives later.
     // Temporary invisibility (mini/full handoff, modal or hidden document) is not
@@ -92,10 +98,13 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
     const ids = messages.map(message => message.id);
     const prior = previous.current;
     const sameScope = prior?.scope === scope;
-    const additions = sameScope ? appendedMessageIds(prior.ids, ids) : [];
+    const additions = sameScope && !movingWindow && !hasNewer ? appendedMessageIds(prior.ids, ids) : [];
     const rows = [...pane.querySelectorAll<HTMLElement>("[data-message-row-id]")];
+    for (const [row, animation] of animations.current) {
+      if (!pane.contains(row)) { animation.cancel(); animations.current.delete(row); }
+    }
     const shifts = new Map(rows.map(row => [row, animations.current.has(row) ? offset(row) : 0]));
-    if (!sameScope || additions.length) cancel();
+    if (!sameScope || movingWindow || additions.length) cancel();
     const beforeScroll = pane.scrollTop;
     const latest = messages.at(-1);
     const changedTail = prior?.ids.at(-1) !== latest?.id;
@@ -113,7 +122,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
         : pane.scrollHeight;
       followLatestRef.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
       entry.current.positioned = true;
-    } else if (changedTail && (following || latest?.authorId === currentUserId)) {
+    } else if (!movingWindow && !hasNewer && changedTail && (following || latest?.authorId === currentUserId)) {
       // Move the logical viewport before paint, then compensate with FLIP.
       // No native smooth-scroll events can accidentally disable followLatest.
       pane.scrollTop = pane.scrollHeight;
@@ -146,8 +155,13 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
     }
     previous.current = { scope, ids, tops, scrollTop: pane.scrollTop };
     if (!sameScope) setArrivingIds(current => current.size ? new Set() : current);
-    else if (canAnimate) setArrivingIds(current => new Set([...current, ...additions]));
-  }, [messages, scope, paneRef, followLatestRef, currentUserId, active, opened, ready, unread, unreadMessageId, layoutRevision, disabled, cancel]);
+    else setArrivingIds(current => {
+      const currentIds = new Set(ids);
+      const retained = [...current].filter(id => currentIds.has(id));
+      if (retained.length === current.size && !canAnimate) return current;
+      return new Set(canAnimate ? [...retained, ...additions] : retained);
+    });
+  }, [messages, scope, paneRef, followLatestRef, currentUserId, active, opened, ready, unread, unreadMessageId, layoutRevision, disabled, cancel, movingWindow, hasNewer, unreadAnchorId]);
   const revealMessage = useCallback((id: string) => {
     const pane = paneRef.current;
     const target = pane?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);

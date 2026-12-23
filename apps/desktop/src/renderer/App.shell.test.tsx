@@ -47,7 +47,7 @@ function deputyApprovalServer() {
         endsOn: isTrip ? trip.endDate : leave.endsOn,
       }] });
     }
-    if (url.endsWith("/workspace/bootstrap")) {
+    if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
       const bootstrap: Record<string, unknown> = await (await original(input, options)).json();
       return response({ ...bootstrap, tripRequests: [trip] });
     }
@@ -72,7 +72,7 @@ describe("corporate workspace authentication alpha", () => {
     });
     let hasPersonalActions = false;
     server.mockImplementation(async (input, options) => {
-      if (!String(input).endsWith("/workspace/bootstrap")) return original(input, options);
+      if (!new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) return original(input, options);
       const bootstrap: { requests: ApprovalRequestSummary[] } = await (await original(input, options)).json();
       const template = bootstrap.requests[0]!;
       const stage = { key: "manager", label: "Согласование", kind: "approval", canAct: false };
@@ -137,7 +137,7 @@ describe("corporate workspace authentication alpha", () => {
           updatedAt: "2026-11-09T06:00:00Z" };
         return response(trip);
       }
-      if (url.endsWith("/workspace/bootstrap")) {
+      if (new URL(url).pathname.endsWith("/workspace/bootstrap")) {
         const bootstrap = await (await original(input, options)).json();
         const snapshot = { ...bootstrap, tripRequests: [trip] };
         if (holdNext) {
@@ -311,6 +311,20 @@ describe("corporate workspace authentication alpha", () => {
     expect(failedStatus.closest("button")).toHaveClass("connection-indicator", "has-error");
     expect(failedStatus).not.toHaveClass("online");
     expect(screen.queryByText("Сервер подключён")).not.toBeInTheDocument();
+  });
+
+  it.each(["aziza", "malika"])("returns %s to personal Home through the sidebar logo", async username => {
+    mockServer();
+    render(<App />);
+    await loginToWorkspace(username, "home");
+    fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Задачи" }));
+    await screen.findByRole("heading", { name: "Задачи" });
+    const logo = screen.getByRole("button", { name: "Перейти на Главную" });
+    expect(within(logo).getByRole("img", { name: "Yuksalish" })).toBeInTheDocument();
+    fireEvent.click(logo);
+    expect(await screen.findByRole("heading", { name: /Добрый день/ })).toBeVisible();
+    expect(logo).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Главная" })).toHaveAttribute("aria-current", "page");
   });
 
   it("keeps actual section counters on the buttons inside More", async () => {
@@ -501,7 +515,7 @@ describe("corporate workspace authentication alpha", () => {
     let fresh: Response | undefined;
     let requests = 0;
     fetchMock.mockImplementation(async (input, options) => {
-      if (String(input).endsWith("/workspace/bootstrap")) {
+      if (new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) {
         const captured = await server(input, options);
         requests++;
         if (requests === 1) { stale = captured; return new Promise<Response>((done) => { releaseOld = done; }); }
@@ -530,7 +544,7 @@ describe("corporate workspace authentication alpha", () => {
     await loginToWorkspace();
     fetchMock.mockImplementation(async (input, options) => {
       const result = await server(input, options);
-      if (!String(input).endsWith("/workspace/bootstrap")) return result;
+      if (!new URL(String(input)).pathname.endsWith("/workspace/bootstrap")) return result;
       const snapshot = await result.json();
       return response({ ...snapshot, messages: [...snapshot.messages, {
         id: "recovered-incoming", chatId: initialChats[0]!.id, authorId: "dilshod", body: "Догрузилось без перезахода", time: "12:01",
@@ -617,6 +631,10 @@ describe("corporate workspace authentication alpha", () => {
       name: `Открыть задачу: ${initialTasks[1]!.title}`,
     }, { timeout: 5000 }));
     expect(await screen.findByRole("heading", { name: initialTasks[1]!.title }, { timeout: 6000 })).toBeInTheDocument();
+
+    const reopenedTaskDialog = screen.getByRole("dialog", { name: initialTasks[1]!.title });
+    fireEvent.click(within(reopenedTaskDialog).getByRole("button", { name: "Закрыть задачу" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: initialTasks[1]!.title })).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "Уведомления" }));
     fireEvent.click(screen.getByRole("button", { name: "Прочитать все" }));

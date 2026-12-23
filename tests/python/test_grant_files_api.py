@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.errors import WorkspaceRepositoryError
 from yuksalish_api.grant_files_service import (
     MAX_INITIAL_TOTAL_BYTES,
     GrantInitialFile,
@@ -20,6 +21,31 @@ from yuksalish_api.grant_files_service import (
 from yuksalish_api.grant_schemas import GrantCreate, GrantDetail
 from yuksalish_api.object_storage import InMemoryObjectStorage, ObjectStorageError
 from yuksalish_api.routers import grants as endpoint
+
+
+def test_registry_http_validates_input_and_commits_before_publication(upload_api, monkeypatch):
+    client, payload, connection, create, _guard, _app, publish = upload_api
+    registry_update = AsyncMock(return_value=create.return_value)
+    monkeypatch.setattr(endpoint.grant_registry_service, "update_registry", registry_update)
+    order = []
+    connection.commit.side_effect = lambda: order.append("commit")
+    publish.side_effect = lambda *args, **kwargs: order.append("publish")
+    path = f"/api/v1/grants/{payload.request_id}/registry"
+    fields = {"expectedRevision": 3, "reason": "Donor letter", "stage": "submitted",
+              "budgetAmount": "1234.56", "budgetCurrency": "EUR"}
+    response = client.put(path, json=fields)
+    assert response.status_code == 200
+    assert order[0] == "commit" and order[1] == "publish"
+    assert registry_update.await_args.args[-1].budget_amount == "1234.56"
+    registry_update.reset_mock()
+    response = client.put(path, json={**fields, "budgetAmount": "1.001"})
+    assert response.status_code == 422
+    registry_update.assert_not_awaited()
+    order.clear()
+    registry_update.side_effect = WorkspaceRepositoryError(409, "Refresh the record")
+    response = client.put(path, json=fields)
+    assert response.status_code == 409
+    assert order == []
 
 
 @pytest.fixture

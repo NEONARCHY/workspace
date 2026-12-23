@@ -1,20 +1,21 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type KeyboardCoordinateGetter, type DropAnimation } from "@dnd-kit/core";
 import { CSS } from "@dnd-kit/utilities";
 import { ReOrderDotsVertical20Regular } from "@fluentui/react-icons";
 import { useCardTilt } from "./useCardTilt";
+import { SpatialRecordHandoffContext, type SpatialRecordDestination } from "./spatial-record-handoff";
 
 interface CardRecord { node: HTMLElement; content: ReactNode; className: string; label: string; lane: string }
-interface DropTransaction {
-  readonly id: string;
-  readonly lane: string;
+interface CardPosition { lane: string; left: number; top: number }
+interface DropTransaction extends SpatialRecordDestination {
+  readonly focusOrigin: HTMLElement | null;
   outcome: "pending" | "confirmed" | "rejected";
 }
 interface PointerLocation { x: number; y: number; pointerType: string }
 interface BoardContext {
   cards: Map<string, CardRecord>;
-  positions: Map<string, DOMRect>;
+  positions: Map<string, CardPosition>;
   active: string | null;
   over: string | null;
   pending: boolean;
@@ -24,9 +25,20 @@ interface BoardContext {
   interactionMode: "standard" | "payment";
   canDrop: (id: string, lane: string) => boolean;
   clearHoverSuppression: (id: string) => void;
+  clearDropFocus: (id: string) => void;
 }
 const Context = createContext<BoardContext | null>(null);
 const useBoard = () => { const board = useContext(Context); if (!board) throw new Error("SpatialCard requires SpatialBoard"); return board; };
+
+function cardLayoutPosition(element: HTMLElement, lane: string): CardPosition {
+  // Offset coordinates describe layout without viewport scroll or visual transforms.
+  let left = element.offsetLeft, top = element.offsetTop;
+  for (let parent = element.offsetParent; parent instanceof HTMLElement; parent = parent.offsetParent) {
+    left += parent.offsetLeft + parent.clientLeft;
+    top += parent.offsetTop + parent.clientTop;
+  }
+  return { lane, left, top };
+}
 const keyboardCoordinates: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
   const directions = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"];
   if (!directions.includes(event.code)) return;
@@ -53,11 +65,14 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   interactionMode?: "standard" | "payment";
 }) {
   const [cards] = useState(() => new Map<string, CardRecord>());
-  const [positions] = useState(() => new Map<string, DOMRect>());
+  const [positions] = useState(() => new Map<string, CardPosition>());
   const [active, setActive] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pendingDrop, setPendingDrop] = useState<SpatialRecordDestination | null>(null);
+  const [focusedDrop, setFocusedDrop] = useState<SpatialRecordDestination | null>(null);
+  const pendingId = pendingDrop?.id ?? null;
+  const recordHandoff = useMemo(() => ({ pending: pendingDrop, focused: focusedDrop }), [pendingDrop, focusedDrop]);
   const [landingLane, setLandingLane] = useState<string | null>(null);
   const [hoverSuppressedId, setHoverSuppressedId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -68,11 +83,13 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   const previousDelta = useRef({ x: 0, y: 0 });
   const pointerStart = useRef<PointerLocation | null>(null);
   const pointerLocation = useRef<PointerLocation | null>(null);
+  const keyboardOrigin = useRef<HTMLElement | null>(null);
   const motionFrame = useRef(0);
   const motionReleaseTimer = useRef(0);
   const releaseTimer = useRef(0);
   const landingStartTimer = useRef(0);
   const landingReleaseTimer = useRef(0);
+  const dropFocusFrame = useRef(0);
   const [preview, setPreview] = useState<CardRecord | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 7 } }), useSensor(KeyboardSensor, { coordinateGetter: keyboardCoordinates }));
   const reset = () => { setActive(null); setOver(null); };
@@ -81,9 +98,27 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
     window.clearTimeout(releaseTimer.current);
     window.clearTimeout(landingStartTimer.current);
     window.clearTimeout(landingReleaseTimer.current);
+    if (transaction.outcome === "confirmed" && transaction.focusOrigin) {
+      const destination = { id: transaction.id, lane: transaction.lane };
+      setFocusedDrop(destination);
+      window.cancelAnimationFrame(dropFocusFrame.current);
+      dropFocusFrame.current = window.requestAnimationFrame(() => {
+        const node = cards.get(destination.id)?.node;
+        const focus = document.activeElement;
+        // A later keyboard or pointer action takes precedence over the transfer.
+        if (node?.closest<HTMLElement>("[data-spatial-lane]")?.dataset.spatialLane !== destination.lane
+          || focus && focus !== document.body && focus !== transaction.focusOrigin && !node?.contains(focus)) {
+          setFocusedDrop(current => current === destination ? null : current);
+          return;
+        }
+        const control = node?.querySelector<HTMLElement>(".spatial-grip") ?? node?.querySelector<HTMLElement>("button");
+        if (control) control.focus();
+        else setFocusedDrop(current => current === destination ? null : current);
+      });
+    }
     lock.current = false;
     setPending(false);
-    setPendingId(null);
+    setPendingDrop(null);
     drop.current = null;
     pointerStart.current = null;
     pointerLocation.current = null;
@@ -91,7 +126,10 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   useEffect(() => () => {
     window.clearTimeout(releaseTimer.current);
     window.clearTimeout(motionReleaseTimer.current);
+    window.clearTimeout(landingStartTimer.current);
+    window.clearTimeout(landingReleaseTimer.current);
     window.cancelAnimationFrame(motionFrame.current);
+    window.cancelAnimationFrame(dropFocusFrame.current);
   }, []);
   useEffect(() => {
     document.documentElement.classList.toggle("spatial-drag-active", active !== null);
@@ -120,19 +158,19 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   const finish = ({ active: picked, over: target }: DragEndEvent) => {
     const id = String(picked.id), lane = target ? String(target.id) : null;
     if (lock.current || !lane || !canDrop(id, lane)) {
-      drop.current = { id, lane: "", outcome: "rejected" };
+      drop.current = { id, lane: "", outcome: "rejected", focusOrigin: null };
       pointerStart.current = null;
       pointerLocation.current = null;
       reset();
       return;
     }
-    const transaction: DropTransaction = { id, lane, outcome: "pending" };
+    const transaction: DropTransaction = { id, lane, outcome: "pending", focusOrigin: keyboardOrigin.current };
     // Assign the promise before DnD removes the active overlay. This avoids a
     // frame where the source reappears while the protected mutation is pending.
     drop.current = transaction;
     lock.current = true;
     setPending(true);
-    setPendingId(id);
+    setPendingDrop({ id, lane });
     setNotice("Сохраняем переход…");
     transition.current = Promise.resolve().then(() => onMove(id, lane)).then(
       () => {
@@ -202,12 +240,15 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
       if (transaction) release(transaction);
     }
   };
-  return <Context.Provider value={{ cards, positions, active, over, pending, pendingId, landingLane, hoverSuppressedId, interactionMode, canDrop,
-    clearHoverSuppression: id => setHoverSuppressedId(current => current === id ? null : current) }}>
+  return <SpatialRecordHandoffContext.Provider value={recordHandoff}><Context.Provider value={{ cards, positions, active, over, pending, pendingId, landingLane, hoverSuppressedId, interactionMode, canDrop,
+    clearHoverSuppression: id => setHoverSuppressedId(current => current === id ? null : current),
+    clearDropFocus: id => { if (focusedDrop?.id === id) setFocusedDrop(null); } }}>
     <DndContext sensors={sensors} collisionDetection={args => args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)}
       autoScroll={{ threshold: { x: 0.12, y: 0.1 }, acceleration: 8, interval: 10 }}
       onDragStart={({ active: picked, activatorEvent }) => {
         if (lock.current) return;
+        keyboardOrigin.current = activatorEvent instanceof KeyboardEvent && activatorEvent.target instanceof HTMLElement
+          ? activatorEvent.target : null;
         const pointer = activatorEvent as Event & { clientX?: unknown; clientY?: unknown; pointerType?: unknown };
         pointerStart.current = typeof pointer.clientX === "number" && typeof pointer.clientY === "number"
           ? { x: pointer.clientX, y: pointer.clientY, pointerType: typeof pointer.pointerType === "string" ? pointer.pointerType : "mouse" }
@@ -263,7 +304,7 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
         {active && preview ? <article ref={previewNode} style={{ width: preview.node.getBoundingClientRect().width, height: preview.node.getBoundingClientRect().height }} className={`${preview.className} spatial-card spatial-drag-preview ${interactionMode === "payment" ? "is-payment-motion" : ""}`} aria-hidden="true" inert>{preview.content}</article> : null}
       </DragOverlay>, preview?.node.closest(".workspace-view") ?? document.querySelector(".app-provider") ?? document.body)}
     </DndContext>
-  </Context.Provider>;
+  </Context.Provider></SpatialRecordHandoffContext.Provider>;
 }
 
 export function SpatialLane({ id, children, className = "", ...props }: HTMLAttributes<HTMLElement> & { id: string }) {
@@ -280,7 +321,7 @@ export function SpatialLane({ id, children, className = "", ...props }: HTMLAttr
   </section>;
 }
 
-export function SpatialCard({ id, lane, label, disabled, children, className = "", style, onPointerLeave, ...props }: HTMLAttributes<HTMLElement> & { id: string; lane: string; label: string; disabled?: boolean; style?: CSSProperties }) {
+export function SpatialCard({ id, lane, label, disabled, children, className = "", style, onPointerLeave, onBlurCapture, ...props }: HTMLAttributes<HTMLElement> & { id: string; lane: string; label: string; disabled?: boolean; style?: CSSProperties }) {
   const board = useBoard();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id, disabled: disabled || board.pending });
   const node = useRef<HTMLElement | null>(null);
@@ -289,16 +330,24 @@ export function SpatialCard({ id, lane, label, disabled, children, className = "
   useCardTilt(node, !board.active && !board.pending && !hoverSuppressed);
   useLayoutEffect(() => {
     const element = node.current;
-    if (!element) return;
-    movement.current?.cancel();
-    const next = element.getBoundingClientRect(), previous = board.positions.get(id);
+    if (!element?.offsetWidth) return;
+    const next = cardLayoutPosition(element, lane);
+    const previous = board.positions.get(id);
     board.positions.set(id, next);
-    if (!previous || !next.width || board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    // Removing a card can clamp its source lane's scroll before layout effects run.
+    // Explicit moves already settle through the drag overlay using live geometry.
+    const changedLane = previous !== undefined && previous.lane !== lane;
+    if (changedLane || board.pendingId === id || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      movement.current?.cancel();
+      movement.current = undefined;
+      return;
+    }
+    if (!previous || !element.animate) return;
     const x = previous.left - next.left, y = previous.top - next.top;
-    if ((Math.abs(x) > 1 || Math.abs(y) > 1) && element.animate) movement.current = element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
-  // Re-measure only when the card itself is laid out elsewhere. Hovering across
-  // lanes changes board state many times per second and must not restart FLIP
-  // animations for every stationary card.
+    if (Math.abs(x) <= 1 && Math.abs(y) <= 1) return;
+    movement.current?.cancel();
+    movement.current = element.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "translate(0, 0)" }], { duration: 240, easing: "cubic-bezier(.2,.8,.2,1)" });
+    // Lane hover updates the board context but does not require a layout measurement.
   }, [board.pendingId, board.positions, children, id, lane]);
   useLayoutEffect(() => {
     if (node.current) board.cards.set(id, { node: node.current, content: children, className, label, lane });
@@ -308,6 +357,10 @@ export function SpatialCard({ id, lane, label, disabled, children, className = "
     className={`${className} spatial-card ${disabled ? "" : "is-draggable"} ${board.interactionMode === "payment" ? "is-payment-motion" : ""} ${isDragging ? "is-lifted" : ""} ${board.pendingId === id ? "is-committing" : ""} ${hoverSuppressed ? "is-hover-suppressed" : ""}`} data-spatial-card={id}
     data-hover-suppressed={hoverSuppressed ? "true" : undefined}
     onPointerLeave={event => { board.clearHoverSuppression(id); onPointerLeave?.(event); }}
+    onBlurCapture={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) board.clearDropFocus(id);
+      onBlurCapture?.(event);
+    }}
     // A finger scrolls the card/lane; only the explicit grip starts touch DnD.
     // Mouse/pen retain the existing whole-card drag behaviour.
     onPointerDown={event => { if (event.pointerType !== "touch") listeners?.onPointerDown?.(event); }}>

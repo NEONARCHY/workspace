@@ -131,7 +131,7 @@ const report = [];
           }
           if (section === 'referent') {
             await page.getByRole('button',{name:'Новое письмо',exact:true}).click();
-            await form('.ai-referent-form-dialog','.ai-referent-form-dialog .fui-DialogActions',page.getByPlaceholder('Если пропустить — исходящий номер'));
+            await form('.ai-referent-form-dialog','.ai-referent-form-dialog .fui-DialogActions',page.getByPlaceholder('Если пропустить — будет автоматически поставлен исходящий номер'));
             await page.keyboard.press('Escape');await page.locator('.ai-referent-form-dialog').waitFor({state:'detached'});
           }
           if(section==='bots'){

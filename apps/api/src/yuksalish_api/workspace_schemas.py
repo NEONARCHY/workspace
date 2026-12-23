@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -13,6 +13,53 @@ def to_camel(value: str) -> str:
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+ApprovalArchiveStatus = Literal["completed", "cancelled", "finished"]
+ApprovalArchiveScope = Literal["all", "mine"]
+ArchiveItem = TypeVar("ArchiveItem")
+
+
+class ArchivePage(ApiModel, Generic[ArchiveItem]):
+    items: list[ArchiveItem]
+    total: int
+    offset: int
+
+
+class ApprovalArchiveCounts(ApiModel):
+    completed: int = 0
+    cancelled: int = 0
+
+
+class PaymentArchiveYearTotal(ApiModel):
+    year: int
+    status: Literal["completed", "cancelled"]
+    currency: str
+    amount: str
+
+
+class PaymentArchiveYears(ApiModel):
+    current_year: int
+    totals: list[PaymentArchiveYearTotal]
+
+
+class WorkspaceApprovalArchiveCounts(ApiModel):
+    payments: ApprovalArchiveCounts
+    trips: ApprovalArchiveCounts
+
+
+class TripMapEntry(ApiModel):
+    id: str
+    number: str
+    status: Literal["approved"]
+    destination: str
+    start_date: date
+    end_date: date
+    employee_ids: list[str]
+
+
+class TripMapResponse(ApiModel):
+    items: list[TripMapEntry]
 
 
 class PersonResponse(ApiModel):
@@ -152,7 +199,9 @@ class ChatSummaryResponse(ApiModel):
     context_id: str | None = None
     preview: str
     time: str
+    last_message_at: datetime | None = None
     unread: int
+    first_unread_message_id: str | None = None
     description: str = ""
     owner_id: str | None = None
     can_delete: bool = False
@@ -242,6 +291,12 @@ class MessageQuote(ApiModel):
         return value
 
 
+class MessageReadReceiptResponse(ApiModel):
+    user_id: str
+    name: str
+    read_at: datetime
+
+
 class ChatMessageResponse(ApiModel):
     entities: list[MessageEntity] = Field(default_factory=list)
     reply_quote: MessageQuote | None = None
@@ -314,6 +369,38 @@ class AttachmentResponse(ApiModel):
     image_width: int | None = Field(default=None, ge=1, le=100_000)
     image_height: int | None = Field(default=None, ge=1, le=100_000)
     created_at: datetime
+
+
+CHAT_MESSAGE_PAGE_SIZE = 15
+CHAT_MESSAGE_PREVIEW_LENGTH = 240
+CHAT_MESSAGE_PIN_LIMIT = 50
+CHAT_MESSAGE_SEARCH_CHAT_LIMIT = 1000
+
+
+class ChatMessagePreview(ApiModel):
+    id: str
+    chat_id: str
+    author_id: str
+    body: str = Field(max_length=CHAT_MESSAGE_PREVIEW_LENGTH)
+    time: str
+    created_at: datetime
+    pinned_at: datetime | None = None
+    is_pinned: bool = False
+    pin_hidden_for_me: bool = False
+    attachment_name: str | None = None
+
+
+class ChatMessagePageResponse(ApiModel):
+    messages: list[ChatMessageResponse] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+    attachments: list[AttachmentResponse]
+    has_older: bool
+    has_newer: bool
+    pins: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PIN_LIMIT)
+    reply_previews: list[ChatMessagePreview] = Field(max_length=CHAT_MESSAGE_PAGE_SIZE)
+
+
+class ChatMessageSearchResponse(ApiModel):
+    chat_ids: list[str] = Field(max_length=CHAT_MESSAGE_SEARCH_CHAT_LIMIT)
 
 
 class SendMessageRequest(ApiModel):
@@ -932,6 +1019,11 @@ class PaymentRequestDetails(ApiModel):
         return value
 
 
+class PaymentRouteApprover(ApiModel):
+    user_id: str
+    name: str
+
+
 class ApprovalRequestResponse(ApiModel):
     id: str
     workflow_id: str
@@ -942,6 +1034,8 @@ class ApprovalRequestResponse(ApiModel):
     status: ApprovalStatus
     status_label: str
     route_variant: Literal["subsidy"] | None = None
+    payment_approval_route: list[PaymentRouteApprover] | None = None
+    payment_approval_step: int = 0
     active_node_keys: list[str]
     active_stages: list[ApprovalStageResponse] = Field(default_factory=list)
     stage_label: str
@@ -993,6 +1087,10 @@ class CreateApprovalRequest(PaymentRequestDetails):
         if self.payment_purpose == "Мероприятия" and not self.calendar_event_id:
             raise ValueError("Select a calendar meeting or event for event payments")
         return self
+
+
+class SubmitApprovalRequest(CreateApprovalRequest):
+    request_id: UUID
 
 
 class UpdateApprovalRequest(PaymentRequestDetails):
@@ -1165,6 +1263,7 @@ TripAction = Literal[
     "annul",
     "complete",
     "revise_order",
+    "update_order_details",
     "approve_revision",
     "complete_revision",
     "cancel_revision",
@@ -1424,6 +1523,8 @@ class TripRequestResponse(ApiModel):
     order_number: str | None = None
     order_issued_at: datetime | None = None
     has_order_pdf: bool = False
+    has_travel_certificate: bool = False
+    can_edit_travel_certificate: bool = False
     stage: TripStage
     stage_label: str
     status: TripStatus
@@ -1494,14 +1595,16 @@ class TripActionRequest(ApiModel):
         self.order_number = self.order_number.strip()
         self.order_series = self.order_series.strip()
         self.order_purpose = self.order_purpose.strip()
-        if self.action in {"complete", "complete_revision"} and (
+        if self.action in {"complete", "complete_revision", "update_order_details"} and (
             not self.order_number or not self.order_series
         ):
             raise ValueError("Укажите номер и серию приказа")
-        if self.action not in {"complete", "complete_revision"} and (
+        if self.action not in {"complete", "complete_revision", "update_order_details"} and (
             self.order_number or self.order_series or self.order_purpose or self.order_date
         ):
             raise ValueError("Реквизиты приказа доступны только при кадровом оформлении")
+        if self.action == "update_order_details" and self.order_purpose:
+            raise ValueError("Кадровые реквизиты не изменяют цель утверждённой поездки")
         if self.action in {"revise_order", "cancel_revision"} and not self.comment.strip():
             raise ValueError("Укажите причину переоформления или отмены")
         return self
@@ -1681,6 +1784,7 @@ NotificationKind = Literal[
     "zoom",
     "hisobot",
     "support",
+    "leadership_suggestion",
     "birthday",
     "feed",
 ]
@@ -1899,19 +2003,44 @@ class NavigationOrder(ApiModel):
         return value
 
 
+class ApprovalRequestDetail(ApiModel):
+    request: ApprovalRequestResponse
+    attachments: list[AttachmentResponse]
+
+
+class ApprovalRequestLinkDetails(ApiModel):
+    project_id: str | None = None
+    workstream_id: str | None = None
+    project_item_id: str | None = None
+
+
+class ApprovalRequestLink(ApiModel):
+    id: str
+    title: str
+    number: str
+    status_label: str
+    stage_label: str
+    calendar_event_id: str | None = None
+    details: ApprovalRequestLinkDetails
+
+
 class WorkspaceBootstrapResponse(ApiModel):
     current_user: PersonResponse
     module_access: list[EffectiveModuleAccessResponse]
     can_create_payment_requests: bool
     can_invite_calendar_audience: bool = False
     can_reopen_completed_tasks: bool = False
+    owner_console_url: str | None = None
     people: list[PersonResponse]
     departments: list["WorkspaceDepartmentResponse"]
     positions: list[WorkflowPositionResponse]
     chats: list[ChatSummaryResponse]
+    message_history_paged: bool = False
     messages: list[ChatMessageResponse]
     tasks: list[TaskResponse]
     requests: list[ApprovalRequestResponse]
+    approval_archive_counts: WorkspaceApprovalArchiveCounts | None = None
+    linked_archived_payments: list[ApprovalRequestLink] | None = None
     request_workflows: list[WorkflowResponse]
     projects: list[ProjectResponse]
     trip_requests: list[TripRequestResponse]

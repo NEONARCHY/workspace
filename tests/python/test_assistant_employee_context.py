@@ -437,9 +437,7 @@ def test_employee_projects_only_include_visible_manager_projects(
     assert "назначен руководителем" in result
 
 
-def test_project_hub_employee_summary_filters_each_project_by_viewer_access(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_project_hub_employee_summary_filters_each_project_by_viewer_access() -> None:
     viewer = AuthenticatedUser(uuid4(), "reader", "Reader", None, None, "employee")
     employee_id = uuid4()
     visible_id, hidden_id = uuid4(), uuid4()
@@ -452,12 +450,13 @@ def test_project_hub_employee_summary_filters_each_project_by_viewer_access(
          "manager_user_id": uuid4(), "created_by_user_id": uuid4(), "access_status": "closed"},
     ]
     projects = Mock(mappings=lambda: Mock(all=lambda: rows))
-    connection = SimpleNamespace(execute=AsyncMock(side_effect=[members, assignments, projects]))
-    can_view = AsyncMock(side_effect=[True, False])
-    monkeypatch.setattr("yuksalish_api.project_hub_service._can_view_project", can_view)
+    connection = SimpleNamespace(
+        execute=AsyncMock(side_effect=[members, assignments, projects]),
+        scalar=AsyncMock(side_effect=[viewer.id, None]),
+    )
     result = asyncio.run(visible_employee_project_summaries(connection, viewer, employee_id))
     assert result == [("P-1", "Открытый проект", ("исполнитель задач", "ответственный"))]
-    assert can_view.await_count == 2
+    assert connection.scalar.await_count == 2
 
 
 def test_employee_context_includes_only_project_hub_summaries_with_permission(
