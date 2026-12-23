@@ -13,8 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from .ai_referent_deletion import purge_letter
 from .ai_referent_mailing import (
     GROUP_SEND,
+    enqueue_mailing,
     is_recipient_command,
     load_command_recipients,
+    load_recipients_for_letter,
     mailing_status,
     may_send_recipient,
     recipient_command_filter,
@@ -563,20 +565,31 @@ async def complete_job(
         )
     )
     if status == "queued" and not deleting:
-        await connection.execute(
-            insert(commands).values(
-                id=uuid4(),
-                letter_id=row["id"],
-                route=row["route"],
-                status="pending",
-                idempotency_key=f"letter:{row['id']}:revision:{row['revision'] + 1}",
-                kind="send",
-                attempt_count=0,
-                last_error="",
-                created_at=now,
-                updated_at=now,
+        if row.get("is_mailing"):
+            if (job["kind"] != "dispatch" or outcome != "ready" or not auto_send
+                    or job["requested_by"] != row["created_by_user_id"]
+                    or job["approved_pdf_id"] != final_pdf_id):
+                raise HTTPException(409, "Нет подтверждения автора для автоотправки рассылки.")
+            mailing = await load_recipients_for_letter(connection, row["id"])
+            if not mailing or any(item.status != "draft" for item in mailing):
+                raise HTTPException(409, "Список получателей рассылки изменился.")
+            await enqueue_mailing(connection, row, mailing, row["created_by_user_id"],
+                                  auto_dispatch_id=job_id)
+        else:
+            await connection.execute(
+                insert(commands).values(
+                    id=uuid4(),
+                    letter_id=row["id"],
+                    route=row["route"],
+                    status="pending",
+                    idempotency_key=f"letter:{row['id']}:revision:{row['revision'] + 1}",
+                    kind="send",
+                    attempt_count=0,
+                    last_error="",
+                    created_at=now,
+                    updated_at=now,
+                )
             )
-        )
     await _event(
         connection,
         row["id"],

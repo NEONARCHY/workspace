@@ -34,7 +34,9 @@ def anyio_backend():
 
 @pytest.mark.anyio
 @pytest.mark.postgres
-@pytest.mark.parametrize("delivery", ["complete", "reconcile", "stop", "stop_in_flight"])
+@pytest.mark.parametrize(
+    "delivery", ["complete", "reconcile", "stop", "stop_in_flight", "automatic"]
+)
 async def test_mailing_http_shared_approval_and_independent_delivery(retry_engine, delivery):
     reconcile = delivery == "reconcile"
     stop_in_flight = delivery == "stop_in_flight"
@@ -174,6 +176,34 @@ async def test_mailing_http_shared_approval_and_independent_delivery(retry_engin
         assert await claim() is None
         await action("send", operator, expected=409)
         await action("release_delivery", author)
+        dispatch = await claim()
+        assert dispatch["kind"] == "dispatch" and dispatch["mailing"]
+        assert dispatch["signedFile"]["id"] == (await call("GET", path, operator))["finalPdfFileId"]
+        await complete(dispatch, "ready", autoSend=delivery == "automatic")
+        if delivery == "automatic":
+            try:
+                routes = {"exat": "send", "webmail": "send_group"}
+                for _ in range(len(routes)):
+                    job = await claim(grouped=1)
+                    assert job is not None and job["letterId"] == letter["id"]
+                    assert job["kind"] == routes.pop(job["route"])
+                    await call("POST", f"/agent/jobs/{job['id']}/heartbeat", expected=204, json={
+                        "agentId": "mailing-test", "leaseToken": job["leaseToken"],
+                    })
+                    await complete(job, "sent")
+                assert await claim(grouped=1) is None
+                delivered = await call("GET", path, operator)
+                assert delivered["status"] == "sent"
+                assert [item["status"] for item in delivered["mailingRecipients"]] == [
+                    "sent", "sent", "sent",
+                ]
+                assert [item["attempts"] for item in delivered["mailingRecipients"]] == [1, 1, 1]
+            finally:
+                async with retry_engine.begin() as connection:
+                    await connection.execute(delete(ai_referent_letters).where(
+                        ai_referent_letters.c.id.in_(letter_ids),
+                    ))
+            return
         if not reconcile and not stop_in_flight:
             single = await call("POST", "/letters", author, expected=201, json={
                 "subject": "Synthetic single letter", "route": "exat",
