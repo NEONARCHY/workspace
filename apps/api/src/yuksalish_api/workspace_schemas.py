@@ -291,6 +291,12 @@ class MessageQuote(ApiModel):
         return value
 
 
+class MessageReadReceiptResponse(ApiModel):
+    user_id: str
+    name: str
+    read_at: datetime
+
+
 class ChatMessageResponse(ApiModel):
     entities: list[MessageEntity] = Field(default_factory=list)
     reply_quote: MessageQuote | None = None

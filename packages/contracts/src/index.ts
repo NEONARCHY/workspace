@@ -459,6 +459,12 @@ export interface ChatSummary {
   readonly permissions: ChatPermissions;
 }
 
+export interface MessageReadReceipt {
+  readonly userId: string;
+  readonly name: string;
+  readonly readAt: string;
+}
+
 export interface ChatMessage {
   readonly entities?: readonly MessageEntity[];
   readonly replyQuote?: MessageQuote | null;
