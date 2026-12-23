@@ -656,13 +656,23 @@ def test_mailing_webmail_adapter_never_clicks_twice(
         ),
     }
     monkeypatch.setattr(delivery, "prepared_open", Mock(return_value=True))
-    fence = Mock()
+    actions: list[str] = []
+
+    def click(**options):
+        actions.append("trial" if options.get("trial") else "send")
+
+    button.click.side_effect = click
+    fence = Mock(side_effect=lambda: actions.append("fence"))
     with (
         delivery.guarded_send(service, row, None, fence, single_attempt=True),
         pytest.raises(modules.client.WorkspaceError),
     ):
         adapter.click_prepared_send(1)
-    assert button.click.call_count == fence.call_count == expected
+    assert [action for action in actions if action != "trial"] == (
+        ["fence", "send"] if expected else []
+    )
+    if expected:
+        assert actions[0] == "trial"
     assert adapter.click_prepared_send is legacy_attempt
 
 
