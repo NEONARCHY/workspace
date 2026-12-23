@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useMemo, useState } from "react";
 import { Badge, Checkbox, useRestoreFocusTarget } from "@fluentui/react-components";
 import { Warning16Regular } from "@fluentui/react-icons";
@@ -23,6 +24,7 @@ export function EmployeeRecords({ token, employees, departments, filterKey, sele
   onToggle: (employeeId: string, selected: boolean) => void;
   onTogglePage: (employeeIds: readonly string[], selected: boolean) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [sort, setSort] = useState<TableSort>({ key: "name", descending: false });
   const restoreFocusTarget = useRestoreFocusTarget();
   const departmentNames = useMemo(() => new Map(departments.map((department) => [department.id, department.name])), [departments]);
@@ -66,8 +68,8 @@ export function EmployeeRecords({ token, employees, departments, filterKey, sele
             onToggle(employee.id, !selectedIds.has(employee.id));
           }}
         >
-          <td role="cell" className="record-selection-cell"><span className="list-row-hover-wash" aria-hidden="true" /><Checkbox aria-label={`Выбрать сотрудника: ${employee.name}`} checked={selectedIds.has(employee.id)} onChange={(_, data) => onToggle(employee.id, data.checked === true)} /></td>
-          <td role="cell"><span className="record-person employee-person"><EmployeeProfileLink userId={employee.id} personName={employee.name} className="employee-record-profile"><ProfileAvatar person={employee} token={token} size={36} aria-hidden={true} /><span><strong>{employee.name}</strong><small>@{employee.username}</small></span></EmployeeProfileLink><button {...restoreFocusTarget} type="button" className="employee-record-manage" aria-haspopup="dialog" aria-label={`Управление сотрудником: ${employee.name}`} onClick={() => onOpen(employee)}>Управление</button></span></td>
+          <td role="cell" className="record-selection-cell"><span className="list-row-hover-wash" aria-hidden="true" /><Checkbox aria-label={interfaceMessage("Выбрать сотрудника: {0}", [employee.name])} checked={selectedIds.has(employee.id)} onChange={(_, data) => onToggle(employee.id, data.checked === true)} /></td>
+          <td role="cell"><span className="record-person employee-person"><EmployeeProfileLink userId={employee.id} personName={employee.name} className="employee-record-profile"><ProfileAvatar person={employee} token={token} size={36} aria-hidden={true} /><span><strong translate="no">{employee.name}</strong><small>@{employee.username}</small></span></EmployeeProfileLink><button {...restoreFocusTarget} type="button" className="employee-record-manage" aria-haspopup="dialog" aria-label={interfaceMessage("Управление сотрудником: {0}", [employee.name])} onClick={() => onOpen(employee)}>Управление</button></span></td>
           <td role="cell" className="employee-position"><RecordMobileLabel>Должность</RecordMobileLabel>
             {employee.jobTitle ? employee.jobTitle : (
               <span className="employee-position-missing" title="Должность не назначена">

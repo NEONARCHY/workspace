@@ -3,10 +3,13 @@ import { getInterfaceLocale, locales, translateText, type Locale } from "@yuksal
 
 const sourceText = new WeakMap<Text, string>();
 const sourceAttributes = new WeakMap<Element, Map<string, string>>();
+const userContent = '[translate="no"], [data-message-text]';
+const sourceTextOnly = `${userContent}, [contenteditable="true"], [contenteditable="plaintext-only"], script, style, textarea, option:not([value])`;
 const attributes = ["aria-label", "aria-description", "placeholder", "title", "alt"] as const;
 const isKnownRendering = (source: string, current: string) => locales.some((candidate) => translateText(source, candidate) === current);
 
 function localizeTextNode(node: Text, locale: Locale): void {
+  if (node.parentElement?.closest(sourceTextOnly)) return;
   const current = node.nodeValue ?? "";
   const remembered = sourceText.get(node);
   if (remembered === undefined || !isKnownRendering(remembered, current)) {
@@ -18,6 +21,7 @@ function localizeTextNode(node: Text, locale: Locale): void {
 }
 
 function localizeElement(element: Element, locale: Locale): void {
+  if (element.closest(userContent)) return;
   let remembered = sourceAttributes.get(element);
   if (!remembered) { remembered = new Map(); sourceAttributes.set(element, remembered); }
   for (const attribute of attributes) {

@@ -139,6 +139,7 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <RecoveryBoundary><InterfaceLocalization /><ScrollbarEdges /><DialogResizeMotion /><WorkspaceRuntimeProvider><App /></WorkspaceRuntimeProvider></RecoveryBoundary>
+    <InterfaceLocalization />
+    <RecoveryBoundary><ScrollbarEdges /><DialogResizeMotion /><WorkspaceRuntimeProvider><App /></WorkspaceRuntimeProvider></RecoveryBoundary>
   </StrictMode>,
 );

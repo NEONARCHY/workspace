@@ -688,7 +688,8 @@ describe("corporate workspace authentication alpha", () => {
     render(<App />);
     await loginToWorkspace("aziza", "home");
     clickWithFocus(within(document.querySelector(".app-rail")!).getByRole("button", { name: "Календарь" }));
-    clickWithFocus(await screen.findByRole("button", { name: "Новое событие" }));
+    const calendar = await screen.findByRole("region", { name: "Календарь" }, { timeout: 5_000 });
+    clickWithFocus(await within(calendar).findByRole("button", { name: "Новое событие" }));
     const dialog = await screen.findByRole("dialog", { name: "Новое мероприятие" });
     const form = within(dialog);
     act(() => form.getByLabelText("Название события").focus());

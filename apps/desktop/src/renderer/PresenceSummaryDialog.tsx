@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useId, useMemo } from "react";
 import type { AbsenceRequest, PresenceSummaryItem, WorkspacePerson } from "@yuksalish/contracts";
@@ -38,6 +39,7 @@ interface Props {
 }
 
 export function PresenceSummaryDialog({ open = true, status, summary, requests, people, token, onClose }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const descriptionId = useId();
   const peopleById = useMemo(() => new Map(people.map(person => [person.id, person])), [people]);
   const members = summary.filter(item => item.status === status);
@@ -51,7 +53,7 @@ export function PresenceSummaryDialog({ open = true, status, summary, requests, 
         <div className="presence-summary-heading"><DialogTitle>{presenceStatusLabels[status]}</DialogTitle>
           <Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть список сотрудников" onClick={onClose} />
         </div>
-        <p className="presence-summary-description" id={descriptionId}>{members.length ? `Сотрудников в этом статусе: ${members.length}.` : "В этом статусе сейчас никого нет."}
+        <p className="presence-summary-description" id={descriptionId}>{members.length ? interfaceMessage("Сотрудников в этом статусе: {0}.", [members.length]) : "В этом статусе сейчас никого нет."}
           {status === "working" ? " Нет действующего подтверждённого отсутствия; отметки начала рабочего дня здесь не учитываются." : " Показаны текущие периоды и доступные вам сведения."}
         </p>
         <DialogContent className="presence-summary-content" tabIndex={0} aria-label="Список сотрудников">

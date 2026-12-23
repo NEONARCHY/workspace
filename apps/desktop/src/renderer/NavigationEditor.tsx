@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { SpatialSort, SpatialSortItem } from "./SpatialSort";
 import { useState, type ReactNode } from "react";
@@ -16,6 +17,7 @@ export function NavigationEditor({ order, revision, labels, hiddenKeys = [], ico
   readonly onSave: (order: readonly NavigationKey[], revision: number) => Promise<void>;
   readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [draft, setDraft] = useState(() => normalizeNavigation(order).filter((key) => !hiddenKeys.includes(key)));
   const [baseRevision] = useState(revision);
   const [busy, setBusy] = useState(false);
@@ -26,7 +28,7 @@ export function NavigationEditor({ order, revision, labels, hiddenKeys = [], ico
     const keys = moveBefore(groups.map((item) => item.key), source, target);
     const next = moveAiNavigationGroup(draft, source, target);
     setDraft(next);
-    setAnnouncement(`${groups.find((item) => item.key === source)?.label}: позиция ${keys.indexOf(source) + 1} из ${keys.length}`);
+    setAnnouncement(interfaceMessage("{0}: позиция {1} из {2}", [groups.find((item) => item.key === source)?.label, keys.indexOf(source) + 1, keys.length]));
   };
   const save = () => {
     if (busy) return;

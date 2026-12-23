@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, pointerWithin, rectIntersection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type KeyboardCoordinateGetter, type DropAnimation } from "@dnd-kit/core";
@@ -64,6 +65,7 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
   onPick?: (id: string) => void;
   interactionMode?: "standard" | "payment";
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [cards] = useState(() => new Map<string, CardRecord>());
   const [positions] = useState(() => new Map<string, CardPosition>());
   const [active, setActive] = useState<string | null>(null);
@@ -290,7 +292,7 @@ export function SpatialBoard({ children, canDrop, onMove, onPick, interactionMod
       onDragCancel={() => { pointerStart.current = null; pointerLocation.current = null; reset(); }}
       onDragEnd={event => { void finish(event); }}
       accessibility={{ screenReaderInstructions: { draggable: "Нажмите пробел, чтобы поднять карточку. Стрелками выберите этап. Пробел — перенести, Escape — отменить." }, announcements: {
-        onDragStart: ({ active: picked }) => `Поднята карточка: ${cards.get(String(picked.id))?.label ?? ""}`,
+        onDragStart: ({ active: picked }) => interfaceMessage("Поднята карточка: {0}", [cards.get(String(picked.id))?.label ?? ""]),
         onDragOver: ({ active: picked, over: target }) => target
           ? (canDrop(String(picked.id), String(target.id))
             ? "Доступный этап выбран. Нажмите пробел для переноса."
@@ -322,6 +324,7 @@ export function SpatialLane({ id, children, className = "", ...props }: HTMLAttr
 }
 
 export function SpatialCard({ id, lane, label, disabled, children, className = "", style, onPointerLeave, onBlurCapture, ...props }: HTMLAttributes<HTMLElement> & { id: string; lane: string; label: string; disabled?: boolean; style?: CSSProperties }) {
+  const interfaceMessage = useInterfaceMessages();
   const board = useBoard();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id, disabled: disabled || board.pending });
   const node = useRef<HTMLElement | null>(null);
@@ -365,6 +368,6 @@ export function SpatialCard({ id, lane, label, disabled, children, className = "
     // Mouse/pen retain the existing whole-card drag behaviour.
     onPointerDown={event => { if (event.pointerType !== "touch") listeners?.onPointerDown?.(event); }}>
     {children}
-    {!disabled ? <button ref={setActivatorNodeRef} {...attributes} {...listeners} type="button" className="spatial-grip" aria-label={`Перенести: ${label}`} onClick={event => event.stopPropagation()}><ReOrderDotsVertical20Regular /></button> : null}
+    {!disabled ? <button ref={setActivatorNodeRef} {...attributes} {...listeners} type="button" className="spatial-grip" aria-label={interfaceMessage("Перенести: {0}", [label])} onClick={event => event.stopPropagation()}><ReOrderDotsVertical20Regular /></button> : null}
   </article>;
 }

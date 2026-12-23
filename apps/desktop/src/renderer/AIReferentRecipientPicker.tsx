@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { AIReferentRecipient, AIReferentRecipientRegistry } from "@yuksalish/contracts";
 import { Briefcase20Regular, Building20Regular, Document20Regular, Globe20Regular, PeopleTeam20Regular } from "@fluentui/react-icons";
@@ -34,6 +35,7 @@ interface RecipientPickerProps {
 }
 
 export function AIReferentRecipientPicker({ token, addedAddresses, disabled, onAdd }: RecipientPickerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [offset, setOffset] = useState(0);
@@ -98,7 +100,7 @@ export function AIReferentRecipientPicker({ token, addedAddresses, disabled, onA
         const added = addedAddresses.has(address.trim().toLowerCase());
         return <button className="ai-referent-picker-result" type="button" key={JSON.stringify([entry.id, address])}
           disabled={disabled} aria-disabled={added || undefined}
-          aria-label={added ? `${entry.name}, ${address}, добавлен` : `Добавить ${entry.name}, ${address}`}
+          aria-label={added ? interfaceMessage("{0}, {1}, добавлен", [entry.name, address]) : interfaceMessage("Добавить {0}, {1}", [entry.name, address])}
           onClick={() => { if (!added) onAdd(entry, address); }}>
           <span className="ai-referent-picker-result-mark" aria-hidden="true">{categoryIcon(entry.categoryKey)}</span>
           <span className="ai-referent-picker-result-label"><strong>{entry.name}</strong><small>{address}</small></span>
@@ -113,7 +115,7 @@ export function AIReferentRecipientPicker({ token, addedAddresses, disabled, onA
       {loading ? <LoadingSkeleton layout="rows" rows={3} label="Загружаем адресатов…" /> : null}
     </div>
     {result?.updatedAt ? <small className="ai-referent-picker-count">
-      {result.entries.length} из {result.totalCount}
+      {interfaceMessage("{0} из {1}", [result.entries.length, result.totalCount])}
     </small> : null}
   </section>;
 }

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Button, Input } from "@fluentui/react-components";
 import { Add20Regular, Subtract20Regular } from "@fluentui/react-icons";
@@ -14,6 +15,7 @@ function PdfPage({ pdf, number, initialSize, frameSize, zoom, active, showText, 
   readonly showText: boolean; readonly register: (node: HTMLElement | null) => void;
   readonly onSize: (number: number, size: PdfPageSize) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const rendering = useRef<RenderTask | undefined>(undefined);
   const [size, setSize] = useState(initialSize);
@@ -85,16 +87,16 @@ function PdfPage({ pdf, number, initialSize, frameSize, zoom, active, showText, 
   }, [pdf, number, showText]);
   const busy = active && rendered?.element !== canvas && !error;
   return <div ref={register} className="file-viewer-pdf-sheet" data-page={number}
-    style={{ width: size.width * scale }} role="group" aria-label={`Страница ${number}`}>
+    style={{ width: size.width * scale }} role="group" aria-label={interfaceMessage("Страница {0}", [number])}>
     <div className="file-viewer-pdf-paper" style={{ height: size.height * scale }} aria-busy={active && !ready && !error}>
       {active && <canvas ref={setCanvas} role="img"
-        aria-label={`Страница ${number} PDF. Текст доступен кнопкой «Текст страницы».`}
+        aria-label={interfaceMessage("Страница {0} PDF. Текст доступен кнопкой «Текст страницы».", [number])}
         style={{ visibility: rendered?.element === canvas && !error ? "visible" : "hidden" }} />}
-      {busy && <div className="file-viewer-pdf-page-placeholder" aria-label={`Загружается страница ${number}`}><SkeletonBlock width="100%" height="100%" /></div>}
-      {error && active && <div className="file-viewer-pdf-page-error" role="alert">{error}<Button onClick={() => { setError(""); setAttempt(value => value + 1); }}>Повторить страницу {number}</Button></div>}
+      {busy && <div className="file-viewer-pdf-page-placeholder" aria-label={interfaceMessage("Загружается страница {0}", [number])}><SkeletonBlock width="100%" height="100%" /></div>}
+      {error && active && <div className="file-viewer-pdf-page-error" role="alert">{error}<Button onClick={() => { setError(""); setAttempt(value => value + 1); }}>{interfaceMessage("Повторить страницу {0}", [number])}</Button></div>}
     </div>
     <span className="file-viewer-pdf-page-number" aria-hidden="true">{number}</span>
-    {showText && <section className="file-viewer-pdf-text" aria-label={`Текст страницы ${number}`}><p>{text === undefined ? "Читаем текст страницы…" : text || "Текстового слоя нет — страница может быть сканом."}</p></section>}
+    {showText && <section className="file-viewer-pdf-text" aria-label={interfaceMessage("Текст страницы {0}", [number])}><p>{text === undefined ? "Читаем текст страницы…" : text || "Текстового слоя нет — страница может быть сканом."}</p></section>}
   </div>;
 }
 
@@ -117,6 +119,7 @@ function useFrameSize(frame: RefObject<HTMLDivElement | null>) {
 }
 
 export default function PdfFilePreview({ blob, onError }: { readonly blob: Blob; readonly onError: (message: string) => void }) {
+  const interfaceMessage = useInterfaceMessages();
   const [loaded, setLoaded] = useState<{ blob: Blob; pdf: PDFDocumentProxy; first: PdfPageSize }>();
   const document = loaded?.blob === blob ? loaded.pdf : undefined;
   const [page, setPage] = useState(1);
@@ -217,7 +220,7 @@ export default function PdfFilePreview({ blob, onError }: { readonly blob: Blob;
       <div className="file-viewer-pdf-pagination"><Input type="number" min={1} max={document?.numPages ?? 1}
         value={pageInput} aria-label="Страница PDF" disabled={!document} onChange={(_, data) => setPageInput(data.value)}
         onBlur={jump} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); jump(); } }} />
-        <span>из {document?.numPages ?? "…"}</span></div>
+        <span>{interfaceMessage("из {0}", [document?.numPages ?? "…"])}</span></div>
       <div className="file-viewer-pdf-zoom">
         <Button appearance="subtle" icon={<Subtract20Regular />} aria-label="Уменьшить PDF" disabled={!document || scale <= .1} onClick={() => changeZoom(Math.max(.1, scale - .15))} />
         <span className="file-viewer-pdf-scale" title="Ctrl + колесо — масштаб документа">{Math.round(scale * 100)}%</span>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ export function AIReferentIncomingAccess({ token, people }: {
   readonly token: string;
   readonly people: readonly WorkspacePerson[];
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [config, setConfig] = useState<AccessConfiguration>();
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
@@ -61,7 +63,7 @@ export function AIReferentIncomingAccess({ token, people }: {
       setConfig((current) => current ? { ...current, rules: current.rules.map((item) =>
         item.userId === selected ? saved : item) } : current);
       setDraft({ mode: saved.mode, responsibles: saved.responsibles, expectedRevision: saved.revision });
-      setNotice(`Сохранено: ${labels[saved.effectiveMode]}. Новые запросы сразу учитывают настройку.`);
+      setNotice(interfaceMessage("Сохранено: {0}. Новые запросы сразу учитывают настройку.", [labels[saved.effectiveMode]]));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Не удалось сохранить видимость.");
     } finally { busy.current = false; setSaving(false); }
@@ -82,7 +84,7 @@ export function AIReferentIncomingAccess({ token, people }: {
         {accounts.map((item) => <option key={item.id} value={item.id}>{item.name} · @{item.username} · {labels[config.rules.find((row) => row.userId === item.id)?.effectiveMode ?? "none"]}</option>)}
       </WorkspaceSelect></label>
       {rule && draft ? <>
-        <p className="ai-referent-settings-explain">Сейчас: {labels[rule.effectiveMode]}. {locked ? "Администраторы всегда видят все письма." : "Общие права модуля продолжают действовать; видимость не даёт права согласовывать или отправлять чужие письма."}</p>
+        <p className="ai-referent-settings-explain">{interfaceMessage("Сейчас: {0}. {1}", [labels[rule.effectiveMode], locked ? "Администраторы всегда видят все письма." : "Общие права модуля продолжают действовать; видимость не даёт права согласовывать или отправлять чужие письма."])}</p>
         <label>Видимость<WorkspaceSelect aria-label="Режим видимости входящих" disabled={saving || locked} value={draft.mode}
           onChange={(event) => changeMode(event.target.value as AIReferentIncomingRuleMode)}>
           <option value="default">По умолчанию</option><option value="none">Нет доступа</option>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { SpatialSort, SpatialSortItem } from "./SpatialSort";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TransitionEvent } from "react";
@@ -45,6 +46,7 @@ export function OrganizedChatList({ token, chats, messages, messageHistoryPaged 
   readonly onDelete?: (chat: ChatSummary) => void;
   readonly onLeave?: (chat: ChatSummary) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const initialBucket: ChatBucket = focusChatId && preferences.archivedChatIds.includes(focusChatId)
     ? "archive"
     : "chats";
@@ -241,14 +243,14 @@ export function OrganizedChatList({ token, chats, messages, messageHistoryPaged 
                 <button className={`chat-row ${chat.id === activeChatId ? "selected" : ""}`} type="button" onClick={() => onSelect(chat.id)}>
                   {peer && token ? <ProfileAvatar person={peer} token={token} size={40} /> : chat.kind === "direct" ? <Avatar name={chat.title} size={40} color="colorful" /> : <ChatIcon iconKey={chat.avatarIconKey ?? defaultChatIcon(chat)} />}
                   <span className="chat-row-copy">
-                    <span className="chat-row-line"><strong>{chat.title}</strong><span className="chat-row-meta">{pinned && <Pin16Filled aria-label="Закреплённый чат" className="chat-pin-indicator" />}<time>{chat.time}</time></span></span>
-                    <span className="chat-row-line preview-line"><span>{chat.preview}</span>
+                    <span className="chat-row-line"><strong translate="no">{chat.title}</strong><span className="chat-row-meta">{pinned && <Pin16Filled aria-label="Закреплённый чат" className="chat-pin-indicator" />}<time>{chat.time}</time></span></span>
+                    <span className="chat-row-line preview-line"><span translate="no">{chat.preview}</span>
                       {chat.unread > 0 && <Badge appearance="filled" color="brand" size="small">{chat.unread}</Badge>}
                     </span>
                   </span>
                 </button>
               </MenuTrigger>
-              {hasContextActions ? <button type="button" className="browser-chat-menu" aria-label={`Действия чата: ${chat.title}`} aria-haspopup="menu" aria-expanded={contextChatId === chat.id}
+              {hasContextActions ? <button type="button" className="browser-chat-menu" aria-label={interfaceMessage("Действия чата: {0}", [chat.title])} aria-haspopup="menu" aria-expanded={contextChatId === chat.id}
                 disabled={busy} onClick={() => setContextChatId(chat.id)}><MoreHorizontal20Regular /></button> : null}
               </div>
               <MenuPopover><MenuList>
@@ -267,19 +269,19 @@ export function OrganizedChatList({ token, chats, messages, messageHistoryPaged 
       {renderedPeople.map((person) => (
         <div className="chat-list-item chat-contact-item" role="listitem" key={`person:${person.id}`} data-person-id={person.id}>
           <button className="chat-row" type="button" disabled={busy || !onOpenDirect} onClick={() => {
-            if (onOpenDirect) void run(() => onOpenDirect(person), `Открыт диалог с ${person.name}`);
+            if (onOpenDirect) void run(() => onOpenDirect(person), interfaceMessage("Открыт диалог с {0}", [person.name]));
           }}>
             {token ? <ProfileAvatar person={person} token={token} size={40} /> : <Avatar name={person.name} size={40} color="colorful" />}
             <span className="chat-row-copy">
-              <span className="chat-row-line"><strong>{person.name}</strong></span>
+              <span className="chat-row-line"><strong translate="no">{person.name}</strong></span>
               <span className="chat-row-line preview-line"><span>{person.jobTitle || "Начать диалог"}</span></span>
             </span>
           </button>
         </div>
       ))}
       {hasMore ? <div className="chat-list-load-more" ref={sentinel}>
-        <span aria-live="polite">Показано {shown} из {total}</span>
-        <Button appearance="subtle" onClick={() => loadMore(true)}>Показать ещё {Math.min(PROGRESSIVE_BATCH_SIZE, total - shown)}</Button>
+        <span aria-live="polite">{interfaceMessage("Показано {0} из {1}", [shown, total])}</span>
+        <Button appearance="subtle" onClick={() => loadMore(true)}>{interfaceMessage("Показать ещё {0}", [Math.min(PROGRESSIVE_BATCH_SIZE, total - shown)])}</Button>
       </div> : null}
       {!visibleChats.length && !visiblePeople.length && <div className="empty-compact">{query.trim() ? emptyMessage : (regularChats.length || taskChats.length || archivedChats.length || availablePeople.length ? emptyMessage : "В системе пока нет других сотрудников")}</div>}
     </div>

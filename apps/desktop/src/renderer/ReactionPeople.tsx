@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect } from "react";
 import type { MessageReaction, WorkspacePerson } from "@yuksalish/contracts";
 import { EmployeeProfileLink, useOpenEmployeeProfile } from "./EmployeeProfileLink";
@@ -11,18 +12,19 @@ export function ReactionPeople({ reactions, people, token, onOpenPersonProfile }
   readonly token: string;
   readonly onOpenPersonProfile?: (userId: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const entries = reactions.flatMap((reaction) => (reaction.reactorUserIds ?? []).map((userId) => ({ userId, emoji: reaction.emoji })));
   return <div className="message-reaction-people">
     {entries.length ? entries.map(({ userId, emoji }) => {
       const person = people.find((item) => item.id === userId);
       const content = <>
         {person ? <ProfileAvatar person={person} token={token} size={28} /> : <span className="message-reaction-person-fallback" aria-hidden="true">?</span>}
-        <span className="message-reaction-person-name">{person?.name ?? "Сотрудник"}</span><span aria-label={`Реакция ${emoji}`}><ReactionEmoji emoji={emoji} /></span>
+        <span className="message-reaction-person-name">{person?.name ?? "Сотрудник"}</span><span aria-label={interfaceMessage("Реакция {0}", [emoji])}><ReactionEmoji emoji={emoji} /></span>
       </>;
       return person && onOpenPersonProfile
         ? <button className="message-reaction-person" key={`${userId}-${emoji}`} type="button" onClick={() => onOpenPersonProfile(person.id)}>{content}</button>
         : <EmployeeProfileLink className="message-reaction-person" as="div" key={`${userId}-${emoji}`} userId={person?.id} personName={person?.name ?? "Сотрудник"}>{content}</EmployeeProfileLink>;
-    }) : <p>{reactions.reduce((total, reaction) => total + reaction.count, 0)} реакций · список сотрудников недоступен</p>}
+    }) : <p>{interfaceMessage("{0} реакций · список сотрудников недоступен", [reactions.reduce((total, reaction) => total + reaction.count, 0)])}</p>}
   </div>;
 }
 

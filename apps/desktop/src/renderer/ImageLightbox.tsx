@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, DialogSurface, DialogTitle, Spinner } from "@fluentui/react-components";
@@ -32,6 +33,7 @@ function useImage<T extends ImageSource>(attachment: T, onLoad: Props<T>["onLoad
 function GalleryThumbnail<T extends ImageSource>({ item, onLoad, onSelect, selected }: {
   readonly item: GalleryImage<T>; readonly onLoad: Props<T>["onLoad"]; readonly onSelect: () => void; readonly selected: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const ref = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -39,7 +41,7 @@ function GalleryThumbnail<T extends ImageSource>({ item, onLoad, onSelect, selec
     const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false));
     observer.observe(ref.current); return () => observer.disconnect();
   }, []);
-  return <button ref={ref} type="button" aria-label={`Открыть фото: ${item.attachment.fileName}`} aria-pressed={selected} onClick={onSelect}>
+  return <button ref={ref} type="button" aria-label={interfaceMessage("Открыть фото: {0}", [item.attachment.fileName])} aria-pressed={selected} onClick={onSelect}>
     {visible ? <ThumbnailImage attachment={item.attachment} onLoad={onLoad} /> : <span>{item.attachment.fileName}</span>}
   </button>;
 }
@@ -58,6 +60,7 @@ function DelayedImageLoading() {
 }
 
 export default function ImageLightbox<T extends ImageSource>({ attachment, images, onLoad, onDownload, onClose, onGoToMessage, onForward }: Props<T>) {
+  const interfaceMessage = useInterfaceMessages();
   const items = useMemo<readonly GalleryImage<T>[]>(() => images?.some((item) => item.attachment.id === attachment.id) ? images : [{ attachment }], [images, attachment]);
   const [selectedId, setSelectedId] = useState(attachment.id);
   const index = Math.max(0, items.findIndex((item) => item.attachment.id === selectedId));
@@ -183,7 +186,7 @@ export default function ImageLightbox<T extends ImageSource>({ attachment, image
       if (event.key === "-") { event.preventDefault(); zoom(.8); }
     }}>
       <header className="image-lightbox-header">
-        <div><DialogTitle>{item.attachment.fileName}</DialogTitle><span aria-live="polite">Фото {index + 1} из {items.length}</span></div>
+        <div><DialogTitle>{item.attachment.fileName}</DialogTitle><span aria-live="polite">{interfaceMessage("Фото {0} из {1}", [index + 1, items.length])}</span></div>
         <div className="image-lightbox-tools">
           <Button appearance="subtle" icon={<Minus size={20} />} aria-label="Уменьшить" disabled={transform.zoom <= 1} onClick={() => zoom(.8)} />
           <Button appearance="subtle" aria-label="Сбросить масштаб" onClick={() => setTransform({ zoom: 1, x: 0, y: 0, rotation: 0 })}>{Math.round(transform.zoom * 100)}%</Button>
@@ -209,7 +212,7 @@ export default function ImageLightbox<T extends ImageSource>({ attachment, image
         <Button appearance="subtle" icon={<Grid2X2 size={20} />} aria-label={gallery ? "Вернуться к фото" : "Все фотографии"} onClick={() => { setGallery(!gallery); setMenu(undefined); }}>{gallery ? "К фото" : "Все фото"}</Button>
       </footer>
       {error && <p className="image-lightbox-error" role="alert">{error}</p>}
-      {gallery && <div className="image-lightbox-gallery" aria-label="Все фотографии"><div className="image-lightbox-gallery-heading"><h2>Все фотографии · {items.length}</h2><Button appearance="subtle" icon={<X size={20} />} aria-label="Закрыть галерею" onClick={() => setGallery(false)} /></div><div className="image-lightbox-thumbnails">{items.map((entry) => <GalleryThumbnail key={entry.attachment.id} item={entry} onLoad={onLoad} selected={entry.attachment.id === item.attachment.id} onSelect={() => select(entry.attachment.id)} />)}</div></div>}
+      {gallery && <div className="image-lightbox-gallery" aria-label="Все фотографии"><div className="image-lightbox-gallery-heading"><h2>{interfaceMessage("Все фотографии · {0}", [items.length])}</h2><Button appearance="subtle" icon={<X size={20} />} aria-label="Закрыть галерею" onClick={() => setGallery(false)} /></div><div className="image-lightbox-thumbnails">{items.map((entry) => <GalleryThumbnail key={entry.attachment.id} item={entry} onLoad={onLoad} selected={entry.attachment.id === item.attachment.id} onSelect={() => select(entry.attachment.id)} />)}</div></div>}
       {menu && <MessageContextMenu x={menu.x} y={menu.y} portalContainer={menu.portalContainer} autoFocus onPointerDown={(event) => event.stopPropagation()}>
         <div className="image-lightbox-menu" onKeyDown={(event) => { if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return; event.preventDefault(); const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")); const current = buttons.indexOf(document.activeElement as HTMLButtonElement); buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }}>
           {item.messageId && onGoToMessage && <Button role="menuitem" appearance="subtle" icon={<Eye size={18} />} onClick={() => onGoToMessage(item)}>Перейти к сообщению</Button>}

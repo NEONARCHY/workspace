@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ export function EdoIncomingAccess({ token, people }: {
   readonly token: string;
   readonly people: readonly WorkspacePerson[];
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [config, setConfig] = useState<EdoAccessConfiguration>();
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
@@ -81,7 +83,7 @@ export function EdoIncomingAccess({ token, people }: {
         {options.map((item) => <option key={item.userId} value={item.userId}>{names.get(item.userId) ?? item.userId} · {edoVisibilityLabels[item.mode]}</option>)}
       </WorkspaceSelect></label>
       {rule && draft ? <>
-        <p>Сохранённое правило: {edoVisibilityLabels[rule.mode]}. {!rule.editable ? "Полный просмотр закреплён за ролью администратора." : ""}</p>
+        <p>{interfaceMessage("Сохранённое правило: {0}. {1}", [edoVisibilityLabels[rule.mode], !rule.editable ? "Полный просмотр закреплён за ролью администратора." : ""])}</p>
         <label>Доступные письма<WorkspaceSelect aria-label="Видимость писем" value={draft.mode} disabled={saving || !rule.editable}
           onChange={(event) => {
             const mode = event.target.value as EdoVisibility;

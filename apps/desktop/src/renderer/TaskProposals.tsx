@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useRef, useState } from "react";
 import type { TaskProposal, WorkspacePerson, WorkspaceTask } from "@yuksalish/contracts";
@@ -31,6 +32,7 @@ export function TaskProposals({ token, currentUserId, people, tasks, revision, f
   readonly onRefresh?: () => Promise<void>;
   readonly onOpenTask: (id: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [proposals, setProposals] = useState<readonly TaskProposal[]>([]);
   const [selectedId, setSelectedId] = useState(focusId ?? "");
   const [listOpen, setListOpen] = useState(false);
@@ -97,7 +99,7 @@ export function TaskProposals({ token, currentUserId, people, tasks, revision, f
     {compact ? <Button {...launcherFocusTarget} className="task-proposals-trigger" icon={iconOnly ? <ClipboardTask20Regular /> : undefined} title="Запросы на постановку задач" aria-label="Запросы" onClick={() => setListOpen(true)} aria-haspopup="dialog">{iconOnly ? null : "Запросы"}</Button> :
       <section className="record-section task-proposals" aria-label="Заявки на постановку задач">
         <details open={Boolean(focusId && proposals.some((item) => item.id === focusId))}>
-          <summary>Заявки на постановку · {pending.length} ожидают подтверждения</summary>
+          <summary>{interfaceMessage("Заявки на постановку · {0} ожидают подтверждения", [pending.length])}</summary>
           {proposalList}
         </details>
         {listError}
@@ -145,8 +147,8 @@ export function TaskProposals({ token, currentUserId, people, tasks, revision, f
             </RecordSection>
             <RecordSection title="Повторение">
               {selected.task.cycle ? <>
-                <p>{({ daily: "Дни", weekly: "Недели", monthly: "Месяцы", calendar: "Календарное правило" })[selected.task.cycle.scheduleKind]} · интервал {selected.task.cycle.interval}</p>
-                <p>Ближайший запуск: {selected.task.cycle.nextRunAt ? dateLabel(selected.task.cycle.nextRunAt) : "Рассчитается после одобрения"} · {selected.task.cycle.timezone ?? "Asia/Tashkent"}</p>
+                <p>{interfaceMessage("{0} · интервал {1}", [({ daily: "Дни", weekly: "Недели", monthly: "Месяцы", calendar: "Календарное правило" })[selected.task.cycle.scheduleKind], selected.task.cycle.interval])}</p>
+                <p>{interfaceMessage("Ближайший запуск: {0} · {1}", [selected.task.cycle.nextRunAt ? dateLabel(selected.task.cycle.nextRunAt) : "Рассчитается после одобрения", selected.task.cycle.timezone ?? "Asia/Tashkent"])}</p>
                 {selected.task.cycle.scheduleKind === "calendar" ? <p>{selected.task.cycle.calendarRule === "weekdays"
                   ? (selected.task.cycle.weekdays ?? []).map((day) => ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"][day]).join(", ")
                   : (selected.task.cycle.monthDays ?? []).join(", ")}</p> : null}
@@ -164,7 +166,7 @@ export function TaskProposals({ token, currentUserId, people, tasks, revision, f
           </div></div>
           <footer className="record-composer-footer">
             {error ? <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice> : null}
-            <span>{selected.decidedAt ? `Решение: ${dateLabel(selected.decidedAt)}` : "Пока не подтверждено, не учитывается в эффективности."}</span>
+            <span>{selected.decidedAt ? interfaceMessage("Решение: {0}", [dateLabel(selected.decidedAt)]) : "Пока не подтверждено, не учитывается в эффективности."}</span>
             <div>{selected.status === "pending" ? selected.authorUserId === currentUserId ? <>
               <Button disabled={busy || !reason.trim()} onClick={() => void decide("reject")}>Отклонить</Button>
               <Button appearance="primary" disabled={busy || Boolean(selected.importBatchId && (!review.assigneeId || (review.dueAt && (!Number.isFinite(Date.parse(review.dueAt)) || Date.parse(review.dueAt) <= now))))} onClick={() => void decide("approve")}>Подтвердить постановку</Button>
@@ -172,7 +174,7 @@ export function TaskProposals({ token, currentUserId, people, tasks, revision, f
             {selected.taskId && tasks.some((task) => task.id === selected.taskId) ? <Button onClick={() => { pendingTask.current = selected.taskId ?? undefined; setSelectedId(""); setListOpen(false); }}>Открыть задачу</Button> : null}</div>
           </footer>
         </div> : compact && listOpen ? <div className="record-composer">
-          <header className="record-composer-header"><div><h2>Запросы на постановку задач</h2><p>{pending.length} ожидают подтверждения</p></div><Button onClick={() => setListOpen(false)}>Закрыть запросы</Button></header>
+          <header className="record-composer-header"><div><h2>Запросы на постановку задач</h2><p>{interfaceMessage("{0} ожидают подтверждения", [pending.length])}</p></div><Button onClick={() => setListOpen(false)}>Закрыть запросы</Button></header>
           <div className="record-composer-body"><div className="record-composer-fields">{proposalList}{listError}</div></div>
         </div> : <div className="record-composer">
           <header className="record-composer-header"><h2>{loaded ? "Запрос недоступен" : "Открываем запрос"}</h2><Button onClick={() => setSelectedId("")}>Закрыть запрос</Button></header>

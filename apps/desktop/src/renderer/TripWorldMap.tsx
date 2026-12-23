@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useCallback, useEffect, useMemo, useRef, useState,
@@ -38,6 +39,7 @@ const plural = (count: number, one: string, few: string, many: string) => {
 const tripCount = (count: number) => `${count} ${plural(count, "поездка", "поездки", "поездок")}`;
 
 export function TripWorldMap({ requests, people, onOpenRequest, onClose }: TripWorldMapProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [index, setIndex] = useState<TripGeoIndex>();
   const [landPath, setLandPath] = useState("");
   const [error, setError] = useState("");
@@ -240,16 +242,16 @@ export function TripWorldMap({ requests, people, onOpenRequest, onClose }: TripW
         <p>Утверждённые поездки, доступные вам. Приближайте карту и открывайте место, чтобы увидеть участников и даты.</p></div>
     </header>
     <div className="trip-map-stats" aria-label="Сводка карты">
-      <span><strong>{filtered.length}</strong> {plural(filtered.length, "утверждённая поездка", "утверждённые поездки", "утверждённых поездок")}{filtersActive ? ` из ${approved.length}` : ""}</span>
-      <span><strong>{locations.length}</strong> {plural(locations.length, "место", "места", "мест")} на карте</span>
+      <span><strong>{filtered.length}</strong> {plural(filtered.length, "утверждённая поездка", "утверждённые поездки", "утверждённых поездок")}{filtersActive ? interfaceMessage(" из {0}", [approved.length]) : ""}</span>
+      <span><strong>{locations.length}</strong>{interfaceMessage(" {0} на карте", [plural(locations.length, "место", "места", "мест")])}</span>
       <Button ref={backButtonRef} icon={<ArrowLeft20Regular />} onClick={onClose}>К поездкам</Button>
-      {withoutPoint.length ? <span><strong>{withoutPoint.length}</strong> {plural(withoutPoint.length, "поездка", "поездки", "поездок")} без точной отметки</span> : null}
+      {withoutPoint.length ? <span><strong>{withoutPoint.length}</strong>{interfaceMessage(" {0} без точной отметки", [plural(withoutPoint.length, "поездка", "поездки", "поездок")])}</span> : null}
     </div>
     <div className="trip-map-filter-bar" role="group" aria-label="Фильтры поездок">
       <label>Сотрудник
         <select value={employeeFilter} onChange={(event) => { setEmployeeFilter(event.target.value); setSelectedId(""); setHoveredId(""); }}>
           <option value="">Все сотрудники</option>
-          {availablePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
+          {availablePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}
         </select>
       </label>
       <label>Период поездки
@@ -276,7 +278,7 @@ export function TripWorldMap({ requests, people, onOpenRequest, onClose }: TripW
         <div className="trip-map-controls" role="group" aria-label="Масштаб карты">
           <Button icon={<ZoomIn20Regular />} aria-label="Приблизить карту" disabled={viewport.zoom >= maxMapZoom} onClick={() => changeZoom(1.4)} />
           <Button icon={<ZoomOut20Regular />} aria-label="Отдалить карту" disabled={viewport.zoom <= minMapZoom} onClick={() => changeZoom(1 / 1.4)} />
-          <span className="trip-map-zoom-level" aria-label={`Масштаб ${viewport.zoom.toFixed(1)}`}>{viewport.zoom.toFixed(1)}×</span>
+          <span className="trip-map-zoom-level" aria-label={interfaceMessage("Масштаб {0}", [viewport.zoom.toFixed(1)])}>{viewport.zoom.toFixed(1)}×</span>
           <Button disabled={!locations.length} onClick={() => animateTo(fitTripMapPoints(locations.map(({ place }) => coordinate(place))), 360)}>Все места</Button>
           <Button onClick={() => animateTo(worldViewport, 360)}>Весь мир</Button>
         </div>

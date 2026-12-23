@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { AIReferentPacketFile, AIReferentPacketKind } from "@yuksalish/contracts";
@@ -46,6 +47,7 @@ export const AIReferentFiles = memo(function AIReferentFiles({ token, kind, owne
   readonly details?: readonly { readonly label: string; readonly value: string }[];
   readonly triggerLabel?: string;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<readonly AIReferentPacketFile[]>([]);
   const [loading, setLoading] = useState(false);
@@ -93,10 +95,10 @@ export const AIReferentFiles = memo(function AIReferentFiles({ token, kind, owne
             {!loading && !error && files.length === 0 ? <p>Робот ещё не передал файлы этого письма.</p> : null}
             {files.map((file) => <div className="ai-referent-file ai-referent-packet-file" key={`${file.source}:${file.id}`}>
               <Document20Regular aria-hidden="true" />
-              <span className="ai-referent-file-info"><strong>{file.name.split("/").at(-1)}</strong><small>{Math.max(1, Math.round(file.byteSize / 1024))} КБ · {formatRussianDateTime(new Date(file.createdAt))}</small></span>
+              <span className="ai-referent-file-info"><strong>{file.name.split("/").at(-1)}</strong><small>{interfaceMessage("{0} КБ · {1}", [Math.max(1, Math.round(file.byteSize / 1024)), formatRussianDateTime(new Date(file.createdAt))])}</small></span>
               <div className="ai-referent-packet-file-actions">
-                {fileViewerKind({ fileName: file.name, contentType: "" }) !== "unsupported" && <Button {...previewFocusTarget} disabled={busy} onClick={() => setPreview(file)} aria-label={`Открыть в Workspace: ${file.name.split("/").at(-1)}`}>Открыть в Workspace</Button>}
-                <Button disabled={busy} icon={<ArrowDownload20Regular />} aria-label={`Скачать ${file.name.split("/").at(-1)}`} onClick={() => void download(file)} />
+                {fileViewerKind({ fileName: file.name, contentType: "" }) !== "unsupported" && <Button {...previewFocusTarget} disabled={busy} onClick={() => setPreview(file)} aria-label={interfaceMessage("Открыть в Workspace: {0}", [file.name.split("/").at(-1)])}>Открыть в Workspace</Button>}
+                <Button disabled={busy} icon={<ArrowDownload20Regular />} aria-label={interfaceMessage("Скачать {0}", [file.name.split("/").at(-1)])} onClick={() => void download(file)} />
               </div>
             </div>)}
             <div className="ai-referent-detail-actions">

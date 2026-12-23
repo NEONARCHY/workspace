@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, DialogSurface } from "@fluentui/react-components";
@@ -80,6 +81,7 @@ function readableDate(value: string) {
 
 export function GrantsView({ token, currentUser, people, departments, canCreate, canAdmin,
   focusId, onOpenChat, renderGrantChat, onPreviewAttachment, onDownloadAttachment, dialogOnly = false, onDialogClose }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [grants, setGrants] = useState<readonly GrantSummary[]>([]);
   const [settings, setSettings] = useState<GrantSettings>();
   const [loading, setLoading] = useState(true);
@@ -253,7 +255,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
         {filters.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </WorkspaceSelect> : <div className="grants-filters ws2-segmented workspace-queue-filters workspace-segmented" role="group" aria-label="Фильтр грантов">
       {filters.map(([key, label]) => <Button key={key} aria-pressed={filter === key} appearance="subtle" onClick={() => setFilter(key)}>{label}</Button>)}
-    </div>}<span className="grants-count" aria-live="polite">Найдено: {visible.length}</span>{phoneLayout && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}</div><Input type="search" aria-label="Поиск заявок" value={query} onChange={event => setQuery(event.target.value)} placeholder="Название или сотрудник" /></div>
+    </div>}<span className="grants-count" aria-live="polite">{interfaceMessage("Найдено: {0}", [visible.length])}</span>{phoneLayout && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}</div><Input type="search" aria-label="Поиск заявок" value={query} onChange={event => setQuery(event.target.value)} placeholder="Название или сотрудник" /></div>
     {loading ? <p role="status">Загружаем заявки…</p> : <GrantRecords compact={phoneLayout} compactToolsTarget={mobileSortTarget} grants={visible} people={people} token={token} selectedId={selectedId} filterKey={`${filter}:${query}`} statusLabels={grantStatusLabels} now={now} onSelect={openDetail} />}
     </>}
 
@@ -269,7 +271,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
             <GrantParticipant person={people.find((person) => person.id === detail.assigneeId)} fallbackName={detail.historicalParticipantNames?.[detail.assigneeId]} label="Ответственный" token={token} size={48} />
             {detail.dueAt && <div className="grant-card-deadline"><Calendar24Regular aria-hidden="true" /><span><small>Срок</small><strong>{readableDate(detail.dueAt)}</strong></span></div>}
           </div><div className="grant-card-initiator"><GrantParticipant person={people.find((person) => person.id === detail.initiatorUserId)} label={historical ? "Внёс в реестр" : "Инициатор"} token={token} size={28} />
-            {detail.launchApprovedAt && <small>Запуск разрешён {readableDate(detail.launchApprovedAt)} · {name(detail.launchApprovedByUserId)}</small>}</div>
+            {detail.launchApprovedAt && <small>{interfaceMessage("Запуск разрешён {0} · {1}", [readableDate(detail.launchApprovedAt), name(detail.launchApprovedByUserId)])}</small>}</div>
           <div className="grant-card-co-assignees" aria-label="Соисполнители гранта"><span>Соисполнители</span><div className="grant-team-roster">
             {detail.coAssigneeIds.length ? detail.coAssigneeIds.map((id) => <GrantParticipant key={id} person={people.find((person) => person.id === id)} fallbackName={detail.historicalParticipantNames?.[id]} label="Соисполнитель" token={token} size={28} />) : <small>Не назначены</small>}
           </div></div></>}
@@ -309,7 +311,7 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
             </ol>}
             {["launch_review", "launch_revision"].includes(detail.status) && <WorkspaceNotice tone="info">Работа начнётся после разрешения председателя. До этого чек-лист и сдача результата недоступны.</WorkspaceNotice>}
             {detail.description && <section className="grant-section"><h3>{historical ? "Сведения о подаче" : "Описание и ожидаемый результат"}</h3><p className="grants-preserve">{detail.description}</p></section>}
-            {!historical && <section className="grant-section"><h3>Чек-лист · {detail.checklist.filter((item) => item.completed).length}/{detail.checklist.length}</h3>
+            {!historical && <section className="grant-section"><h3>{interfaceMessage("Чек-лист · {0}/{1}", [detail.checklist.filter((item) => item.completed).length, detail.checklist.length])}</h3>
               {detail.checklist.length ? <div className="grants-checklist">{detail.checklist.map((item) => <label key={item.id}>
                 <input type="checkbox" checked={item.completed} disabled={busy || !can("check")} onChange={(event) => act({ action: "check", itemId: item.id, completed: event.target.checked })} />
                 <span>{item.title}{item.completedByUserId && <small>{name(item.completedByUserId)}{item.completedAt ? ` · ${readableDate(item.completedAt)}` : ""}</small>}</span></label>)}</div> : <p>Пункты не добавлены.</p>}
@@ -370,8 +372,8 @@ export function GrantsView({ token, currentUser, people, departments, canCreate,
         });
       }}><header className="grants-dialog-header"><h2 id="grant-settings-title">Маршрут согласования грантов</h2></header>
         <div className="grants-dialog-body grants-form"><p>{settingsTarget ? settingsTarget.workflowVersion === 2 ? "Изменение сохранится в истории. После запуска председатель остаётся постановщиком; при смене председателя постановщик изменится явно. Проверка результата начнётся заново с заместителя." : "Изменение сохранится в истории этой заявки. Если результат уже проверяется, маршрут начнётся заново с постановщика." : "Изменения применяются к новым заявкам. В отправленных сохраняются назначенные согласующие и история."}</p>
-          <label><span>Руководитель *</span><select required value={leaderId} onChange={(event) => setLeaderId(event.target.value)}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
-          <label><span>Председатель *</span><select required value={chairId} onChange={(event) => setChairId(event.target.value)}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+          <label><span>Руководитель *</span><select required value={leaderId} onChange={(event) => setLeaderId(event.target.value)}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+          <label><span>Председатель *</span><select required value={chairId} onChange={(event) => setChairId(event.target.value)}><option value="">Выберите сотрудника</option>{activePeople.map((person) => <option translate="no" key={person.id} value={person.id}>{person.name}</option>)}</select></label>
           {settingsTarget && <label><span>Причина изменения *</span><textarea required minLength={3} maxLength={2000} value={settingsReason} onChange={(event) => setSettingsReason(event.target.value)} /></label>}
         </div><footer className="grants-dialog-footer">{actionError && <WorkspaceNotice tone="error" role="alert">{actionError}</WorkspaceNotice>}
           <div className="grants-actions"><Button type="button" disabled={busy} onClick={() => setSettingsOpen(false)}>Отмена</Button><Button type="submit" appearance="primary" disabled={busy || !leaderId || !chairId || leaderId === chairId || (Boolean(settingsTarget) && settingsReason.trim().length < 3)}>Сохранить маршрут</Button></div>

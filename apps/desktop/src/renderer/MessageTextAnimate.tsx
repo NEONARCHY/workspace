@@ -25,10 +25,10 @@ export function MessageTextAnimate({ children, entities, enabled, disabled, outg
 }) {
   const [active, setActive] = useState(enabled && !disabled);
   if (disabled && active) setActive(false);
-  if (entities?.length || (interactiveLinks && messageLinks(children, 1).length)) return !enabled || disabled || !active ? <RichMessageText text={children} entities={entities} interactiveLinks={interactiveLinks} />
-    : <motion.span className="message-text-word" initial={outgoing ? "show" : "hidden"} animate={outgoing ? "exit" : "show"} variants={item}
+  if (entities?.length || (interactiveLinks && messageLinks(children, 1).length)) return !enabled || disabled || !active ? <span translate="no"><RichMessageText text={children} entities={entities} interactiveLinks={interactiveLinks} /></span>
+    : <motion.span translate="no" className="message-text-word" initial={outgoing ? "show" : "hidden"} animate={outgoing ? "exit" : "show"} variants={item}
       onAnimationComplete={() => { setActive(false); onComplete?.(); }}><RichMessageText text={children} entities={entities} interactiveLinks={interactiveLinks} /></motion.span>;
-  if (!enabled || disabled || !active) return <>{children}</>;
+  if (!enabled || disabled || !active) return <span translate="no">{children}</span>;
   const segments = children.split(/(\s+)/u);
   const words = segments.filter(segment => segment && !/^\s+$/u.test(segment));
   // Bound the animated node count for 20,000-character messages; the remaining
@@ -42,7 +42,7 @@ export function MessageTextAnimate({ children, entities, enabled, disabled, outg
     show: { opacity: 1, transition: { staggerChildren: MESSAGE_TEXT_DURATION / Math.max(1, Math.min(words.length, 160)) } },
     exit: { opacity: 1, transition: { staggerChildren: MESSAGE_TEXT_DURATION / Math.max(1, Math.min(words.length, 160)), staggerDirection: -1 } },
   };
-  return <motion.span className="message-text-animate" data-text-animation={outgoing ? "exit" : "enter"}
+  return <motion.span translate="no" className="message-text-animate" data-text-animation={outgoing ? "exit" : "enter"}
     initial={outgoing ? "show" : "hidden"} animate={outgoing ? "exit" : "show"}
     variants={variants} onAnimationComplete={() => { setActive(false); onComplete?.(); }}>
     <span className="sr-only">{children}</span>

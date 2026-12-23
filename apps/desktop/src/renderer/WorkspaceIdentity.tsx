@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { Building20Regular, ChatHelp20Regular, ChevronDown16Regular, MailInbox20Regular, Mail20Regular, Person20Regular, PlugConnected20Regular, Settings20Regular, SignOut20Regular } from "@fluentui/react-icons";
 import { useState } from "react";
@@ -23,6 +24,7 @@ interface WorkspaceIdentityProps {
 }
 
 export function WorkspaceIdentity({ person, token, adminModeEnabled, ownerConsoleUrl, onProfile, onSupport, onLeadershipSuggestions, supportMode, supportIndicator, supportUnreadCount = 0, onSettings, onLogout }: WorkspaceIdentityProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   // Keep pending/error state when the profile popover closes and reopens.
   const adminMode = useAdministratorMode(token, adminModeEnabled === true);
@@ -35,16 +37,16 @@ export function WorkspaceIdentity({ person, token, adminModeEnabled, ownerConsol
       setOpen(data.open);
     }} positioning="below-end" withArrow>
       <PopoverTrigger disableButtonEnhancement>
-        <button className="workspace-identity-menu" type="button" aria-expanded={open} aria-label={`Открыть меню профиля: ${person.name}${supportIndicator ? `. Есть ${supportUnreadCount || 1} ${supportIndicator === "negative" ? "отклонённых" : "новых"} ответов по обращениям` : ""}`}>
+        <button className="workspace-identity-menu" type="button" aria-expanded={open} aria-label={interfaceMessage("Открыть меню профиля: {0}{1}", [person.name, supportIndicator ? interfaceMessage(". Есть {0} {1} ответов по обращениям", [supportUnreadCount || 1, supportIndicator === "negative" ? "отклонённых" : "новых"]) : ""])}>
           <ProfileAvatar person={person} token={token} size={40} />
-          <span className="workspace-identity-name">{person.name}</span>
+          <span translate="no" className="workspace-identity-name">{person.name}</span>
           {supportIndicator ? <i className={`identity-support-indicator tone-${supportIndicator}`} title={supportIndicator === "negative" ? "Есть отклонённое обращение" : "Есть новый ответ по обращению"} /> : null}
           <ChevronDown16Regular />
         </button>
       </PopoverTrigger>
       <PopoverSurface className={`identity-popover${open ? "" : " is-closed"}`}>
         {open ? <>
-        <div className="identity-popover-profile"><span className="identity-popover-avatar"><ProfileAvatar person={person} token={token} size={48} /></span><span><h3>{person.name}</h3><p>{person.jobTitle ?? person.role}</p></span></div>
+        <div className="identity-popover-profile"><span className="identity-popover-avatar"><ProfileAvatar person={person} token={token} size={48} /></span><span><h3 translate="no">{person.name}</h3><p>{person.jobTitle ?? person.role}</p></span></div>
         <div className="identity-popover-actions">
           {onProfile ? <Button appearance="subtle" icon={<Person20Regular />} onClick={() => close(onProfile)}>Профиль сотрудника</Button> : null}
           <Button appearance="subtle" icon={supportMode === "inbox" ? <MailInbox20Regular /> : <ChatHelp20Regular />} onClick={() => close(onSupport)}>
@@ -73,11 +75,12 @@ export function ConnectionIndicator({ detail, error, updateAvailable = false, on
   onSwitchNetwork?: () => void;
   switchingNetwork?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   return <>
     <Popover open={popoverOpen} onOpenChange={(_event, data) => setPopoverOpen(data.open)} positioning="below-end">
-      <PopoverTrigger disableButtonEnhancement><button type="button" className={`connection-indicator ${error ? "has-error" : ""}`} aria-label={`Подключение: ${detail}`} title={`Подключение: ${detail}`} aria-expanded={popoverOpen}><PlugConnected20Regular aria-hidden="true" /><i aria-hidden="true" /><span>{detail}</span></button></PopoverTrigger>
+      <PopoverTrigger disableButtonEnhancement><button type="button" className={`connection-indicator ${error ? "has-error" : ""}`} aria-label={interfaceMessage("Подключение: {0}", [detail])} title={interfaceMessage("Подключение: {0}", [detail])} aria-expanded={popoverOpen}><PlugConnected20Regular aria-hidden="true" /><i aria-hidden="true" /><span>{detail}</span></button></PopoverTrigger>
       <PopoverSurface className="connection-popover">
         <strong>Связь с рабочим сервером</strong><p>{detail}</p>
         <small>Изменения появляются в рабочем пространстве после подтверждения сервером.</small>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LeaveDecision, LeaveHrDecisionInput, LeaveRequest, LeaveTenureRule, WorkspacePerson } from "@yuksalish/contracts";
@@ -111,6 +112,7 @@ function formFor(item: LeaveRequest, people: readonly WorkspacePerson[], deputyI
 }
 
 export function LeaveView({ token, people, currentUserId, canCreate, focusRequestId, dialogOnly = false, onDialogClose }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [dialogOpen, setDialogOpen] = useState(true);
   const dialogSurface = useRef<HTMLDivElement>(null);
   const [requests, setRequests] = useState<readonly LeaveRequest[]>([]);
@@ -340,7 +342,7 @@ export function LeaveView({ token, people, currentUserId, canCreate, focusReques
             <Button disabled={busy} onClick={() => { setShowCreate(false); setEditing(false); }}>Отмена</Button></div>
         </div> : selected ? <div className="leave-card">
           <div className="leave-detail-heading"><div><span className="leave-eyebrow">{selected.statusLabel}</span>
-            <h2>{peopleById.get(selected.requesterUserId)?.name ?? "Заявление"}</h2><p>Предполагаемая дата: {formatDate(selected.requestedStartsOn)} · Подано {formatDate(selected.createdAt.slice(0, 10))}</p></div>
+            <h2>{peopleById.get(selected.requesterUserId)?.name ?? "Заявление"}</h2><p>{interfaceMessage("Предполагаемая дата: {0} · Подано {1}", [formatDate(selected.requestedStartsOn), formatDate(selected.createdAt.slice(0, 10))])}</p></div>
             <Button icon={<DocumentPdf20Regular />} onClick={() => setDocument({ requestId: selected.id, kind: "application" })}>Заявление PDF</Button></div>
           <div className="leave-paper"><h3>Заявление сотрудника</h3><p>{selected.applicationText}</p></div>
           {selected.canRevise ? <div className="leave-actions"><Button disabled={busy} onClick={() => {
@@ -349,23 +351,23 @@ export function LeaveView({ token, people, currentUserId, canCreate, focusReques
           }}>Исправить заявление</Button></div> : null}
           {selected.startsOn ? <div className="leave-summary"><div><span>Отпуск</span><strong>{formatDate(selected.startsOn)} — {formatDate(selected.endsOn)}</strong></div>
             <div><span>Рабочий период</span><strong>{formatDate(selected.workYearStartsOn)} — {formatDate(selected.workYearEndsOn)}</strong></div>
-            <div><span>Приказ</span><strong>{selected.orderNumber}-сон а/ф · {selected.calendarDays} календ. дней</strong></div>
-            {selected.tenureAdditionalDays ? <div><span>За стаж в организации</span><strong>+{selected.tenureAdditionalDays} дн. · приём {formatDate(selected.organizationEmploymentDate)}</strong></div> : null}
+            <div><span>Приказ</span><strong>{interfaceMessage("{0}-сон а/ф · {1} календ. дней", [(selected.orderNumber) ?? "", (selected.calendarDays) ?? ""])}</strong></div>
+            {selected.tenureAdditionalDays ? <div><span>За стаж в организации</span><strong>{interfaceMessage("+{0} дн. · приём {1}", [selected.tenureAdditionalDays, formatDate(selected.organizationEmploymentDate)])}</strong></div> : null}
             <div><span>Выход на работу</span><strong>{formatDate(selected.returnOn)}</strong></div></div> : null}
           {selected.canReviewHr ? <div className="leave-review"><h3>Проверка кадровой службы</h3>
             <p>Уточните реквизиты, проверьте и при необходимости исправьте заявление. Проект приказа можно открыть до передачи заместителю.</p>
             {formRevision !== selected.updatedAt ? <WorkspaceNotice tone="warning">Заявление изменилось после открытия формы. Ваш ввод сохранён, но перед отправкой выберите заявление в списке заново и проверьте актуальную версию.</WorkspaceNotice> : null}
             <div className="leave-tenure"><strong>Дополнительные дни за стаж только в нашей организации</strong>
-              <p>Дата приёма по HR-профилю: {formatDate(selected.organizationEmploymentDate)}. На дату начала отпуска положено {eligibleDays} дн. Общий трудовой стаж не используется.{!selected.organizationEmploymentDate ? " Для допдней сначала укажите дату приёма в разделе HR." : ""}</p>
+              <p>{interfaceMessage("Дата приёма по HR-профилю: {0}. На дату начала отпуска положено {1} дн. Общий трудовой стаж не используется.{2}", [formatDate(selected.organizationEmploymentDate), eligibleDays, !selected.organizationEmploymentDate ? " Для допдней сначала укажите дату приёма в разделе HR." : ""])}</p>
               <Field label="Добавить дней по стажу"><select aria-label="Добавить дней по стажу" value={hrForm.tenureAdditionalDays}
                 onChange={(event) => setHrForm((current) => ({ ...current, tenureAdditionalDays: event.target.value }))}>
-                <option value="0">0 дней</option>{eligibleDays ? <option value={eligibleDays}>{eligibleDays} дней</option> : null}
+                <option value="0">0 дней</option>{eligibleDays ? <option value={eligibleDays}>{interfaceMessage("{0} дней", [eligibleDays])}</option> : null}
               </select></Field>
               {context?.canEditTenureRules ? <div className="leave-actions"><Button aria-expanded={rulesOpen} onClick={() => { setRulesOpen(!rulesOpen); setRuleDraft([...tenureRules]); }}>Настроить пороги стажа</Button></div> : null}
               {rulesOpen ? <div className="leave-rules" aria-label="Пороги стажа">{tenureRules.map((rule, index) => <div className="leave-rule-row" key={index}>
-                <Field label={`Более лет · порог ${index + 1}`}><Input type="number" min="0" max="50" value={String(rule.afterYears)} onChange={(_, data) => setRuleDraft(tenureRules.map((entry, i) => i === index ? { ...entry, afterYears: Number(data.value) } : entry))} /></Field>
-                <Field label={`Дополнительных дней · порог ${index + 1}`}><Input type="number" min="1" max="30" value={String(rule.extraDays)} onChange={(_, data) => setRuleDraft(tenureRules.map((entry, i) => i === index ? { ...entry, extraDays: Number(data.value) } : entry))} /></Field>
-                <Button disabled={tenureRules.length <= 1} aria-label={`Убрать порог ${index + 1}`} onClick={() => setRuleDraft(tenureRules.filter((_, i) => i !== index))}>Убрать порог</Button>
+                <Field label={interfaceMessage("Более лет · порог {0}", [index + 1])}><Input type="number" min="0" max="50" value={String(rule.afterYears)} onChange={(_, data) => setRuleDraft(tenureRules.map((entry, i) => i === index ? { ...entry, afterYears: Number(data.value) } : entry))} /></Field>
+                <Field label={interfaceMessage("Дополнительных дней · порог {0}", [index + 1])}><Input type="number" min="1" max="30" value={String(rule.extraDays)} onChange={(_, data) => setRuleDraft(tenureRules.map((entry, i) => i === index ? { ...entry, extraDays: Number(data.value) } : entry))} /></Field>
+                <Button disabled={tenureRules.length <= 1} aria-label={interfaceMessage("Убрать порог {0}", [index + 1])} onClick={() => setRuleDraft(tenureRules.filter((_, i) => i !== index))}>Убрать порог</Button>
               </div>)}<div className="leave-actions"><Button disabled={tenureRules.length >= 10} onClick={() => setRuleDraft([...tenureRules, { afterYears: (tenureRules.at(-1)?.afterYears ?? 0) + 5, extraDays: (tenureRules.at(-1)?.extraDays ?? 0) + 2 }])}>Добавить порог</Button>
                 <Button appearance="primary" disabled={busy} onClick={() => void saveRules()}>Сохранить пороги</Button></div></div> : null}
             </div>
@@ -375,7 +377,7 @@ export function LeaveView({ token, people, currentUserId, canCreate, focusReques
             </Field>)}</div>
             <p>«Календарных дней» — итог с учётом дополнительных дней; «дней для расчёта» кадровик уточняет отдельно.</p>
             <h4>Текст приказа</h4><p>Оставьте пункты пустыми для текста по образцу либо исправьте нужный пункт без номера «1.»/«2.»/«3.». Даты и дни в исправленном тексте проверьте перед передачей.</p>
-            {([1, 2, 3] as const).map((number) => <Field key={number} label={`Пункт ${number} (необязательно)`}>
+            {([1, 2, 3] as const).map((number) => <Field key={number} label={interfaceMessage("Пункт {0} (необязательно)", [number])}>
               <Textarea rows={3} value={hrForm[`orderClause${number}`]} onChange={(_, data) => setHrForm((current) => ({ ...current, [`orderClause${number}`]: data.value }))} />
             </Field>)}
             <div className="leave-actions"><Button disabled={busy} onClick={() => void previewHrOrder()}>Посмотреть проект приказа PDF</Button></div>

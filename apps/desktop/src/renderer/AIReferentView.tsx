@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from "react";
@@ -206,7 +207,7 @@ function formPayload(form: LetterForm, draftOrganization: string): AIReferentLet
 }
 
 function dateTime(value: string): string {
-  return russianDateTimeFormatter({
+  return workspaceDateTimeFormatter({
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -216,6 +217,7 @@ function dateTime(value: string): string {
 }
 
 export function AIReferentView({ token, people, canCreate, canAdmin = false, preferOutgoing = false, focusRequestId, focusIncomingId, focusRevision, onPreviewAttachment, dialogOnly = false, onDialogClose }: AIReferentViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [letterPreview, setLetterPreview] = useState<{ readonly ownerId: string; readonly file: AIReferentPacketFile }>();
   const letterPreviewFocusTarget = useRestoreFocusTarget();
   const [localPreview, setLocalPreview] = useState<File>();
@@ -662,7 +664,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
       </header>
 
       {readOnly ? <WorkspaceNotice tone="info" className="ai-referent-readonly" role="status">
-        {authorityError ? `Режим только для просмотра: ${authorityError}` : authority?.detail || "Проверяем связь с роботом. Пока изменения недоступны."}
+        {authorityError ? interfaceMessage("Режим только для просмотра: {0}", [authorityError]) : authority?.detail || "Проверяем связь с роботом. Пока изменения недоступны."}
       </WorkspaceNotice> : null}
 
       {(registerKind !== "incoming" || visibility || visibilityError) && <div className="ai-referent-register-bar">
@@ -758,7 +760,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
       </div>
 
       <div className="ai-referent-list-bar">
-        <span className="ai-referent-list-count">{registry ? `Найдено ${registry.totalCount}` : loading ? "Загружаем письма…" : "—"}</span>
+        <span className="ai-referent-list-count">{registry ? interfaceMessage("Найдено {0}", [registry.totalCount]) : loading ? "Загружаем письма…" : "—"}</span>
         <AIReferentPagination label="Страницы исходящих писем" page={page} loading={loading}
           hasNext={(registry?.letters.length ?? 0) >= 50} onPageChange={setPage} />
       </div>
@@ -794,7 +796,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                 {letter.mailingRecipients && letter.status === "failed" && letter.finalPdfFileId ? "Завершено с исключениями" : statusLabels[letter.status]}
               </span>
               <span className="ai-referent-row-main">
-                <strong>{letter.subject}</strong>
+                <strong translate="no">{letter.subject}</strong>
                 <small>{letter.workflowKind === "sign_only" ? "Без отправки адресату · каждая страница — отдельный PDF" : letter.recipientOrganization}</small>
               </span>
               <span className="ai-referent-row-person">
@@ -859,10 +861,10 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   } : undefined}
                 /> : null}
                 <div className="ai-referent-form-grid">
-                  <div className="ai-referent-select-field"><span id="referent-reviewer-label">Согласующий</span><Select aria-labelledby="referent-reviewer-label" disabled={busy || reviewersLoading || Boolean(reviewersError)} value={form.reviewerUserId} onChange={(event) => setForm((current) => ({ ...current, reviewerUserId: event.target.value, finalReviewerUserId: "" }))}><option value="">{reviewersLoading ? "Загружаем согласующих…" : "Не назначен"}</option>{reviewers.map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</Select></div>
+                  <div className="ai-referent-select-field"><span id="referent-reviewer-label">Согласующий</span><Select aria-labelledby="referent-reviewer-label" disabled={busy || reviewersLoading || Boolean(reviewersError)} value={form.reviewerUserId} onChange={(event) => setForm((current) => ({ ...current, reviewerUserId: event.target.value, finalReviewerUserId: "" }))}><option value="">{reviewersLoading ? "Загружаем согласующих…" : "Не назначен"}</option>{reviewers.map((person) => <option translate="no" value={person.id} key={person.id}>{person.name}</option>)}</Select></div>
                 </div>
                 {reviewersError || (!reviewersLoading && reviewers.length === 0) ? <WorkspaceNotice tone="warning" className="ai-referent-preflight" role="alert" actions={<><Button disabled={reviewersLoading} onClick={() => setReviewersAttempt((attempt) => attempt + 1)}>Обновить согласующих</Button></>}><span>{reviewersError || "Нет доступных согласующих. Попросите администратора проверить их настройки."}</span></WorkspaceNotice> : null}
-                {form.workflowKind === "delivery" && boburId && form.reviewerUserId === boburId ? <div className="ai-referent-select-field"><span id="referent-preliminary-label">Предварительный согласующий — до Бобура · обязательно</span><Select aria-labelledby="referent-preliminary-label" required value={form.finalReviewerUserId} onChange={(event) => setForm((current) => ({ ...current, finalReviewerUserId: event.target.value }))}><option value="" disabled>Выберите предварительного согласующего</option>{reviewers.filter((person) => person.id !== boburId).map((person) => <option value={person.id} key={person.id}>{person.name}</option>)}</Select></div> : null}
+                {form.workflowKind === "delivery" && boburId && form.reviewerUserId === boburId ? <div className="ai-referent-select-field"><span id="referent-preliminary-label">Предварительный согласующий — до Бобура · обязательно</span><Select aria-labelledby="referent-preliminary-label" required value={form.finalReviewerUserId} onChange={(event) => setForm((current) => ({ ...current, finalReviewerUserId: event.target.value }))}><option value="" disabled>Выберите предварительного согласующего</option>{reviewers.filter((person) => person.id !== boburId).map((person) => <option translate="no" value={person.id} key={person.id}>{person.name}</option>)}</Select></div> : null}
                 <label>Служебная заметка<Textarea resize="vertical" value={form.note} onChange={(_e, d) => setForm((current) => ({ ...current, note: d.value }))} /></label>
                 <WorkspaceFileDropzone
                   label="Основной документ"
@@ -878,13 +880,13 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   onFiles={(files) => selectDocument(files[0])}
                 />
                 {form.file ? <ul className="ai-referent-attachments" aria-label="Выбранное письмо"><li>
-                  <Button appearance="subtle" className="ai-referent-file-name" title={form.file.name} disabled={busy} onClick={() => setLocalPreview(form.file)} aria-label={`Открыть выбранное письмо ${form.file.name}`}>{form.file.name}</Button>
-                  <Button appearance="subtle" icon={<Open20Regular />} disabled={busy} onClick={() => setLocalPreview(form.file)} aria-label={`Просмотреть выбранное письмо ${form.file.name}`} />
+                  <Button appearance="subtle" className="ai-referent-file-name" title={form.file.name} disabled={busy} onClick={() => setLocalPreview(form.file)} aria-label={interfaceMessage("Открыть выбранное письмо {0}", [form.file.name])}>{form.file.name}</Button>
+                  <Button appearance="subtle" icon={<Open20Regular />} disabled={busy} onClick={() => setLocalPreview(form.file)} aria-label={interfaceMessage("Просмотреть выбранное письмо {0}", [form.file.name])} />
                 </li></ul> : null}
                 {savedPrimary ? <ul className="ai-referent-attachments" aria-label="Сохранённое письмо"><li>
                   <span title={savedPrimary.fileName}>{savedPrimary.fileName}<small>{form.file ? "Будет заменено выбранным DOCX после сохранения." : "Прикреплено к черновику — повторная загрузка не нужна."}</small></span>
-                  {onPreviewAttachment && <Button disabled={busy} onClick={() => onPreviewAttachment(savedPrimary)} aria-label={`Открыть ${savedPrimary.fileName}`}>Открыть</Button>}
-                  <Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(savedPrimary.id, savedPrimary.fileName)} aria-label={`Скачать ${savedPrimary.fileName}`}>Скачать</Button>
+                  {onPreviewAttachment && <Button disabled={busy} onClick={() => onPreviewAttachment(savedPrimary)} aria-label={interfaceMessage("Открыть {0}", [savedPrimary.fileName])}>Открыть</Button>}
+                  <Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(savedPrimary.id, savedPrimary.fileName)} aria-label={interfaceMessage("Скачать {0}", [savedPrimary.fileName])}>Скачать</Button>
                 </li></ul> : null}
                 {form.file ? <WorkspaceNotice className="ai-referent-preflight" role="status" aria-live="polite"
                   tone={activeCheck?.error || activeCheck?.result?.status === "failed" ? "error" : checkingFile ? "info" : formSignatureMismatch ? "warning" : "success"}
@@ -904,13 +906,13 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   onFiles={(files) => setForm((current) => ({ ...current, additionalFiles: [...(current.additionalFiles ?? []), ...files] }))}
                 />{savedAdditional.length ? <ul className="ai-referent-attachments" aria-label="Сохранённые вложения">{savedAdditional.map((attachment) => <li key={attachment.id}>
                   <span title={attachment.fileName}>{attachment.fileName}<small>Прикреплено к черновику</small></span>
-                  {onPreviewAttachment && <Button disabled={busy} onClick={() => onPreviewAttachment(attachment)} aria-label={`Открыть ${attachment.fileName}`}>Открыть</Button>}
-                  <Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(attachment.id, attachment.fileName)} aria-label={`Скачать ${attachment.fileName}`}>Скачать</Button>
+                  {onPreviewAttachment && <Button disabled={busy} onClick={() => onPreviewAttachment(attachment)} aria-label={interfaceMessage("Открыть {0}", [attachment.fileName])}>Открыть</Button>}
+                  <Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(attachment.id, attachment.fileName)} aria-label={interfaceMessage("Скачать {0}", [attachment.fileName])}>Скачать</Button>
                 </li>)}</ul> : null}{selectedAdditionalFiles.length ? <ul className="ai-referent-attachments" aria-label="Добавленные вложения">{selectedAdditionalFiles.map((file, index) => <li key={`${file.name}-${file.lastModified}-${index}`}>
-                  <Button appearance="subtle" className="ai-referent-file-name" title={file.name} disabled={busy} onClick={() => setLocalPreview(file)} aria-label={`Открыть выбранное вложение ${file.name}`}>{file.name}</Button>
-                  <Button appearance="subtle" icon={<Open20Regular />} disabled={busy} onClick={() => setLocalPreview(file)} aria-label={`Просмотреть выбранное вложение ${file.name}`} />
-                  <label className="ai-referent-attachment-action">Заменить<input type="file" disabled={busy} aria-label={`Заменить вложение ${file.name}`} onChange={(event) => { const replacement = event.currentTarget.files?.[0]; if (replacement) setForm((current) => ({ ...current, additionalFiles: (current.additionalFiles ?? []).map((item, position) => position === index ? replacement : item) })); event.currentTarget.value = ""; }} /></label>
-                  <button type="button" disabled={busy} onClick={() => setForm((current) => ({ ...current, additionalFiles: (current.additionalFiles ?? []).filter((_, position) => position !== index) }))} aria-label={`Удалить вложение ${file.name}`}>Удалить</button>
+                  <Button appearance="subtle" className="ai-referent-file-name" title={file.name} disabled={busy} onClick={() => setLocalPreview(file)} aria-label={interfaceMessage("Открыть выбранное вложение {0}", [file.name])}>{file.name}</Button>
+                  <Button appearance="subtle" icon={<Open20Regular />} disabled={busy} onClick={() => setLocalPreview(file)} aria-label={interfaceMessage("Просмотреть выбранное вложение {0}", [file.name])} />
+                  <label className="ai-referent-attachment-action">Заменить<input type="file" disabled={busy} aria-label={interfaceMessage("Заменить вложение {0}", [file.name])} onChange={(event) => { const replacement = event.currentTarget.files?.[0]; if (replacement) setForm((current) => ({ ...current, additionalFiles: (current.additionalFiles ?? []).map((item, position) => position === index ? replacement : item) })); event.currentTarget.value = ""; }} /></label>
+                  <button type="button" disabled={busy} onClick={() => setForm((current) => ({ ...current, additionalFiles: (current.additionalFiles ?? []).filter((_, position) => position !== index) }))} aria-label={interfaceMessage("Удалить вложение {0}", [file.name])}>Удалить</button>
                 </li>)}</ul> : null}</> : null}
               </div>
             </DialogContent>
@@ -940,21 +942,21 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
               </DialogTitle>
               <DialogContent className="ai-referent-detail-content">
                 {readOnly ? <WorkspaceNotice tone="info" className="ai-referent-readonly" role="status">
-                  {authorityError ? `Режим только для просмотра: ${authorityError}` : authority?.detail || "Проверяем связь с роботом. Пока изменения недоступны."}
+                  {authorityError ? interfaceMessage("Режим только для просмотра: {0}", [authorityError]) : authority?.detail || "Проверяем связь с роботом. Пока изменения недоступны."}
                 </WorkspaceNotice> : null}
                 <div className="ai-referent-detail-status">
                   <span className={`ai-referent-status status-${selected.status}`}>{selected.mailingRecipients && selected.status === "failed" && selected.finalPdfFileId ? "Завершено с исключениями" : statusLabels[selected.status]}</span>
                   <span>{selected.mailingRecipients ? "Рассылка" : selected.workflowKind === "sign_only" ? "Только подпись · без доставки" : selected.route === "exat" ? "E-XAT" : "Webmail"}</span>
-                  <span>Источник: {selected.source === "telegram" ? "Telegram" : selected.source === "import" ? "Архив" : "Workspace"}</span>
+                  <span>{interfaceMessage("Источник: {0}", [selected.source === "telegram" ? "Telegram" : selected.source === "import" ? "Архив" : "Workspace"])}</span>
                 </div>
                 {selected.documentCheck && selected.canEdit && !selected.submissionBlockReason && selected.documentCheck.status !== "passed" ? <WorkspaceNotice tone="warning" className="ai-referent-preflight" role="status">{selected.documentCheck.detail || "Робот проверяет DOCX. Согласование станет доступно после успешной проверки."}</WorkspaceNotice> : null}
                 {selected.canEdit && selected.submissionBlockReason ? <WorkspaceNotice tone="warning" className="ai-referent-preflight" role="status">{selected.submissionBlockReason}</WorkspaceNotice> : null}
                 <SlidingSegmented className="ai-referent-detail-tabs" role="tablist" aria-label="Разделы письма">
-                  {([ ["overview", "Обзор"], ["files", `Документы · ${visibleDocumentCount}`], ["history", `История · ${selected.events.length}`] ] as const).map(([key, label]) =>
+                  {([ ["overview", "Обзор"], ["files", interfaceMessage("Документы · {0}", [visibleDocumentCount])], ["history", interfaceMessage("История · {0}", [selected.events.length])] ] as const).map(([key, label]) =>
                     <button type="button" role="tab" key={key} aria-selected={detailTab === key} className={detailTab === key ? "active" : ""} onClick={() => setDetailTab(key)}>{label}</button>)}
                 </SlidingSegmented>
                 {detailTab === "overview" ? <>
-                {selected.finalPdfFileId ? <section className="ai-referent-detail-card"><h3>Письмо · подписанный PDF</h3><p>Это актуальная версия письма. Вложения доступны в пакете документов.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => void showFinalPdf(selected, "preview")}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void showFinalPdf(selected, "download")}>Скачать подписанное письмо</Button></section> : primaryDocument ? <section className="ai-referent-detail-card"><h3>Письмо · {primaryDocument.fileName}</h3><p>Пока письмо не подписано, доступен исходный документ. После подписи его заменит PDF.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => setLetterPreview({ ownerId: selected.id, file: { id: primaryDocument.id, name: primaryDocument.fileName, byteSize: primaryDocument.byteSize, sha256: primaryDocument.sha256, createdAt: primaryDocument.createdAt, source: "attachment" } })}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(primaryDocument.id, primaryDocument.fileName)}>Скачать письмо</Button></section> : null}
+                {selected.finalPdfFileId ? <section className="ai-referent-detail-card"><h3>Письмо · подписанный PDF</h3><p>Это актуальная версия письма. Вложения доступны в пакете документов.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => void showFinalPdf(selected, "preview")}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void showFinalPdf(selected, "download")}>Скачать подписанное письмо</Button></section> : primaryDocument ? <section className="ai-referent-detail-card"><h3>{interfaceMessage("Письмо · {0}", [primaryDocument.fileName])}</h3><p>Пока письмо не подписано, доступен исходный документ. После подписи его заменит PDF.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => setLetterPreview({ ownerId: selected.id, file: { id: primaryDocument.id, name: primaryDocument.fileName, byteSize: primaryDocument.byteSize, sha256: primaryDocument.sha256, createdAt: primaryDocument.createdAt, source: "attachment" } })}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(primaryDocument.id, primaryDocument.fileName)}>Скачать письмо</Button></section> : null}
                 {selected.mailingRecipients ? <AIReferentMailingResults
                   key={selected.id}
                   recipients={selected.mailingRecipients}
@@ -1067,7 +1069,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                     <p id="ai-referent-return-hint">Укажите причину возврата: не менее 3 символов или голосовой комментарий. Автор получит письмо на доработку, после исправления согласование начнётся заново.</p>
                     <label className="ai-referent-decision-comment">Причина возврата на доработку<Textarea autoFocus value={decisionComment} disabled={busy} maxLength={2000} aria-describedby="ai-referent-return-hint" onChange={(_e, d) => setDecisionComment(d.value)} /></label>
                   </> : <>
-                  <p>{confirmAction === "stop_mailing" ? "Остановить отправки, которые ещё стоят в очереди?" : confirmAction === "release_delivery" ? "Подтвердить итоговый PDF, приложения и список адресатов для отправки референтом?" : confirmAction === "send" && selected.mailingRecipients ? "Поставить в очередь отдельную отправку каждому адресату утверждённого списка?" : confirmAction === "reject" ? "Отклонить письмо окончательно? Согласование завершится без отправки и возврата на доработку. Автор получит уведомление с указанной причиной." : confirmAction === "retry_failed_delivery" ? `Повторить подготовку отправки письма ${selected.displayNumber ?? ""} для ${selected.recipientOrganization} (${selected.recipientAddress}) без нового согласования? Проверка: ${decisionComment.trim().replace(/[.!?]+$/, "")}. Если подписанный PDF уже готов и на ПК референта включена отправка, робот может отправить письмо адресату. При неизвестном результате повтор будет запрещён.` : confirmAction === "send" ? "Робот отправит письмо внешнему получателю. Подтверждаете?" : confirmAction === "prepare_replacement" ? "Применить замену без повторного согласования? Номер сохранится. Готовый PDF используется как есть — проверьте подпись и содержимое." : confirmAction === "replace_document" ? "Робот закроет подготовленное окно. Затем вы сможете заменить документ без повторного согласования." : confirmAction === "mark_sent" ? "Подтверждаете, что письмо уже отправлено вручную? Робот запишет результат без повторной отправки." : "Подтвердите изменение состояния письма."}</p>
+                  <p>{confirmAction === "stop_mailing" ? "Остановить отправки, которые ещё стоят в очереди?" : confirmAction === "release_delivery" ? "Подтвердить итоговый PDF, приложения и список адресатов для отправки референтом?" : confirmAction === "send" && selected.mailingRecipients ? "Поставить в очередь отдельную отправку каждому адресату утверждённого списка?" : confirmAction === "reject" ? "Отклонить письмо окончательно? Согласование завершится без отправки и возврата на доработку. Автор получит уведомление с указанной причиной." : confirmAction === "retry_failed_delivery" ? interfaceMessage("Повторить подготовку отправки письма {0} для {1} ({2}) без нового согласования? Проверка: {3}. Если подписанный PDF уже готов и на ПК референта включена отправка, робот может отправить письмо адресату. При неизвестном результате повтор будет запрещён.", [selected.displayNumber ?? "", selected.recipientOrganization, selected.recipientAddress, decisionComment.trim().replace(/[.!?]+$/, "")]) : confirmAction === "send" ? "Робот отправит письмо внешнему получателю. Подтверждаете?" : confirmAction === "prepare_replacement" ? "Применить замену без повторного согласования? Номер сохранится. Готовый PDF используется как есть — проверьте подпись и содержимое." : confirmAction === "replace_document" ? "Робот закроет подготовленное окно. Затем вы сможете заменить документ без повторного согласования." : confirmAction === "mark_sent" ? "Подтверждаете, что письмо уже отправлено вручную? Робот запишет результат без повторной отправки." : "Подтвердите изменение состояния письма."}</p>
                   </>}
                   <div className={confirmAction === "return_for_revision" ? "ai-referent-return-actions" : undefined}>
                   <Button appearance="primary" disabled={busy || (confirmAction === "return_for_revision" && decisionComment.trim().length < 3 && !selectedAudio) || (confirmAction === "reject" && decisionComment.trim().length < 3) || (confirmAction === "retry_failed_delivery" && decisionComment.trim().length < 12)} onClick={() => void act(selected, confirmAction)}>{confirmAction === "return_for_revision" ? "Подтвердить возврат" : "Подтвердить"}</Button><Button disabled={busy} onClick={() => { setConfirmAction(undefined); if (confirmAction === "return_for_revision") returnActionRef.current?.focus(); }}>Отмена</Button>

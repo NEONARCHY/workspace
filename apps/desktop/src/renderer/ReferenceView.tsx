@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Button, DialogSurface } from "@fluentui/react-components";
@@ -104,6 +105,7 @@ function ReferenceField({ label, value, onChange, required = false, multiline = 
 }
 
 export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [tab, setTab] = useState<Tab>("profile");
   const [directory, setDirectory] = useState<ReferenceDirectory>();
   const [loading, setLoading] = useState(true);
@@ -217,9 +219,9 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
     templates: searchIndex.templates.filter(({ item, text }) => (showArchived || !item.archived) && (canEdit || item.versions.length > 0) && text.includes(search)).map(({ item }) => item),
   }), [searchIndex, search, showArchived, canEdit]);
   const editorTitle = editor?.kind === "profile" ? "Реквизиты «Юксалиш»"
-    : editor?.kind === "partner" ? `${editor.original ? "Изменить" : "Добавить"} организацию`
-      : editor?.kind === "expert" ? `${editor.original ? "Изменить" : "Добавить"} эксперта`
-        : `${editor?.original ? "Изменить" : "Добавить"} шаблон`;
+    : editor?.kind === "partner" ? (editor.original ? "Изменить организацию" : "Добавить организацию")
+      : editor?.kind === "expert" ? (editor.original ? "Изменить эксперта" : "Добавить эксперта")
+        : (editor?.original ? "Изменить шаблон" : "Добавить шаблон");
   const previewSource: FileViewerSource | undefined = preview ? {
     id: preview.version.id, fileName: preview.version.fileName,
     contentType: preview.version.contentType, byteSize: preview.version.byteSize,
@@ -249,7 +251,7 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
           {canEdit ? <Button icon={<Edit20Regular />} onClick={openProfile}>Изменить</Button> : null}</div>
         <dl className="reference-profile-grid">{profileFields.map(({ key, label }) =>
           <div key={key}><dt>{label}</dt><dd>{directory.profile[key] || <span className="reference-muted">Не заполнено</span>}</dd></div>)}</dl>
-        {directory.profile.updatedAt ? <p className="reference-footnote">Обновлено {formatRussianDateTime(new Date(directory.profile.updatedAt))}</p> : null}
+        {directory.profile.updatedAt ? <p className="reference-footnote">{interfaceMessage("Обновлено {0}", [formatRussianDateTime(new Date(directory.profile.updatedAt))])}</p> : null}
         {directory.changes.length ? <details className="reference-history" open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)}><summary>История изменений</summary>
           {historyOpen && <ol>{directory.changes.map((change, index) => <li key={`${change.targetId}:${change.createdAt}:${index}`}>
             <span>{changeLabels[change.action] ?? "Изменение справочника"}</span>
@@ -270,7 +272,7 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
         <div className="reference-records">
           {tab === "partners" && (partners.length ? partners.map((item) => <article className="reference-record" key={item.id}>
             <span className="reference-record-kind">{partnerKinds[item.kind]}{item.archived ? " · архив" : ""}</span>
-            <h3>{item.name}</h3><p>{item.tin ? `ИНН ${item.tin}` : "ИНН не указан"}</p>
+            <h3>{item.name}</h3><p>{item.tin ? interfaceMessage("ИНН {0}", [item.tin]) : "ИНН не указан"}</p>
             {item.contactPerson ? <p>{item.contactPerson}</p> : null}
             {item.phone || item.email ? <p>{[item.phone, item.email].filter(Boolean).join(" · ")}</p> : null}
             {item.address ? <p>{item.address}</p> : null}
@@ -278,7 +280,7 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
             {canEdit ? <Button icon={<Edit20Regular />} onClick={() => openPartner(item)}>Изменить</Button> : null}
           </article>) : <p className="reference-empty">Организаций по этому запросу нет.</p>)}
           {tab === "experts" && (experts.length ? experts.map((item) => <article className="reference-record" key={item.id}>
-            <span className="reference-record-kind">Эксперт{item.archived ? " · архив" : ""}</span>
+            <span className="reference-record-kind">{interfaceMessage("Эксперт{0}", [item.archived ? " · архив" : ""])}</span>
             <h3>{item.name}</h3><p>{item.specialization}</p>
             {item.partnerId ? <p>{partnerNames.get(item.partnerId) ?? "Организация в архиве"}</p> : null}
             {item.phone || item.email ? <p>{[item.phone, item.email].filter(Boolean).join(" · ")}</p> : null}
@@ -289,7 +291,7 @@ export function ReferenceView({ token, canCreate, canEdit, people }: Props) {
             <span className="reference-record-kind">{templateKinds[item.kind]} · {locales[item.locale]}{item.archived ? " · архив" : ""}</span>
             <h3>{item.title}</h3>{item.description ? <p>{item.description}</p> : null}
             <div className="reference-template-versions">{item.versions.length ? item.versions.map((version) =>
-              <div key={version.id}><Document20Regular aria-hidden="true" /><span>Версия {version.version} · {version.fileName}</span>
+              <div key={version.id}><Document20Regular aria-hidden="true" /><span>{interfaceMessage("Версия {0} · {1}", [version.version, version.fileName])}</span>
                 <Button onClick={() => setPreview({ template: item, version })}>Посмотреть</Button>
                 <Button onClick={() => void download(item, version)}>Скачать</Button></div>)
               : <p className="reference-muted">Файл ещё не загружен. Карточка не видна сотрудникам без права редактирования.</p>}</div>

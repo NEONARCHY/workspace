@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { useMemo, useState } from "react";
 
@@ -41,6 +42,7 @@ interface ModuleAccessManagementProps {
 }
 
 export function ModuleAccessManagement({ token, directory, onRuleChanged, onRuleDeleted }: ModuleAccessManagementProps) {
+  const interfaceMessage = useInterfaceMessages();
   useTabFocusMode();
   const [subjectType, setSubjectType] = useState<ModuleAccessSubject>("role");
   const [subjectKey, setSubjectKey] = useState("employee");
@@ -153,7 +155,7 @@ export function ModuleAccessManagement({ token, directory, onRuleChanged, onRule
     try {
       const rules = await setRegionalAssistantAccess(token, !allRegionsEnabled);
       for (const rule of rules) onRuleChanged(rule);
-      setFeedback(`${rules.length} региональных подразделений: доступ к ИИ-ассистенту ${allRegionsEnabled ? "отключён" : "включён"}.`);
+      setFeedback(interfaceMessage("{0} региональных подразделений: доступ к ИИ-ассистенту {1}.", [rules.length, allRegionsEnabled ? "отключён" : "включён"]));
     } catch (error) {
       setFeedbackIsError(true);
       setFeedback(error instanceof Error ? error.message : "Не удалось изменить доступ регионов");
@@ -166,7 +168,7 @@ export function ModuleAccessManagement({ token, directory, onRuleChanged, onRule
     <header className="directory-subheading"><LockClosed20Regular /><div><h2>Права модулей</h2><p>Роль → подразделение → должность → сотрудник</p></div></header>
     <div className="assistant-regional-access" role="group" aria-label="Доступ регионов к ИИ-ассистенту">
       <span><strong>ИИ-ассистент для регионов</strong><small>{regionalDepartments.length
-        ? `${regionalDepartments.length} региональных подразделений · ${allRegionsEnabled ? "доступ включён" : "доступ отключён или различается"}`
+        ? interfaceMessage("{0} региональных подразделений · {1}", [regionalDepartments.length, allRegionsEnabled ? "доступ включён" : "доступ отключён или различается"])
         : "Сначала проверьте типы подразделений: ЦА или регион."}</small></span>
       <Button disabled={Boolean(busyKey) || !regionalDepartments.length}
         aria-pressed={allRegionsEnabled} onClick={() => void toggleRegionalAssistant()}>
@@ -179,7 +181,7 @@ export function ModuleAccessManagement({ token, directory, onRuleChanged, onRule
       <label>Кому<Select aria-label="Получатель правила доступа" value={selectedKey} disabled={!!busyKey || !subjects.length} onChange={(event) => setSubjectKey(event.target.value)}>{subjects.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</Select></label>
     </div>
     {subjectType === "user" && selectedEmployee ? <div className="assistant-regional-access" role="group" aria-label="Доступ сотрудника к ИИ-ассистенту">
-      <span><strong>ИИ-ассистент · {selectedEmployee.name}</strong><small>{assistantDeniedByDepartment
+      <span><strong>{interfaceMessage("ИИ-ассистент · {0}", [selectedEmployee.name])}</strong><small>{assistantDeniedByDepartment
         ? "Отключён для подразделения. Сначала измените правило подразделения."
         : assistantAllowedForSelectedUser ? "Ассистент доступен сотруднику" : "Ассистент скрыт и его запросы запрещены сервером"}</small></span>
       <Button disabled={Boolean(busyKey) || assistantDeniedByDepartment}

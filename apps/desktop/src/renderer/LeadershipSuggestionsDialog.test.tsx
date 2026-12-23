@@ -1,6 +1,7 @@
 import { FluentProvider } from "@fluentui/react-components";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { disposeTabster, getTabster } from "tabster";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkspacePerson } from "@yuksalish/contracts";
 import LeadershipSuggestionsDialog from "./LeadershipSuggestionsDialog";
 import { workspaceTheme } from "./workspace-theme";
@@ -30,6 +31,11 @@ function clickWithFocus(control: HTMLElement) {
 }
 
 beforeEach(() => vi.resetAllMocks());
+afterEach(() => {
+  cleanup();
+  const tabster = getTabster(window);
+  if (tabster) disposeTabster(tabster, true);
+});
 
 describe("Предложения руководству", () => {
   it("defaults to anonymous and lets an employee explicitly sign a second proposal", async () => {

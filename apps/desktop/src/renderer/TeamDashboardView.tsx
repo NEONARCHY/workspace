@@ -1,3 +1,5 @@
+import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
@@ -138,7 +140,7 @@ function overdueLabel(task: WorkspaceTask, now: Date): string {
   const due = validDueDate(task);
   if (!due) return "Отмечена как просроченная";
   const days = Math.max(1, Math.ceil((startOfDay(now).getTime() - startOfDay(due).getTime()) / 86_400_000));
-  return `Текущий срок истёк ${plural(days, ["день", "дня", "дней"])} назад`;
+  return formatInterfaceMessage("Текущий срок истёк {0} назад", [plural(days, ["день", "дня", "дней"])]);
 }
 
 function deadlineContext(task: WorkspaceTask, now: Date): string | undefined {
@@ -155,10 +157,10 @@ function taskAttention(task: WorkspaceTask, now: Date): { readonly score: number
   const weekEnd = endOfDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 7));
   if (isTaskOverdue(task, now)) return { score: 1_000 + (task.priority === "urgent" ? 80 : 0), tone: "danger", label: overdueLabel(task, now) };
   if (task.status === "awaiting_review") return { score: 900, tone: "review", label: "Ожидает решения постановщика" };
-  if (due && due <= todayEnd) return { score: 800, tone: "today", label: `Срок сегодня в ${timeFormatter.format(due)}` };
+  if (due && due <= todayEnd) return { score: 800, tone: "today", label: formatInterfaceMessage("Срок сегодня в {0}", [timeFormatter.format(due)]) };
   if (task.priority === "urgent") return { score: 700, tone: "priority", label: "Срочный приоритет" };
   if (task.priority === "high") return { score: 600, tone: "priority", label: "Высокий приоритет" };
-  if (due && due <= weekEnd) return { score: 500 - Math.floor((due.getTime() - now.getTime()) / 86_400_000), tone: "soon", label: `Срок ${dateFormatter.format(due)}` };
+  if (due && due <= weekEnd) return { score: 500 - Math.floor((due.getTime() - now.getTime()) / 86_400_000), tone: "soon", label: formatInterfaceMessage("Срок {0}", [dateFormatter.format(due)]) };
   return undefined;
 }
 
@@ -205,6 +207,7 @@ export function TeamDashboardView({
   onCalendarResponse,
   onDecideDeadline,
 }: TeamDashboardViewProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [teamFilter, setTeamFilter] = useState<TeamFilter>("all");
   const [decisionPanel, setDecisionPanel] = useState<DecisionPanel>();
   const decisionTrigger = useRef<HTMLElement | null>(null);
@@ -411,9 +414,9 @@ export function TeamDashboardView({
     <WorkspaceSectionHeader motif="team" className="team-dash-hero" aria-labelledby="team-dashboard-title">
       <div className="team-dash-hero-copy">
         <span>Обзор команды · сегодня</span>
-        <h2 id="team-dashboard-title" tabIndex={-1}>Добрый день, {firstName}</h2>
+        <h2 id="team-dashboard-title" tabIndex={-1}>{interfaceMessage("Добрый день, {0}", [firstName])}</h2>
         <p>{overdueTasks.length || reviewTasks.length
-          ? `В фокусе ${plural(overdueTasks.length + reviewTasks.length, ["задача", "задачи", "задач"])}: истёкшие сроки команды и результаты на вашей проверке.`
+          ? interfaceMessage("В фокусе {0}: истёкшие сроки команды и результаты на вашей проверке.", [plural(overdueTasks.length + reviewTasks.length, ["задача", "задачи", "задач"])])
           : "Срочных блокеров нет. Можно сосредоточиться на задачах ближайших семи дней."}</p>
       </div>
       <div className="team-dash-hero-summary" aria-label="Краткая сводка команды">
@@ -460,23 +463,23 @@ export function TeamDashboardView({
         <p>{decisionPanel === "grant_launches" ? "После вашего разрешения вы станете постановщиком, а сотрудник сохранится инициатором." : "Результаты после проверки заместителя. Откройте заявку для принятия решения."}</p>
         {grantInbox.error ? <WorkspaceNotice tone="error" role="alert" actions={<Button onClick={grantInbox.refresh}>Повторить загрузку</Button>}>{grantInbox.error}</WorkspaceNotice> : null}
         {grantInbox.loading ? <p role="status">Загружаем гранты…</p> : null}
-        {(decisionPanel === "grant_launches" ? grantInbox.launches : grantInbox.reviews)?.map((grant) => <button type="button" className="team-dash-payment-item" key={grant.id} onClick={() => openDecision(() => onSelectGrant(grant.id))}><strong>{grant.title}</strong><span>Инициатор: {personById.get(grant.initiatorUserId)?.name ?? "Сотрудник"} · Срок: {formatRussianDateTime(new Date(grant.dueAt))}</span>{grant.pendingDeadlineRequest && <span>Запрос продления до {formatRussianDateTime(new Date(grant.pendingDeadlineRequest.dueAt))}</span>}<ArrowRight20Regular aria-hidden="true" /></button>)}
+        {(decisionPanel === "grant_launches" ? grantInbox.launches : grantInbox.reviews)?.map((grant) => <button type="button" className="team-dash-payment-item" key={grant.id} onClick={() => openDecision(() => onSelectGrant(grant.id))}><strong translate="no">{grant.title}</strong><span>{interfaceMessage("Инициатор: {0} · Срок: {1}", [personById.get(grant.initiatorUserId)?.name ?? "Сотрудник", formatRussianDateTime(new Date(grant.dueAt))])}</span>{grant.pendingDeadlineRequest && <span>{interfaceMessage("Запрос продления до {0}", [formatRussianDateTime(new Date(grant.pendingDeadlineRequest.dueAt))])}</span>}<ArrowRight20Regular aria-hidden="true" /></button>)}
         {(decisionPanel === "grant_launches" ? grantInbox.launches : grantInbox.reviews)?.length === 0 ? <p>{decisionPanel === "grant_launches" ? "Запросов на запуск грантов нет." : "Грантов, ожидающих вашей проверки, нет."}</p> : null}
       </> : null}
-      {decisionPanel === "overdue" || decisionPanel === "review" ? (decisionPanel === "overdue" ? overdueTasks : reviewTasks).length ? (decisionPanel === "overdue" ? overdueTasks : reviewTasks).map((task) => <button type="button" className="team-dash-payment-item" key={task.id} onClick={() => openTask(task.id)}><strong>{task.title}</strong><span>{personById.get(task.assigneeId)?.name ?? "Сотрудник"} · {task.dueLabel} · {decisionPanel === "overdue" ? overdueLabel(task, now) : "Вы постановщик"}</span><ArrowRight20Regular aria-hidden="true" /></button>) : <p>{decisionPanel === "overdue" ? "Задач с истёкшим сроком нет." : "Ваших задач, ожидающих проверки, нет."}</p> : null}
+      {decisionPanel === "overdue" || decisionPanel === "review" ? (decisionPanel === "overdue" ? overdueTasks : reviewTasks).length ? (decisionPanel === "overdue" ? overdueTasks : reviewTasks).map((task) => <button type="button" className="team-dash-payment-item" key={task.id} onClick={() => openTask(task.id)}><strong translate="no">{task.title}</strong><span>{personById.get(task.assigneeId)?.name ?? "Сотрудник"} · {task.dueLabel} · {decisionPanel === "overdue" ? overdueLabel(task, now) : "Вы постановщик"}</span><ArrowRight20Regular aria-hidden="true" /></button>) : <p>{decisionPanel === "overdue" ? "Задач с истёкшим сроком нет." : "Ваших задач, ожидающих проверки, нет."}</p> : null}
       {decisionPanel === "signatures" && onSelectSignatureLetter ? <TeamSignatureLetters inbox={signatureInbox} onSelect={(id) => openDecision(() => onSelectSignatureLetter(id))} /> : null}
-      {decisionPanel === "payments" ? pendingPayments.length ? pendingPayments.map((request) => <button type="button" className="team-dash-payment-item" key={request.id} onClick={() => openDecision(() => onSelectPaymentRequest?.(request.id))}><strong>{request.title}</strong><span>№ {request.number} · {request.stageLabel}</span><ArrowRight20Regular aria-hidden="true" /></button>) : <p>Заявок на оплату, ожидающих вашего решения, нет.</p>
+      {decisionPanel === "payments" ? pendingPayments.length ? pendingPayments.map((request) => <button type="button" className="team-dash-payment-item" key={request.id} onClick={() => openDecision(() => onSelectPaymentRequest?.(request.id))}><strong translate="no">{request.title}</strong><span>№ {request.number} · {request.stageLabel}</span><ArrowRight20Regular aria-hidden="true" /></button>) : <p>Заявок на оплату, ожидающих вашего решения, нет.</p>
       : null}
       {decisionPanel === "extensions" ? deadlineTasks.length ? deadlineTasks.map((task) => {
         const request = pendingTaskDeadlineRequest(task);
         return request ? <div className="team-dash-decision-item" key={request.id}>
-          <button type="button" aria-expanded={selectedDeadlineTaskId === task.id} onClick={() => setSelectedDeadlineTaskId((current) => current === task.id ? undefined : task.id)}><strong>{task.title}</strong><span>Предлагаемый срок: {formatRussianDateTime(new Date(request.proposedDueAt))}</span></button>
+          <button type="button" aria-expanded={selectedDeadlineTaskId === task.id} onClick={() => setSelectedDeadlineTaskId((current) => current === task.id ? undefined : task.id)}><strong translate="no">{task.title}</strong><span>{interfaceMessage("Предлагаемый срок: {0}", [formatRussianDateTime(new Date(request.proposedDueAt))])}</span></button>
           {selectedDeadlineTaskId === task.id ? <><TaskDeadlineDecision task={task} request={request} people={people} canDecide={Boolean(onDecideDeadline)} onDecide={onDecideDeadline} onResolved={() => setSelectedDeadlineTaskId(undefined)} /><Button appearance="subtle" onClick={() => openTask(task.id)}>Открыть задачу</Button></> : null}
         </div> : null;
       }) : <p>Запросов на перенос срока нет.</p> : null}
       {decisionPanel === "invitations" ? pendingInvitations.length ? pendingInvitations.map((event) => <article className="team-dash-decision-item" key={event.id}>
-        <strong>{event.title}</strong><span>{formatRussianDateTime(new Date(event.startsAt))}{event.location ? ` · ${event.location}` : ""}</span>
-        {event.description ? <p>{event.description}</p> : null}
+        <strong translate="no">{event.title}</strong><span>{formatRussianDateTime(new Date(event.startsAt))}{event.location ? ` · ${event.location}` : ""}</span>
+        {event.description ? <p translate="no">{event.description}</p> : null}
         <div><Button appearance="primary" disabled={Boolean(invitationBusyId) || !onCalendarResponse} onClick={() => void respondToInvitation(event, "accepted")}>Подтвердить участие</Button><Button disabled={Boolean(invitationBusyId) || !onCalendarResponse} onClick={() => void respondToInvitation(event, "declined")}>Отказаться</Button></div>
       </article>) : <p>Приглашений, ожидающих ответа, нет.</p> : null}
       {decisionPanel === "proposals" && onSelectTaskProposal ? <>
@@ -502,7 +505,7 @@ export function TeamDashboardView({
             const assignee = personById.get(task.assigneeId);
             return <button className={`team-dash-task tone-${attention.tone}`} key={task.id} type="button" onClick={() => onSelectTask(task.id)}>
               <span className="team-dash-task-signal" aria-hidden="true" />
-              <span className="team-dash-task-copy"><strong>{task.title}</strong><small>{task.project} · {attention.label}</small>{deadlineContext(task, now) ? <small>{deadlineContext(task, now)}</small> : null}</span>
+              <span className="team-dash-task-copy"><strong translate="no">{task.title}</strong><small>{task.project} · {attention.label}</small>{deadlineContext(task, now) ? <small>{deadlineContext(task, now)}</small> : null}</span>
               <EmployeeProfileLink userId={assignee?.id} personName={assignee?.name ?? "Сотрудник"} className="team-dash-task-person"><PersonAvatar person={assignee} token={token} size={28} /><span>{assignee?.name ?? "Сотрудник"}</span></EmployeeProfileLink>
               <ArrowRight20Regular aria-hidden="true" />
             </button>;
@@ -542,7 +545,7 @@ export function TeamDashboardView({
               type="button"
               key={day.date.toISOString()}
               className={index === 0 ? "is-today" : ""}
-              aria-label={`Задачи со сроком ${index === 0 ? "сегодня" : fullDayFormatter.format(day.date)}: ${day.count}`}
+              aria-label={interfaceMessage("Задачи со сроком {0}: {1}", [index === 0 ? "сегодня" : fullDayFormatter.format(day.date), day.count])}
               title={fullDayFormatter.format(day.date)}
               aria-pressed={flowSelection?.kind === "day" && startOfDay(flowSelection.date).getTime() === day.date.getTime()}
               onClick={() => selectFlow({ kind: "day", date: day.date, label: index === 0 ? "Сегодня" : fullDayFormatter.format(day.date) })}
@@ -578,19 +581,19 @@ export function TeamDashboardView({
           <div><dt>Статус</dt><dd>{isTaskOverdue(drawerTask, now) ? "Истёк текущий срок" : drawerTask.status === "overdue" ? "В работе" : taskStatusLabels[drawerTask.status]}</dd></div>
           <div><dt>Проект</dt><dd>{drawerTask.project || "Без проекта"}</dd></div>
           <div><dt>Срок</dt><dd>{drawerTask.dueLabel}</dd></div>
-          <div><dt>Прогресс</dt><dd>{drawerTask.checklistTotal ? `${drawerTask.checklistDone} из ${drawerTask.checklistTotal}` : "Без чек-листа"}</dd></div>
+          <div><dt>Прогресс</dt><dd>{drawerTask.checklistTotal ? interfaceMessage("{0} из {1}", [drawerTask.checklistDone, drawerTask.checklistTotal]) : "Без чек-листа"}</dd></div>
           <div><dt>Учёт в эффективности</dt><dd>{deadlineContext(drawerTask, now) ?? "По истории сроков и сдачи результата, не только по текущему статусу"}</dd></div>
         </dl>
         <section><span>Описание</span><p>{drawerTask.description || "Описание для этой задачи пока не добавлено."}</p></section>
         <Button appearance="primary" onClick={() => onSelectTask(drawerTask.id)}>Открыть полную карточку</Button>
       </div> : <div className="team-dash-drawer-list-wrap" key={`${flowSelection.kind}-${flowSelection.kind === "status" ? flowSelection.key : flowSelection.date.toISOString()}`}>
-        <div className="team-dash-drawer-summary"><strong>{sortedFlowSelectionTasks.length}</strong><span>{pluralForm(sortedFlowSelectionTasks.length, ["задача", "задачи", "задач"])} в выбранной группе</span></div>
+        <div className="team-dash-drawer-summary"><strong>{sortedFlowSelectionTasks.length}</strong><span>{interfaceMessage("{0} в выбранной группе", [pluralForm(sortedFlowSelectionTasks.length, ["задача", "задачи", "задач"])])}</span></div>
         <div className="team-dash-drawer-list">
           {sortedFlowSelectionTasks.map((task) => {
             const assignee = personById.get(task.assigneeId);
             return <button type="button" key={task.id} onClick={() => setDrawerTaskId(task.id)}>
               <span className={`team-dash-drawer-status status-${isTaskOverdue(task, now) ? "overdue" : task.status}`} aria-hidden="true" />
-              <span><strong>{task.title}</strong><small>{task.project || "Без проекта"} · {task.dueLabel}</small>{deadlineContext(task, now) ? <small>{deadlineContext(task, now)}</small> : null}</span>
+              <span><strong translate="no">{task.title}</strong><small>{task.project || "Без проекта"} · {task.dueLabel}</small>{deadlineContext(task, now) ? <small>{deadlineContext(task, now)}</small> : null}</span>
               <EmployeeProfileLink userId={assignee?.id} personName={assignee?.name ?? "Сотрудник"}><PersonAvatar person={assignee} token={token} size={32} /></EmployeeProfileLink>
               <ArrowRight20Regular aria-hidden="true" />
             </button>;
@@ -605,22 +608,22 @@ export function TeamDashboardView({
 
     <section className="team-dash-panel team-dash-workload" aria-labelledby="workload-title">
       <header className="team-dash-panel-heading team-dash-workload-heading">
-        <div><span>Без скрытых оценок</span><h3 id="workload-title">Текущая нагрузка</h3><p>Полоса показывает только количество активных задач относительно команды — не норму и не оценку сотрудника.</p><p>«Истёк срок» — текущие дедлайны. Процент справа — эффективность{efficiency ? ` за ${workloadMonthFormatter.format(new Date(`${efficiency.period}-01T00:00:00Z`))}` : " за месяц"}, а не доля активных задач без просрочки.</p></div>
+        <div><span>Без скрытых оценок</span><h3 id="workload-title">Текущая нагрузка</h3><p>Полоса показывает только количество активных задач относительно команды — не норму и не оценку сотрудника.</p><p>{interfaceMessage("«Истёк срок» — текущие дедлайны. Процент справа — эффективность{0}, а не доля активных задач без просрочки.", [efficiency ? interfaceMessage(" за {0}", [workloadMonthFormatter.format(new Date(`${efficiency.period}-01T00:00:00Z`))]) : " за месяц"])}</p></div>
         <SlidingSegmented className="team-dash-filters" role="group" aria-label="Фильтр нагрузки">
           {([ ["all", "Все"], ["risk", "Истёк срок"], ["review", "На проверке"] ] as const).map(([key, label]) => <button className={teamFilter === key ? "active" : ""} aria-pressed={teamFilter === key} key={key} onClick={() => setTeamFilter(key)} type="button">{label}</button>)}
         </SlidingSegmented>
       </header>
       <EfficiencyDeadlineExplanation />
-      {efficiencyError ? <WorkspaceNotice tone="warning" className="team-dash-data-note" role="status">Показана нагрузка по задачам. Данные эффективности временно недоступны: {efficiencyError}</WorkspaceNotice> : null}
+      {efficiencyError ? <WorkspaceNotice tone="warning" className="team-dash-data-note" role="status">{interfaceMessage("Показана нагрузка по задачам. Данные эффективности временно недоступны: {0}", [efficiencyError])}</WorkspaceNotice> : null}
       <div className="team-dash-people" ref={workloadMotion} role="region" aria-label="Нагрузка сотрудников" tabIndex={0}>
-        {teamRows.map((row) => <button className="team-dash-person" key={row.person.id} type="button" aria-haspopup="dialog" aria-label={`Посмотреть нагрузку: ${row.person.name}, ${plural(row.active, ["активная задача", "активные задачи", "активных задач"])}`} onClick={() => setSelectedPersonId(row.person.id)}>
+        {teamRows.map((row) => <button className="team-dash-person" key={row.person.id} type="button" aria-haspopup="dialog" aria-label={interfaceMessage("Посмотреть нагрузку: {0}, {1}", [row.person.name, plural(row.active, ["активная задача", "активные задачи", "активных задач"])])} onClick={() => setSelectedPersonId(row.person.id)}>
           <span><PersonAvatar person={row.person} token={token} size={40} /></span>
           <span className="team-dash-person-name"><strong>{row.person.name}</strong><small>{row.person.jobTitle || "Должность не указана"}</small></span>
           <span className="team-dash-load"><span><i style={{ width: `${row.active / maximumActive * 100}%` }} /></span><small>{plural(row.active, ["активная задача", "активные задачи", "активных задач"])}</small></span>
           <span className="team-dash-person-facts">
-            {row.overdue ? <><b className="is-soon">Истёк срок: {row.overdue}</b><small>Счётчик сроков, не нарушений исполнителя</small>{row.excludedExpired ? <b className="is-calm">Из них не снижают процент: {row.excludedExpired} · исключены</b> : null}</> : null}
-            {row.review ? <b className="is-review">{row.review} на проверке</b> : null}
-            {row.soon ? <b className="is-soon">{row.soon} на неделе</b> : null}
+            {row.overdue ? <><b className="is-soon">{interfaceMessage("Истёк срок: {0}", [row.overdue])}</b><small>Счётчик сроков, не нарушений исполнителя</small>{row.excludedExpired ? <b className="is-calm">{interfaceMessage("Из них не снижают процент: {0} · исключены", [row.excludedExpired])}</b> : null}</> : null}
+            {row.review ? <b className="is-review">{interfaceMessage("{0} на проверке", [row.review])}</b> : null}
+            {row.soon ? <b className="is-soon">{interfaceMessage("{0} на неделе", [row.soon])}</b> : null}
             {!row.overdue && !row.review && !row.soon ? <b className="is-calm">без срочных рисков</b> : null}
           </span>
           <span className="team-dash-person-score"><small>В срок</small><strong>{efficiencyLoading && !row.efficiency ? "…" : row.efficiency?.percentage == null ? "—" : `${row.efficiency.percentage.toLocaleString("ru-RU", { maximumFractionDigits: 1 })}%`}</strong></span>
@@ -630,13 +633,13 @@ export function TeamDashboardView({
       </div>
     </section>
     <WorkspaceDialog open={Boolean(selectedPerson)} onOpenChange={(_, data) => { if (!data.open) setSelectedPersonId(undefined); }}>
-      <DialogSurface className="team-dash-dialog team-dash-workload-dialog" aria-label={selectedPerson ? `Нагрузка: ${selectedPerson.name}` : "Нагрузка сотрудника"}>
-        {selectedPerson ? <section className="team-dash-decisions" role="region" aria-label={`Задачи и сроки: ${selectedPerson.name}`}>
+      <DialogSurface className="team-dash-dialog team-dash-workload-dialog" aria-label={selectedPerson ? interfaceMessage("Нагрузка: {0}", [selectedPerson.name]) : "Нагрузка сотрудника"}>
+        {selectedPerson ? <section className="team-dash-decisions" role="region" aria-label={interfaceMessage("Задачи и сроки: {0}", [selectedPerson.name])}>
           <header><div><span>Нагрузка сотрудника</span><h3>{selectedPerson.name}</h3><p>{selectedPerson.jobTitle || "Должность не указана"} · {plural(selectedPersonTasks.length, ["активная задача", "активные задачи", "активных задач"])}</p></div><Button appearance="subtle" onClick={() => setSelectedPersonId(undefined)}>Закрыть</Button></header>
           <p>Показаны текущие задачи и сроки. Истёкший срок не означает автоматически нарушение исполнителя — смотрите историю в карточке.</p>
           <div className="team-dash-workload-list" role="list" aria-label="Задачи сотрудника">
             {selectedPersonTasks.map((task) => <div role="listitem" key={task.id}><button type="button" className="team-dash-payment-item" onClick={() => openTask(task.id)}>
-              <strong>{task.title}</strong>
+              <strong translate="no">{task.title}</strong>
               <span>{task.project || "Без проекта"} · {isTaskOverdue(task, now) ? "Истёк срок" : taskStatusLabels[task.status]} · {validDueDate(task)?.toLocaleString("ru-RU") ?? "Без срока"}</span>
               <ArrowRight20Regular aria-hidden="true" />
             </button>{deadlineContext(task, now) ? <small>{deadlineContext(task, now)}</small> : null}</div>)}

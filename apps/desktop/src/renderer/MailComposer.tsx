@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, DialogSurface } from "@fluentui/react-components";
 import type { MailDraft, MailFields, MailMessage, MailSignedFile } from "@yuksalish/contracts";
@@ -25,6 +26,7 @@ function addresses(value: string) { return value.split(/[,;\s]+/).map(item => it
 function message(error: unknown) { return error instanceof Error ? error.message : "Действие не выполнено"; }
 
 export function MailComposer({ token, email, seed, canEdit, sendingEnabled, canUseSigned, onClose, onSaved }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [saved, setSaved] = useState(seed.draft);
   const [fields, setFields] = useState(() => editorFields(seed.fields));
   const [mode, setMode] = useState<"edit" | "preview" | "close" | "reload">("edit");
@@ -76,7 +78,7 @@ export function MailComposer({ token, email, seed, canEdit, sendingEnabled, canU
   return <>
     <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open) requestClose(); }}>
       <DialogSurface ref={surfaceRef} className="mail-composer" aria-labelledby="mail-composer-title" aria-busy={busy}>
-        <header className="mail-composer-header"><div><p className="eyebrow">Личная почта · {email}</p>
+        <header className="mail-composer-header"><div><p className="eyebrow">{interfaceMessage("Личная почта · {0}", [email])}</p>
           <h2 id="mail-composer-title">{mode === "preview" ? "Проверка перед отправкой" : mode === "close" ? "Закрыть без сохранения?" : mode === "reload" ? "Загрузить сохранённую версию?" : saved && !editable ? mailStateLabels[saved.status] : "Письмо"}</h2></div>
           <Button disabled={busy} onClick={requestClose}>Закрыть редактор</Button></header>
         <div className="mail-composer-body">
@@ -89,8 +91,8 @@ export function MailComposer({ token, email, seed, canEdit, sendingEnabled, canU
                 {saved.cc.length > 0 && <><dt>Копия</dt><dd>{saved.cc.join(", ")}</dd></>}
                 {saved.bcc.length > 0 && <><dt>Скрытая копия</dt><dd>{saved.bcc.join(", ")}</dd></>}
                 <dt>Тема</dt><dd>{saved.subject || "Без темы"}</dd></dl><p className="mail-preserve">{saved.body}</p>
-              <h3>Вложения · {fileRows.length}</h3><ul>{fileRows.map(file => <li key={file.id}>{file.fileName}{file.signedLetterId ? " · Подписанный PDF" : ""}</li>)}</ul>
-              <p className="mail-muted">Версия {saved.revision}. Подтвердите адресатов и документы. Принятие Gmail не является подтверждением доставки или прочтения.</p>
+              <h3>{interfaceMessage("Вложения · {0}", [fileRows.length])}</h3><ul>{fileRows.map(file => <li key={file.id}>{file.fileName}{file.signedLetterId ? " · Подписанный PDF" : ""}</li>)}</ul>
+              <p className="mail-muted">{interfaceMessage("Версия {0}. Подтвердите адресатов и документы. Принятие Gmail не является подтверждением доставки или прочтения.", [saved.revision])}</p>
             </article> : <>
               <div className="mail-fields">
                 <label><span>Кому *</span><input value={fields.to} maxLength={8000} disabled={!editable || busy} placeholder="name@gmail.com, colleague@example.com" onChange={event => setFields({ ...fields, to: event.target.value })} /></label>
@@ -100,7 +102,7 @@ export function MailComposer({ token, email, seed, canEdit, sendingEnabled, canU
                 <label><span>Тема *</span><input value={fields.subject} maxLength={500} disabled={!editable || busy} onChange={event => setFields({ ...fields, subject: event.target.value })} /></label>
                 <label><span>Текст письма</span><textarea rows={10} value={fields.body} maxLength={100000} disabled={!editable || busy} onChange={event => setFields({ ...fields, body: event.target.value })} /></label>
               </div>
-              <section className="mail-compose-files"><h3>Вложения · {fileRows.length}</h3>
+              <section className="mail-compose-files"><h3>{interfaceMessage("Вложения · {0}", [fileRows.length])}</h3>
                 <p className="mail-muted">До 20 файлов общим размером до 18 МБ. Для добавления файлов сначала сохраните черновик.</p>
                 <ul>{fileRows.map(file => <li key={file.id}><span>{file.fileName}{file.signedLetterId && <small>Подписанный PDF · защищённая копия</small>}</span>
                   {mailFilePreviewable(file) && <Button disabled={busy} onClick={() => setPreviewFile({ ...file, byteSize: file.sizeBytes })}>Посмотреть</Button>}

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -24,6 +25,7 @@ type TextKey = { [K in keyof HiringFields]: HiringFields[K] extends string ? K :
 type NumberKey = "probationMonths" | "daysPerWeek" | "hoursPerWeek" | "annualLeave" | "additionalLeave";
 
 export function HrHiringView({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [registry, setRegistry] = useState<HiringRegistry>();
   const [selected, setSelected] = useState<HiringDetail>();
   const [draftId, setDraftId] = useState<string>();
@@ -86,20 +88,20 @@ export function HrHiringView({ token }: { readonly token: string }) {
   const stage = selected?.status === "completed" ? 4 : selected?.status === "awaiting_employee" ? 3 : selected?.status === "pending" ? 2 : 1;
   return <section className="hr-hiring" aria-label="Приём на работу">
     <div className="hr-hiring-toolbar"><div><h2>Приём на работу</h2><p>Договор, приказ и ариза в одном пакете. Сотрудник подписывает договор после распечатки.</p></div>
-      <div><span className="hr-hiring-count">{registry ? `${registry.total} оформлений` : "Загрузка"}</span><Button disabled={busy} onClick={() => void run(refresh)}>Обновить</Button>{registry?.canCreate ? <Button appearance="primary" disabled={busy} onClick={start}>Новый приём</Button> : null}</div></div>
+      <div><span className="hr-hiring-count">{registry ? interfaceMessage("{0} оформлений", [registry.total]) : "Загрузка"}</span><Button disabled={busy} onClick={() => void run(refresh)}>Обновить</Button>{registry?.canCreate ? <Button appearance="primary" disabled={busy} onClick={start}>Новый приём</Button> : null}</div></div>
     {error ? <WorkspaceNotice tone="error" role="alert" className="hr-alert hr-error">{error}</WorkspaceNotice> : null}
     {!registry && !error ? <><LoadingSkeleton layout="custom"><div className="hr-hiring-signature"><SkeletonBlock width="65%" height="18px" /></div></LoadingSkeleton><div className="hr-hiring-layout"><aside aria-label="Оформления сотрудников"><LoadingSkeleton layout="custom" label="Загружаем оформления…">
       {Array.from({ length: 6 }, (_, index) => <div className="ws-skeleton-copy hr-hiring-record-skeleton" key={index}><SkeletonBlock width="80%" /><SkeletonBlock width="65%" /><SkeletonBlock width="55%" height="12px" /></div>)}
     </LoadingSkeleton></aside><div className="hr-hiring-detail"><p>Выберите оформление или начните новый приём.</p></div></div></> : null}
-    {registry ? <><div className="hr-hiring-signature"><span>Руководитель: {registry.signerName}. {registry.signatureReady ? "Личная подпись настроена." : "Личная подпись ещё не настроена."}</span>
+    {registry ? <><div className="hr-hiring-signature"><span>{interfaceMessage("Руководитель: {0}. {1}", [registry.signerName, registry.signatureReady ? "Личная подпись настроена." : "Личная подпись ещё не настроена."])}</span>
       {registry.canConfigureSignature ? <><input type="file" ref={signatureInput} hidden accept="image/png" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = "";
         if (file) void run(async () => { await saveHiringSignature(token, file); await refresh(); }); }} /><Button disabled={busy} onClick={() => signatureInput.current?.click()}>Настроить мою подпись</Button></> : null}</div>
       <div className="hr-hiring-layout"><aside aria-label="Оформления сотрудников">
         {registry.items.map((item) => <button type="button" disabled={busy} key={item.id} className={selected?.id === item.id ? "selected" : ""}
-          aria-pressed={selected?.id === item.id} onClick={() => selectCase(item.id)}><strong>{employeeDisplayName(item.fullName)}</strong><span>{item.jobTitle}</span><small>{labels[item.status]} · версия {item.revision}</small></button>)}
+          aria-pressed={selected?.id === item.id} onClick={() => selectCase(item.id)}><strong>{employeeDisplayName(item.fullName)}</strong><span>{item.jobTitle}</span><small>{interfaceMessage("{0} · версия {1}", [labels[item.status], item.revision])}</small></button>)}
         {!registry.items.length ? <p>Оформлений пока нет.</p> : null}
         <div className="hr-hiring-pagination"><Button disabled={busy || offset === 0} onClick={() => { if (!dirty) setOffset(Math.max(0, offset - 50)); }}>Назад</Button>
-          <span>{registry.total} всего</span><Button disabled={busy || offset + 50 >= registry.total || dirty} onClick={() => setOffset(offset + 50)}>Далее</Button></div>
+          <span>{interfaceMessage("{0} всего", [registry.total])}</span><Button disabled={busy || offset + 50 >= registry.total || dirty} onClick={() => setOffset(offset + 50)}>Далее</Button></div>
       </aside><div className="hr-hiring-detail">
         {!draftId ? <p>Выберите оформление или начните новый приём.</p> : <>
           <div className="hr-hiring-record-title"><div><span className="hr-kicker">КАДРОВОЕ ОФОРМЛЕНИЕ</span><h3>{selected ? employeeDisplayName(selected.fullName) : "Новый сотрудник"}</h3></div>
@@ -108,7 +110,7 @@ export function HrHiringView({ token }: { readonly token: string }) {
             <li key={label} aria-current={stage === index + 1 ? "step" : undefined} data-complete={stage > index + 1}><span>{index + 1}</span>{label}</li>)}</ol>
           {editable ? <HrIdentityImport key={draftId} token={token} current={fields} disabled={busy}
             onApply={values => { setFields({ ...fields, ...values }); setDirty(true); }} /> : null}
-          {selected?.returnComment ? <WorkspaceNotice tone="info" className="hr-alert">Причина возврата: {selected.returnComment}</WorkspaceNotice> : null}
+          {selected?.returnComment ? <WorkspaceNotice tone="info" className="hr-alert">{interfaceMessage("Причина возврата: {0}", [selected.returnComment])}</WorkspaceNotice> : null}
           <fieldset disabled={!editable || busy}><legend>Данные сотрудника</legend><div className="hr-hiring-grid">
             {text("fullName", "Фамилия, имя и отчество")}{text("passport", "Паспорт / ID-карта")}{text("pinfl", "JSHSHIR — 14 цифр")}{text("phone", "Телефон")}{text("address", "Адрес проживания")}
           </div></fieldset>
@@ -156,7 +158,7 @@ export function HrHiringView({ token }: { readonly token: string }) {
       {decision === "approve" ? <Checkbox checked={reviewConfirmed} disabled={busy || Boolean(pendingAction)} label="Я ознакомился с полным пакетом и подтверждаю применение моей подписи" onChange={(_, data) => setReviewConfirmed(data.checked === true)} /> : null}
       {decision === "complete" ? <Checkbox checked={reviewConfirmed} disabled={busy || Boolean(pendingAction)} label="Я проверил(а), что сотрудник подписал бумажный договор" onChange={(_, data) => setReviewConfirmed(data.checked === true)} /> : null}
       {decision === "return" ? <Field label="Причина возврата" required><Textarea disabled={busy || Boolean(pendingAction)} value={comment} onChange={(_, data) => setComment(data.value)} /></Field> : null}
-      {pendingAction && error ? <WorkspaceNotice tone="error" role="alert">{error} Повтор использует тот же ключ и не подписывает документы дважды.</WorkspaceNotice> : null}
+      {pendingAction && error ? <WorkspaceNotice tone="error" role="alert">{interfaceMessage("{0} Повтор использует тот же ключ и не подписывает документы дважды.", [error])}</WorkspaceNotice> : null}
     </DialogContent><DialogActions><Button disabled={busy || Boolean(pendingAction)} onClick={() => { setDecision(undefined); setReviewConfirmed(false); }}>Отмена</Button><Button appearance="primary" disabled={busy || (decision === "return" && !comment.trim()) || ((decision === "approve" || decision === "complete") && !reviewConfirmed)} onClick={confirmDecision}>{pendingAction ? "Повторить безопасно" : "Подтвердить"}</Button></DialogActions></DialogBody></DialogSurface></WorkspaceDialog>
   </section>;
 }

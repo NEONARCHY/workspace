@@ -1,4 +1,5 @@
-import { russianDateTimeFormatter } from "./date-time-format";
+import { useInterfaceMessages } from "./useInterfaceLocale";
+import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -26,7 +27,7 @@ const kindLabels: Record<string, string> = {
   approval: "Согласование",
 };
 
-const formatDateTime = (value: string) => russianDateTimeFormatter({
+const formatDateTime = (value: string) => workspaceDateTimeFormatter({
   day: "2-digit",
   month: "2-digit",
   year: "numeric",
@@ -38,6 +39,7 @@ export function AdministrativeChatInspectionView({ token, onClose }: {
   readonly token: string;
   readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [chats, setChats] = useState<readonly AdministrativeChat[]>();
   const [selectedChatId, setSelectedChatId] = useState("");
   const [query, setQuery] = useState("");
@@ -166,8 +168,8 @@ export function AdministrativeChatInspectionView({ token, onClose }: {
             disabled={busy || Boolean(inspection)}
             onClick={() => { setSelectedChatId(chat.id); setReason(""); setError(""); }}
           >
-            <span><strong>{chat.title}</strong><small>{kindLabels[chat.kind] ?? chat.kind}</small></span>
-            <small>{chat.members.length} участн. · {chat.messageCount} сообщ.</small>
+            <span><strong translate="no">{chat.title}</strong><small>{kindLabels[chat.kind] ?? chat.kind}</small></span>
+            <small>{interfaceMessage("{0} участн. · {1} сообщ.", [chat.members.length, chat.messageCount])}</small>
           </button>)}
           {!visibleChats.length ? <p className="admin-chat-empty">Чаты не найдены</p> : null}
         </div>
@@ -175,25 +177,25 @@ export function AdministrativeChatInspectionView({ token, onClose }: {
       <main className="admin-chat-stage">
         {inspection ? <>
           <div className="admin-inspection-session">
-            <div><span>Просмотр активен до {formatDateTime(inspection.expiresAt)}</span><strong>{inspection.chat.title}</strong></div>
+            <div><span>{interfaceMessage("Просмотр активен до {0}", [formatDateTime(inspection.expiresAt)])}</span><strong translate="no">{inspection.chat.title}</strong></div>
             <Button disabled={busy} onClick={() => void endInspection()}>Завершить просмотр</Button>
           </div>
           <p className="admin-inspection-reason"><strong>Основание:</strong> {inspection.reason}</p>
-          <div className="admin-inspection-messages" role="log" aria-label={`Сообщения: ${inspection.chat.title}`}>
+          <div className="admin-inspection-messages" role="log" aria-label={interfaceMessage("Сообщения: {0}", [inspection.chat.title])}>
             {inspection.messages.map((message) => <article key={message.id} className={message.deletedAt ? "deleted" : ""}>
               <header><EmployeeProfileLink userId={message.authorUserId} personName={employeeDisplayName(message.authorName)}><strong>{employeeDisplayName(message.authorName)}</strong></EmployeeProfileLink><time dateTime={message.createdAt}>{formatDateTime(message.createdAt)}</time></header>
-              <p>{message.body}</p>
+              <p translate="no">{message.body}</p>
               {message.editedAt && !message.deletedAt ? <small>изменено</small> : null}
             </article>)}
             {!inspection.messages.length ? <p className="admin-chat-empty">В чате пока нет сообщений</p> : null}
           </div>
-          {inspection.truncated ? <p className="admin-chat-limit">Показаны последние 500 из {inspection.totalMessages} сообщений.</p> : null}
+          {inspection.truncated ? <p className="admin-chat-limit">{interfaceMessage("Показаны последние 500 из {0} сообщений.", [inspection.totalMessages])}</p> : null}
         </> : selectedChat ? <div className="admin-chat-request">
           <div className="admin-chat-summary">
             <span>{kindLabels[selectedChat.kind] ?? selectedChat.kind}</span>
             <h3>{selectedChat.title}</h3>
             <p>{selectedChat.members.map((member, index) => <span key={member.userId}>{index ? ", " : ""}<EmployeeProfileLink userId={member.userId} personName={member.name}>{member.name}</EmployeeProfileLink></span>)}</p>
-            <small>{selectedChat.messageCount} сообщений · обновлён {formatDateTime(selectedChat.updatedAt)}</small>
+            <small>{interfaceMessage("{0} сообщений · обновлён {1}", [selectedChat.messageCount, formatDateTime(selectedChat.updatedAt)])}</small>
           </div>
           <Field label="Основание просмотра" required hint="Минимум 12 символов. Основание сохранится в журнале аудита.">
             <Textarea aria-label="Основание административного просмотра" resize="vertical" maxLength={500} value={reason} disabled={busy} onChange={(_, data) => setReason(data.value)} />

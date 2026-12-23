@@ -91,9 +91,9 @@ async def exercise_personal_preferences(url: str) -> None:
         await engine.dispose()
         base = "/api/v1/personal-preferences"
         assert (await client.get(base)).status_code == 401
-        assert (await client.get(base, headers=owner)).json()[
-            "navigationOrder"
-        ] == DEFAULT_NAVIGATION
+        initial = (await client.get(base, headers=owner)).json()
+        assert initial["navigationOrder"] == DEFAULT_NAVIGATION
+        assert initial["locale"] == "uz_latn"
         chats = []
         for title in ("Personal organization A", "Personal organization B"):
             created = await client.post(
@@ -174,15 +174,15 @@ async def exercise_personal_preferences(url: str) -> None:
         localized = await client.put(
             f"{base}/locale",
             headers=owner,
-            json={"locale": "uz_latn", "revision": nav.json()["revision"]},
+            json={"locale": "ru", "revision": nav.json()["revision"]},
         )
         assert localized.status_code == 200, localized.text
-        assert localized.json()["locale"] == "uz_latn"
+        assert localized.json()["locale"] == "ru"
         assert (await client.get(base, headers=await login("dilshod"))).json() == localized.json()
         assert (await client.get(base, headers=peer)).json()[
             "navigationOrder"
         ] == DEFAULT_NAVIGATION
-        await action(chats[1], "unpin")
+        assert (await action(chats[1], "unpin"))["locale"] == "ru"
         await asyncio.gather(action(chats[0], "pin"), action(chats[1], "pin"))
         assert set((await client.get(base, headers=owner)).json()["pinnedChatIds"]) == set(chats)
         # Membership deletion must hide stale personal IDs as well as chat content.

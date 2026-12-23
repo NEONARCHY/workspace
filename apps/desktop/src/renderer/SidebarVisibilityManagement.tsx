@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ export function SidebarVisibilityManagement({ token, directory, currentUser, ini
   readonly token: string; readonly directory: DirectoryBootstrap; readonly currentUser: WorkspacePerson;
   readonly initialUserId?: string; readonly onClose: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   useTabFocusMode();
   const people: WorkspacePerson[] = useMemo(() => directory.employees
     .filter((employee) => employee.role !== "superadmin" || currentUser.role === "superadmin")
@@ -43,7 +45,7 @@ export function SidebarVisibilityManagement({ token, directory, currentUser, ini
   useEffect(() => {
     if (busy || !restoreSaveFocus.current) return;
     restoreSaveFocus.current = false;
-    const selector = error ? 'button[type="submit"]' : 'button[aria-label="Закрыть настройку меню"]';
+    const selector = error ? 'button[type="submit"]' : 'button[data-close-menu-settings]';
     formRef.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true });
   }, [busy, error, notice]);
   const selectEmployee = (id: string) => {
@@ -75,7 +77,7 @@ export function SidebarVisibilityManagement({ token, directory, currentUser, ini
     } finally { setBusy(false); }
   };
   return <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") onClose(); }}><DialogSurface className="sidebar-visibility-dialog" aria-label="Настройка меню сотрудника"><form ref={formRef} className="sidebar-visibility-management" aria-label="Меню сотрудника" onSubmit={(event) => { event.preventDefault(); void save(); }} aria-busy={busy || loading}>
-    <header><span className="sidebar-visibility-icon" aria-hidden="true"><Navigation24Regular /></span><div><h2>Меню сотрудника</h2><p>Оставьте в боковом меню только нужные разделы.</p></div><Button type="button" appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть настройку меню" disabled={busy} onClick={onClose} /></header>
+    <header><span className="sidebar-visibility-icon" aria-hidden="true"><Navigation24Regular /></span><div><h2>Меню сотрудника</h2><p>Оставьте в боковом меню только нужные разделы.</p></div><Button type="button" appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть настройку меню" data-close-menu-settings disabled={busy} onClick={onClose} /></header>
     <div className="sidebar-visibility-scroll">
       <Field label="Сотрудник"><PersonPicker token={token} people={people} departments={directory.departments} value={userId} label="Сотрудник для настройки меню" disabled={busy} onChange={selectEmployee} /></Field>
       <p className="sidebar-visibility-explanation">Скрытие кнопок не меняет права. Ограничения задаются в «Права модулей». Настройки профиля всегда доступны.</p>
@@ -88,6 +90,6 @@ export function SidebarVisibilityManagement({ token, directory, currentUser, ini
       {error ? <WorkspaceNotice tone="error" className="sidebar-visibility-error" role="alert" actions={<><Button type="button" disabled={busy || loading} onClick={reload}>Обновить настройки</Button></>}><span>{error}</span></WorkspaceNotice> : null}
       {notice ? <p className="sidebar-visibility-notice" role="status">{notice}</p> : null}
     </div>
-    <footer><span>{saved ? `${hidden.filter((key) => sections.some((section) => section.key === key)).length} скрыто` : "Изменения сохраняются только по кнопке"}</span><Button type="button" disabled={busy} onClick={onClose}>Закрыть</Button><Button type="submit" appearance="primary" disabled={busy || loading || !changed}>{busy ? "Сохраняем…" : "Сохранить меню"}</Button></footer>
+    <footer><span>{saved ? interfaceMessage("{0} скрыто", [hidden.filter((key) => sections.some((section) => section.key === key)).length]) : "Изменения сохраняются только по кнопке"}</span><Button type="button" disabled={busy} onClick={onClose}>Закрыть</Button><Button type="submit" appearance="primary" disabled={busy || loading || !changed}>{busy ? "Сохраняем…" : "Сохранить меню"}</Button></footer>
   </form></DialogSurface></Dialog>;
 }

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton, SkeletonBlock, SkeletonTableRows } from "./LoadingSkeleton";
 import { useEffect, useRef, useState } from "react";
@@ -24,6 +25,7 @@ const changeTime = new Intl.DateTimeFormat("ru-RU", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tashkent",
 });
 export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const surface = useRef<HTMLDivElement>(null);
   const [summary, setSummary] = useState<ProjectBudgetSummary>();
   const [planDraft, setPlanDraft] = useState<{ amount: string; currency: ProjectBudgetPlan["currency"] }>();
@@ -105,7 +107,7 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
   };
   return <WorkspaceDialog open onAfterOpen={() => focusWorkspaceDialog(surface.current)} onOpenChange={(_, data) => { if (!data.open && !busy) onClose(); }}>
     <DialogSurface ref={surface} className="project-budget-dialog" aria-labelledby="project-budget-title">
-      <header><h2 id="project-budget-title">Бюджет и расходы · {project.title}</h2><Button disabled={busy} onClick={onClose}>Закрыть</Button></header>
+      <header><h2 id="project-budget-title">{interfaceMessage("Бюджет и расходы · {0}", [project.title])}</h2><Button disabled={busy} onClick={onClose}>Закрыть</Button></header>
       <div className="project-budget-scroll" aria-busy={busy}>
         <p>Расход фиксируется один раз после «Выполнено» заявки на оплату. Согласование и завершение задачи не списывают бюджет.</p>
         <p>План проекта: <strong>{exactBudgetMoney(String(plan.budget), plan.currency)}</strong></p>
@@ -124,12 +126,12 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
           </div>
         </form> : null}
         {busy && !summary ? <>
-          <p>Остаток плана проекта в {project.currency}: <SkeletonBlock width="150px" height="20px" /></p>
+          <p>{interfaceMessage("Остаток плана проекта в {0}: ", [project.currency])}<SkeletonBlock width="150px" height="20px" /></p>
           <h3>Фактические расходы по валютам</h3><LoadingSkeleton layout="lines" rows={1} />
           <h3>Бюджетные статьи</h3><div className="project-budget-table"><table><thead><tr><th>Статья</th><th>План</th><th>Факт по валютам</th><th>Остаток в валюте плана</th></tr></thead><SkeletonTableRows columns={4} label="Загружаем бюджет…" /></table></div>
         </> : null}
         {summary ? <>
-          <p>Остаток плана проекта в {plan.currency}: <strong>{exactBudgetMoney(summary.remainingProjectAmount, plan.currency)}</strong></p>
+          <p>{interfaceMessage("Остаток плана проекта в {0}: ", [plan.currency])}<strong>{exactBudgetMoney(summary.remainingProjectAmount, plan.currency)}</strong></p>
           {summary.changes ? <>
             <h3>История изменений бюджета</h3>
             {summary.changes.length ? <div className="project-budget-table"><table aria-label="История изменений бюджета">

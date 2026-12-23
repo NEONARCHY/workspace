@@ -1,3 +1,6 @@
+import { latinMessageTemplates } from "./latin-message-templates";
+import { latinInterfaceMessages } from "./latin-interface-messages";
+import { latinRemainingMessages } from "./latin-remaining-messages";
 import { personalHomeMessages } from "./personal-home-messages";
 import { grantMessages } from "./grant-messages";
 import { projectOverviewMessages } from "./project-overview-messages";
@@ -7,8 +10,8 @@ export type Locale = (typeof locales)[number];
 
 export const localeNames: Readonly<Record<Locale, string>> = {
   ru: "Русский",
-  uz_cyrl: "Ўзбекча",
-  uz_latn: "O‘zbekcha",
+  uz_cyrl: "Ўзбекча (кирилл)",
+  uz_latn: "O‘zbekcha (lotin)",
 };
 
 const messages = {
@@ -214,11 +217,19 @@ export const productMessages: Readonly<Record<string, Translation>> = {
   "Создать код сброса": { uz_cyrl: "Тиклаш кодини яратиш", uz_latn: "Tiklash kodini yaratish" },
 };
 
-let activeLocale: Locale = "ru";
+export const defaultLocale: Locale = "uz_latn";
+
+export const interfaceLanguageTags: Readonly<Record<Locale, string>> = {
+  ru: "ru",
+  uz_cyrl: "uz-Cyrl",
+  uz_latn: "uz-Latn",
+};
+
+let activeLocale: Locale = defaultLocale;
 
 export function setInterfaceLocale(locale: Locale): void {
-  activeLocale = locales.includes(locale) ? locale : "ru";
-  if (typeof document !== "undefined") document.documentElement.lang = activeLocale.replace("_", "-");
+  activeLocale = locales.includes(locale) ? locale : defaultLocale;
+  if (typeof document !== "undefined") document.documentElement.lang = interfaceLanguageTags[activeLocale];
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("yuksalish:locale", { detail: activeLocale }));
 }
 
@@ -229,5 +240,22 @@ export function translateText(value: string, locale: Locale = activeLocale): str
   const leading = value.match(/^\s*/u)?.[0] ?? "";
   const trailing = value.match(/\s*$/u)?.[0] ?? "";
   const core = value.slice(leading.length, value.length - trailing.length);
-  return `${leading}${productMessages[core]?.[locale] ?? core}${trailing}`;
+  const translation = productMessages[core]?.[locale] ?? (
+    locale === "uz_latn" ? latinInterfaceMessages[core] ?? latinRemainingMessages[core] : undefined
+  );
+  return `${leading}${translation ?? core}${trailing}`;
+}
+
+export type InterfaceMessageTemplate = keyof typeof latinMessageTemplates;
+
+export function formatInterfaceMessage(
+  template: InterfaceMessageTemplate,
+  values: readonly unknown[],
+  locale: Locale = activeLocale,
+): string {
+  const localized = (locale === "uz_latn" ? latinMessageTemplates[template] : undefined) ?? template;
+  return localized.replace(/\{(\d+)\}/gu, (token, index: string) => {
+    const position = Number(index);
+    return position < values.length ? String(values[position]) : token;
+  });
 }

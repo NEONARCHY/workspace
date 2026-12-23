@@ -5,7 +5,8 @@ import {
   ArrowClockwise20Regular, ArrowDownload20Regular, Attach20Regular, CalendarLtr20Regular,
   DocumentBulletList24Regular, History20Regular, PeopleTeam20Regular,
 } from "@fluentui/react-icons";
-import { formatRussianDateTime } from "./date-time-format";
+import { interfaceDateTimeFormatter } from "./date-time-format";
+import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
 import { EmployeeAvatar } from "./EmployeeAvatar";
 import { MonthlyReportsView, saveReportBlob } from "./MonthlyReportsView";
 import { useAnnualReport } from "./useMonthlyReports";
@@ -15,7 +16,11 @@ import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 import { loadAnnualReportFile, loadAnnualReportTemplate, submitAnnualReport } from "./workspace-api";
 
 type ReportTab = "monthly" | "annual";
-const tashkent = { timeZone: "Asia/Tashkent" };
+const tashkent: Intl.DateTimeFormatOptions = {
+  timeZone: "Asia/Tashkent",
+  year: "numeric", month: "numeric", day: "numeric",
+  hour: "numeric", minute: "numeric", second: "numeric",
+};
 
 export function ReportsSection({ token, resource, annualFocusRevision }: {
   readonly token: string;
@@ -45,8 +50,13 @@ export function ReportsSection({ token, resource, annualFocusRevision }: {
 }
 
 function AnnualReportsView({ token, active }: { readonly token: string; readonly active: boolean }) {
+  const interfaceMessage = useInterfaceMessages();
   const id = useId();
   const { data, error, loading, refresh } = useAnnualReport(token, active);
+  const locale = useInterfaceLocale();
+  const dates = interfaceDateTimeFormatter(locale, tashkent);
+  const reportTitle = locale === "ru" || !data ? null : locale === "uz_latn"
+    ? `${data.year}-yil uchun yillik hisobot` : `${data.year}-йил учун йиллик ҳисобот`;
   const fileInput = useRef<HTMLInputElement>(null);
   const inFlight = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -87,14 +97,14 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
   });
   const showFiles = (report: AnnualReport) => <div className="monthly-reports-files">
     {report.files.map(file => <Button key={file.id} size="small" icon={<ArrowDownload20Regular />}
-      disabled={busy} onClick={() => void download(report, file)}>{file.name}</Button>)}
+      disabled={busy} onClick={() => void download(report, file)}><span translate="no">{file.name}</span></Button>)}
   </div>;
   const submitted = data?.members.filter(member => member.report).length ?? 0;
   return <section className="workspace-view workspace-queue monthly-reports-page annual-reports-page" aria-labelledby={id + "-title"}>
     <WorkspaceSectionHeader motif="calendar">
       <div>
         <span className="view-kicker">Центральный аппарат</span>
-        <h1 id={id + "-title"}>Годовой отчёт{data ? ` за ${data.year} год` : ""}</h1>
+        <h1 id={id + "-title"}>{reportTitle ?? <>Годовой отчёт{data ? interfaceMessage(" за {0} год", [data.year]) : ""}</>}</h1>
       </div>
       <div className="toolbar-actions monthly-reports-toolbar">
         <Button className="ws-section-header-primary" icon={<ArrowDownload20Regular />} disabled={busy}
@@ -117,11 +127,11 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
             <span className="monthly-reports-icon" aria-hidden="true"><CalendarLtr20Regular /></span>
             <div>
               <h2>Срок сдачи</h2>
-              <p><time dateTime={data.deadline}>{formatRussianDateTime(new Date(data.deadline), tashkent)}</time> по Ташкенту</p>
+              <p><time dateTime={data.deadline}>{dates.format(new Date(data.deadline))}</time> по Ташкенту</p>
             </div>
           </div>
           <p>{data.status === "closed" ? "Приём отчётов завершён"
-            : data.status === "upcoming" ? `Приём откроется ${formatRussianDateTime(new Date(data.opensAt), tashkent)} по Ташкенту`
+            : data.status === "upcoming" ? <>Приём откроется <time dateTime={data.opensAt}>{dates.format(new Date(data.opensAt))}</time> по Ташкенту</>
               : own ? "Отчёт сдан" : data.canSubmit ? "Ежедневное напоминание в 09:00 по Ташкенту" : "У вас нет доступа к отправке отчёта"}</p>
         </section>
         <div className="monthly-reports-work">
@@ -141,7 +151,7 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
               </Button>
               <p>До 5 файлов. Каждый до 25 МБ, вместе до 50 МБ.</p>
               {files.length > 0 && <ul aria-label="Прикреплённые файлы">{files.map((file, index) =>
-                <li key={`${index}-${file.name}`}>{file.name}</li>)}</ul>}
+                <li translate="no" key={`${index}-${file.name}`}>{file.name}</li>)}</ul>}
             </div>
             <Field label="Комментарий к отчёту (необязательно)">
               <Textarea value={comment} maxLength={4000} disabled={busy} onChange={(_, value) => {
@@ -158,8 +168,8 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
               <h2>Мой отчёт</h2>
             </header>
             {own ? <article className="monthly-reports-history">
-              <time dateTime={own.submittedAt}>{formatRussianDateTime(new Date(own.submittedAt), tashkent)}</time>
-              {own.comment && <p>{own.comment}</p>}
+              <time dateTime={own.submittedAt}>{dates.format(new Date(own.submittedAt))}</time>
+              {own.comment && <p translate="no">{own.comment}</p>}
               {showFiles(own)}
             </article> : <p>Отчёт ещё не отправлен.</p>}
           </section>
@@ -171,20 +181,20 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
               <h2>Отчёты сотрудников ЦА</h2>
             </div>
             {data.members.length > 0 && <p className="monthly-reports-counts">
-              <strong>Сдали {submitted} из {data.members.length}</strong><span>Не сдали {data.members.length - submitted}</span>
+              <strong>{interfaceMessage("Сдали {0} из {1}", [submitted, data.members.length])}</strong><span>{interfaceMessage("Не сдали {0}", [data.members.length - submitted])}</span>
             </p>}
           </header>
           {data.members.length > 0 ? <ul className="monthly-reports-roster" aria-label="Сотрудники ЦА" tabIndex={0}>
             {data.members.map(member => <li className="monthly-reports-person" key={member.userId}>
               <div className="monthly-reports-person-identity">
                 <EmployeeAvatar name={member.name} size={32} aria-hidden />
-                <div><strong>{member.name}</strong><small>{member.department}</small></div>
+                <div><strong translate="no">{member.name}</strong><small>{member.department}</small></div>
               </div>
               <div className="monthly-reports-person-report">
                 <span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report ? "Сдан" : "Не сдан"}</span>
                 {member.report && <>
-                  <time dateTime={member.report.submittedAt}>{formatRussianDateTime(new Date(member.report.submittedAt), tashkent)}</time>
-                  {member.report.comment && <p>{member.report.comment}</p>}
+                  <time dateTime={member.report.submittedAt}>{dates.format(new Date(member.report.submittedAt))}</time>
+                  {member.report.comment && <p translate="no">{member.report.comment}</p>}
                   {showFiles(member.report)}
                 </>}
               </div>

@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Portal } from "@fluentui/react-components";
 import { MoreHorizontal24Regular } from "@fluentui/react-icons";
@@ -24,6 +25,7 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
   readonly sidebarTheme?: SidebarTheme;
   readonly scrollable?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const containerRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -129,7 +131,7 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
     {visible.map((item) => renderItem(item, false, () => setOpen(false)))}
     {overflow.length ? <div className="rail-slot rail-more-slot">
       <button ref={moreRef} type="button" className={`rail-action rail-more-action ${drawerOpen ? "active" : ""}${activeOverflow ? " has-active-section" : ""}`}
-        aria-label={`Ещё, ${overflow.length} разделов`} aria-description={activeOverflow ? `Текущий раздел: ${activeOverflow.label}` : undefined} aria-expanded={drawerOpen} aria-controls="rail-more-drawer" onClick={() => setOpen((current) => !current)}>
+        aria-label={interfaceMessage("Ещё, {0} разделов", [overflow.length])} aria-description={activeOverflow ? interfaceMessage("Текущий раздел: {0}", [activeOverflow.label]) : undefined} aria-expanded={drawerOpen} aria-controls="rail-more-drawer" onClick={() => setOpen((current) => !current)}>
         <span className="rail-icon"><MoreHorizontal24Regular /></span>
         <span className="rail-label">Ещё</span>
         <span className="rail-more-count" aria-hidden="true">{overflow.length}</span>

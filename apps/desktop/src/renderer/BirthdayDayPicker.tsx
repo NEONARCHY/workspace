@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useState } from "react";
 import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { CalendarLtr20Regular, ChevronLeft20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
@@ -14,6 +15,7 @@ export function BirthdayDayPicker({ month, day, disabled, onChange }: {
   readonly disabled: boolean;
   readonly onChange: (month: string, day: string) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [open, setOpen] = useState(false);
   const [viewMonth, setViewMonth] = useState<number | null>(null);
   const displayedMonth = viewMonth ?? (Number(month) || new Date().getMonth() + 1);
@@ -27,7 +29,7 @@ export function BirthdayDayPicker({ month, day, disabled, onChange }: {
         <strong>{birthdayMonthName(displayedMonth)}</strong>
         <Button appearance="subtle" icon={<ChevronRight20Regular />} aria-label="Следующий месяц" onClick={() => setViewMonth(displayedMonth === 12 ? 1 : displayedMonth + 1)} />
       </div>
-      <div className="birthday-calendar-grid" role="group" aria-label={`Дни месяца ${birthdayMonthName(displayedMonth)}`}>
+      <div className="birthday-calendar-grid" role="group" aria-label={interfaceMessage("Дни месяца {0}", [birthdayMonthName(displayedMonth)])}>
         {WEEKDAYS.map((name) => <span className="birthday-calendar-weekday" key={name}>{name}</span>)}
         {Array.from({ length: firstDayOffset }, (_, index) => <span key={`blank-${index}`} aria-hidden="true" />)}
         {Array.from({ length: daysInMonth }, (_, index) => {

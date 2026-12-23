@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useState, type FormEvent } from "react";
 import { Button, DialogSurface, Textarea } from "@fluentui/react-components";
@@ -35,6 +36,7 @@ interface Props {
 export function GrantComposer({ fields, onChange, onSubmit, onClose, editing, busy, error,
   token, people, departments, initiatorId, chairId, leaderId, workflowVersion = 2, authorId,
   files = [], onFilesChange }: Props) {
+  const interfaceMessage = useInterfaceMessages();
   const [participantId, setParticipantId] = useState("");
   const [checklistTitle, setChecklistTitle] = useState("");
   const [validationError, setValidationError] = useState("");
@@ -78,7 +80,7 @@ export function GrantComposer({ fields, onChange, onSubmit, onClose, editing, bu
               <GrantParticipant person={person(initiatorId)} label="Инициатор" token={token} />
               {fields.assigneeId && <GrantParticipant person={person(fields.assigneeId)} label="Ответственный" token={token} />}
               <dl className="record-summary-facts"><div><dt>Срок</dt><dd>{fields.dueAt && Number.isFinite(new Date(fields.dueAt).getTime()) ? formatRussianDateTime(new Date(fields.dueAt), {dateStyle: "medium", timeStyle: "short"}) : "Не указан"}</dd></div>
-                <div><dt>Соисполнители</dt><dd>{fields.coAssigneeIds.length}</dd></div><div><dt>Чек-лист</dt><dd>{fields.checklist.length} пунктов</dd></div>
+                <div><dt>Соисполнители</dt><dd>{fields.coAssigneeIds.length}</dd></div><div><dt>Чек-лист</dt><dd>{interfaceMessage("{0} пунктов", [fields.checklist.length])}</dd></div>
                 {!editing && <div><dt>Файлы для ознакомления</dt><dd>{files.length}</dd></div>}</dl>
             </div>
           </RecordSummary>
@@ -107,7 +109,7 @@ export function GrantComposer({ fields, onChange, onSubmit, onClose, editing, bu
           <div className="grant-team-roster" aria-label="Выбранная команда гранта">
             {fields.assigneeId && <GrantParticipant person={person(fields.assigneeId)} label="Ответственный" token={token} />}
             {fields.coAssigneeIds.map((id) => <div className="grant-composer-person-chip" key={id}><GrantParticipant person={person(id)} label="Соисполнитель" token={token} size={28} />
-              <Button type="button" appearance="subtle" icon={<Delete20Regular />} disabled={busy} aria-label={`Убрать участника ${person(id)?.name ?? "Сотрудник"}`} onClick={() => onChange({ ...fields, coAssigneeIds: fields.coAssigneeIds.filter((item) => item !== id) })} /></div>)}
+              <Button type="button" appearance="subtle" icon={<Delete20Regular />} disabled={busy} aria-label={interfaceMessage("Убрать участника {0}", [person(id)?.name ?? "Сотрудник"])} onClick={() => onChange({ ...fields, coAssigneeIds: fields.coAssigneeIds.filter((item) => item !== id) })} /></div>)}
             {!fields.coAssigneeIds.length && <p>Соисполнители пока не добавлены.</p>}
           </div>
         </RecordSection>
@@ -117,13 +119,13 @@ export function GrantComposer({ fields, onChange, onSubmit, onClose, editing, bu
             try { validateGrantSourceFiles(next); setValidationError(""); onFilesChange(next); }
             catch (error) { setValidationError(error instanceof Error ? error.message : "Проверьте файлы."); }
           }} />
-          <ul className="grant-source-file-list">{files.map((file, index) => <li key={`${file.name}-${index}`}><span><strong>{file.name}</strong><small>{Math.max(1, Math.ceil(file.size / 1024))} КБ · загрузится при отправке</small></span>
-            <Button type="button" appearance="subtle" icon={<Delete20Regular />} disabled={busy} aria-label={`Убрать файл ${file.name}`} onClick={() => { onFilesChange(files.filter((_, itemIndex) => itemIndex !== index)); setValidationError(""); }} /></li>)}</ul>
+          <ul className="grant-source-file-list">{files.map((file, index) => <li key={`${file.name}-${index}`}><span><strong translate="no">{file.name}</strong><small>{interfaceMessage("{0} КБ · загрузится при отправке", [Math.max(1, Math.ceil(file.size / 1024))])}</small></span>
+            <Button type="button" appearance="subtle" icon={<Delete20Regular />} disabled={busy} aria-label={interfaceMessage("Убрать файл {0}", [file.name])} onClick={() => { onFilesChange(files.filter((_, itemIndex) => itemIndex !== index)); setValidationError(""); }} /></li>)}</ul>
         </RecordSection>}
         <RecordSection title="План выполнения" description="Разделите результат на понятные шаги. Чек-лист можно оставить пустым.">
           <div className="grant-composer-add-row"><Input aria-label="Новый пункт чек-листа гранта" maxLength={500} value={checklistTitle} onChange={(_, data) => setChecklistTitle(data.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addChecklistItem(); } }} />
             <Button type="button" icon={<Add20Regular />} disabled={!checklistTitle.trim() || fields.checklist.includes(checklistTitle.trim()) || fields.checklist.length >= 100} onClick={addChecklistItem}>Добавить пункт</Button></div>
-          <ol className="grant-composer-checklist">{fields.checklist.map((title, index) => <li key={`${title}-${index}`}><span>{index + 1}</span><strong>{title}</strong><Button type="button" appearance="subtle" icon={<Delete20Regular />} aria-label={`Удалить пункт ${title}`} onClick={() => onChange({ ...fields, checklist: fields.checklist.filter((_, itemIndex) => itemIndex !== index) })} /></li>)}</ol>
+          <ol className="grant-composer-checklist">{fields.checklist.map((title, index) => <li key={`${title}-${index}`}><span>{index + 1}</span><strong>{title}</strong><Button type="button" appearance="subtle" icon={<Delete20Regular />} aria-label={interfaceMessage("Удалить пункт {0}", [title])} onClick={() => onChange({ ...fields, checklist: fields.checklist.filter((_, itemIndex) => itemIndex !== index) })} /></li>)}</ol>
         </RecordSection>
       </RecordComposer>
     </form>

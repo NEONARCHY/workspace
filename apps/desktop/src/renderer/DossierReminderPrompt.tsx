@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DossierReminder, DossierReminderAnswer, WorkspacePerson } from "@yuksalish/contracts";
 import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
@@ -26,6 +27,7 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
   readonly people: readonly WorkspacePerson[];
   readonly paused?: boolean;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [state, setState] = useState<DossierReminder>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -146,14 +148,14 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
         <DialogContent role="region" aria-label="Как проверить объективку" tabIndex={0}>
           <div className="dossier-reminder-intro">
             <span className="dossier-reminder-icon"><CalendarCheckmark24Regular aria-hidden="true" /></span>
-            <div><span className="dossier-reminder-kicker">За {state?.period.split("-").reverse().join(".")}</span><h3>Изменились ли ваши данные?</h3></div>
+            <div><span className="dossier-reminder-kicker">{interfaceMessage("За {0}", [(state?.period.split("-").reverse().join(".")) ?? ""])}</span><h3>Изменились ли ваши данные?</h3></div>
           </div>
           <p>Проверьте должность, образование, трудовую деятельность и другие сведения.</p>
           <div className="dossier-reminder-explanation">
             <p>«Изменений нет» подтверждает актуальность анкеты. «Пропустить» закрывает проверку до следующего месяца.</p>
             <p>Если данные изменились, обновите анкету и нажмите «Сохранить объективку».</p>
           </div>
-          {error ? <WorkspaceNotice tone="error" role="alert" actions={<Button disabled={busy} onClick={() => void refresh()}>Обновить напоминание</Button>}>{error} Ответ не подтверждён. Можно повторить действие.</WorkspaceNotice> : null}
+          {error ? <WorkspaceNotice tone="error" role="alert" actions={<Button disabled={busy} onClick={() => void refresh()}>Обновить напоминание</Button>}>{interfaceMessage("{0} Ответ не подтверждён. Можно повторить действие.", [error])}</WorkspaceNotice> : null}
           {busy ? <p role="status">Сохраняем ваш ответ…</p> : null}
         </DialogContent>
         <DialogActions><Button appearance="primary" disabled={busy} onClick={() => void answer("update_requested")}>Обновить объективку</Button><Button disabled={busy} onClick={() => void answer("no_changes")}>Изменений нет</Button><Button appearance="subtle" disabled={busy} onClick={() => void answer("skipped")}>Пропустить</Button>{error ? <Button appearance="subtle" onClick={() => { if (state) setDeferredPeriod(state.period); setOpen(false); }}>Закрыть только на этот сеанс</Button> : null}</DialogActions>

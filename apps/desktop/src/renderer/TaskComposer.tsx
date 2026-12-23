@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
@@ -117,6 +118,7 @@ export function TaskComposer({
   onSubmit,
   onPropose,
 }: TaskComposerProps) {
+  const interfaceMessage = useInterfaceMessages();
   const [authorId, setAuthorId] = useState(currentUserId);
   const canPropose = Boolean(onPropose);
   const proposalRequestId = useRef(crypto.randomUUID());
@@ -475,7 +477,7 @@ export function TaskComposer({
                   <div className="task-composer-preview">
                     <span className={`task-priority priority-${priority}`}>
                       <TaskPriorityIcon priority={priority} />
-                      {taskPriorityLabels[priority]} приоритет
+                      {interfaceMessage("{0} приоритет", [taskPriorityLabels[priority]])}
                     </span>
                     <strong>{title.trim() || "Название новой задачи"}</strong>
                     <p>{description.trim() || "Добавьте ожидаемый результат и важные детали."}</p>
@@ -483,7 +485,7 @@ export function TaskComposer({
                       {onPropose ? <div><dt>Постановщик</dt><dd>{peopleById.get(authorId)?.name ?? "Выберите сотрудника"}</dd></div> : null}
                       <div><dt>Ответственный</dt><dd>{assignee ? <EmployeeProfileLink userId={assignee.id} personName={assignee.name}>{assignee.name}</EmployeeProfileLink> : "Не выбран"}</dd></div>
                       <div><dt>Проект</dt><dd>{selectedProject?.title ?? "Без проекта"}</dd></div>
-                      <div><dt>Планы</dt><dd>{planIds.length ? `Выбрано: ${planIds.length}` : "Без плана"}</dd></div>
+                      <div><dt>Планы</dt><dd>{planIds.length ? interfaceMessage("Выбрано: {0}", [planIds.length]) : "Без плана"}</dd></div>
                       <div className="record-summary-deadline"><dt>Срок</dt><dd>{dateTimeLabel(dueAt)}</dd></div>
                     </dl>
                   </div>
@@ -492,7 +494,7 @@ export function TaskComposer({
                   <ul className="task-composer-rule-summary">
                     <li><People20Regular aria-hidden="true" /><span>{needsConsent ? "Сначала постановщик получит заявку. Задача, чат и доступ участников появятся только после одобрения." : "Участники получат доступ к карточке и её чату."}</span></li>
                     <li><CheckmarkCircle20Regular aria-hidden="true" /><span>Готовый результат отправится постановщику на проверку.</span></li>
-                    <li><Calendar20Regular aria-hidden="true" /><span>{repeatEnabled ? `Новая задача будет появляться: ${cycleLabels[cycleKind].toLocaleLowerCase("ru")}.` : "Задача создастся без автоматического повторения."}</span></li>
+                    <li><Calendar20Regular aria-hidden="true" /><span>{repeatEnabled ? interfaceMessage("Новая задача будет появляться: {0}.", [cycleLabels[cycleKind].toLocaleLowerCase("ru")]) : "Задача создастся без автоматического повторения."}</span></li>
                   </ul>
                 </RecordSummary>
                 {sourceLabel ? <RecordSummary title="Источник"><p>{sourceLabel}</p></RecordSummary> : null}
@@ -534,7 +536,7 @@ export function TaskComposer({
                     {projectOptions.map((option) => <option key={option.id} value={option.id}>{option.code} · {option.title}</option>)}
                   </WorkspaceSelect>
                   {suggestedProject && !selectedProject && !projectsLoading && !projectsError
-                    ? <small>Проект «{suggestedProject}» не найден в доступных. Выберите его вручную или оставьте задачу без проекта.</small> : null}
+                    ? <small>{interfaceMessage("Проект «{0}» не найден в доступных. Выберите его вручную или оставьте задачу без проекта.", [suggestedProject])}</small> : null}
                   {projectsError ? <small role="alert">{projectsError} {onRetryProjects ? <Button type="button" appearance="subtle" onClick={onRetryProjects}>Повторить</Button> : null}</small> : null}
                 </label>
                 <TaskPlanPicker token={token} plans={plans} loading={plansLoading} error={plansError} onRetry={onRetryPlans}
@@ -575,7 +577,7 @@ export function TaskComposer({
                     }}
                   />
                   {initialAssigneeName && !assigneeId && <small>
-                    Не удалось однозначно определить «{initialAssigneeName}». Выберите сотрудника из списка.
+                    {interfaceMessage("Не удалось однозначно определить «{0}». Выберите сотрудника из списка.", [initialAssigneeName])}
                   </small>}
                 </label>
                 <label>
@@ -597,7 +599,7 @@ export function TaskComposer({
               </div>
             </RecordSection>
 
-            <RecordSection collapsible summary={participants.length ? `Дополнительно: ${participants.length}` : "Добавить соисполнителей и наблюдателей"} title="Команда" description="Добавьте людей или целый отдел к задаче.">
+            <RecordSection collapsible summary={participants.length ? interfaceMessage("Дополнительно: {0}", [participants.length]) : "Добавить соисполнителей и наблюдателей"} title="Команда" description="Добавьте людей или целый отдел к задаче.">
               <div className="task-team-builder">
                 <div className="task-team-lead">
                   <TaskPersonAvatar person={assignee} token={token} size={36} fallbackName="Ответственный" />
@@ -620,7 +622,7 @@ export function TaskComposer({
                     <div className="task-team-options" role="group" aria-label="Доступные сотрудники">
                       {filteredTeamPeople.length ? filteredTeamPeople.map((person) => <button type="button" key={person.id} className="task-team-option" aria-pressed={participantId === person.id} onClick={() => setParticipantId(person.id)}>
                         <TaskPersonAvatar person={person} token={token} size={32} />
-                        <span className="task-team-option-copy"><strong>{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></span>
+                        <span className="task-team-option-copy"><strong translate="no">{person.name}</strong><small>{person.jobTitle || "Должность не указана"}</small></span>
                         <span className="task-team-option-state" aria-hidden="true">{participantId === person.id ? "Выбран" : "Выбрать"}</span>
                       </button>) : <p className="task-team-no-results">{teamQuery ? "По вашему запросу никого не нашли." : "В этом списке нет доступных сотрудников."}</p>}
                     </div>
@@ -635,7 +637,7 @@ export function TaskComposer({
                     <div className="task-team-options" role="group" aria-label="Доступные отделы и подразделения">
                       {filteredTeamDepartments.length ? filteredTeamDepartments.map((department) => <button type="button" key={department.id} className="task-team-option" aria-pressed={departmentId === department.id} onClick={() => setDepartmentId(department.id)}>
                         <span className="task-team-department-icon" aria-hidden="true"><DepartmentIcon iconKey={department.iconKey} /></span>
-                        <span className="task-team-option-copy"><strong>{department.name}</strong><small>{department.assignedUsersCount} сотрудников</small></span>
+                        <span className="task-team-option-copy"><strong translate="no">{department.name}</strong><small>{interfaceMessage("{0} сотрудников", [department.assignedUsersCount])}</small></span>
                         <span className="task-team-option-state" aria-hidden="true">{departmentId === department.id ? "Выбран" : "Выбрать"}</span>
                       </button>) : <p className="task-team-no-results">{teamQuery ? "Отдел не найден. Попробуйте другое название." : "В этом контуре пока нет отделов с сотрудниками."}</p>}
                     </div>
@@ -653,20 +655,20 @@ export function TaskComposer({
                     </div>
                   </>}
                 </div>
-                <div className="task-team-roster-heading"><strong>Дополнительные участники</strong><span>{participants.length ? `Добавлено: ${participants.length}` : "Пока никого нет"}</span></div>
+                <div className="task-team-roster-heading"><strong>Дополнительные участники</strong><span>{participants.length ? interfaceMessage("Добавлено: {0}", [participants.length]) : "Пока никого нет"}</span></div>
               {participants.length ? <div className="task-composer-chip-list">
                 {participants.map((participant) => {
                   const person = peopleById.get(participant.userId);
                   return <div className="task-composer-person-chip" key={participant.userId}>
                     <EmployeeProfileLink userId={person?.id} personName={person?.name ?? "Сотрудник"}><TaskPersonAvatar person={person} token={token} size={28} /><span className="task-composer-person-info"><strong>{person?.name ?? "Сотрудник"}</strong><small>{participant.role === "co_assignee" ? "Соисполнитель" : "Наблюдатель"}</small></span></EmployeeProfileLink>
-                    <button type="button" aria-label={`Убрать участника ${person?.name ?? ""}`} onClick={() => setParticipants((current) => current.filter((item) => item.userId !== participant.userId))}><Delete20Regular /></button>
+                    <button type="button" aria-label={interfaceMessage("Убрать участника {0}", [person?.name ?? ""])} onClick={() => setParticipants((current) => current.filter((item) => item.userId !== participant.userId))}><Delete20Regular /></button>
                   </div>;
                 })}
               </div> : <p className="task-team-empty">Выберите сотрудника или отдел выше. Дополнительные участники здесь появятся сразу.</p>}
               </div>
             </RecordSection>
 
-            <RecordSection collapsible summary={checklist.length ? `${checklist.length} пунктов чек-листа` : "Разделить результат на понятные шаги"} title="План выполнения" description="Чек-лист делает объём работы понятным до начала выполнения.">
+            <RecordSection collapsible summary={checklist.length ? interfaceMessage("{0} пунктов чек-листа", [checklist.length]) : "Разделить результат на понятные шаги"} title="План выполнения" description="Чек-лист делает объём работы понятным до начала выполнения.">
               <div className="task-composer-add-row">
                 <Input
                   aria-label="Новый пункт чек-листа при создании"
@@ -683,15 +685,15 @@ export function TaskComposer({
                 <Button type="button" icon={<Add20Regular />} disabled={!checklistTitle.trim()} onClick={addChecklistItem}>Добавить пункт</Button>
               </div>
               {checklist.length ? <ol className="task-composer-checklist">
-                {checklist.map((item, index) => <li key={`${item}-${index}`}><span>{index + 1}</span><strong>{item}</strong><button type="button" aria-label={`Удалить пункт ${item}`} onClick={() => setChecklist((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Delete20Regular /></button></li>)}
+                {checklist.map((item, index) => <li key={`${item}-${index}`}><span>{index + 1}</span><strong>{item}</strong><button type="button" aria-label={interfaceMessage("Удалить пункт {0}", [item])} onClick={() => setChecklist((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Delete20Regular /></button></li>)}
               </ol> : <p className="task-composer-empty">Чек-лист можно оставить пустым.</p>}
             </RecordSection>
 
-            <RecordSection collapsible summary={dependencies.length ? `${dependencies.length} связанных задач` : "Связать с другими задачами"} title="Зависимости" description="Укажите задачи, которые блокируют начало или связаны с этой работой.">
+            <RecordSection collapsible summary={dependencies.length ? interfaceMessage("{0} связанных задач", [dependencies.length]) : "Связать с другими задачами"} title="Зависимости" description="Укажите задачи, которые блокируют начало или связаны с этой работой.">
               <div className="task-composer-add-row dependency-add-row">
                 <WorkspaceSelect aria-label="Зависимость новой задачи" value={dependencyId} onChange={(event) => setDependencyId(event.target.value)}>
                   <option value="">Выберите задачу</option>
-                  {availableDependencies.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+                  {availableDependencies.map((task) => <option translate="no" key={task.id} value={task.id}>{task.title}</option>)}
                 </WorkspaceSelect>
                 <WorkspaceSelect aria-label="Тип зависимости новой задачи" value={dependencyKind} onChange={(event) => setDependencyKind(event.target.value as "blocks" | "relates")}>
                   <option value="blocks">Блокирует выполнение</option>

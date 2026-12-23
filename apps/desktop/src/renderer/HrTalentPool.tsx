@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
   TalentCandidateDetail, TalentCandidateFields, TalentCandidatePage, TalentCandidateStatus,
@@ -28,6 +29,7 @@ const date = russianDateTimeFormatter({ dateStyle: "medium", timeZone: "Asia/Tas
 const officeDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent" });
 
 export function HrTalentPool({ token }: { readonly token: string }) {
+  const interfaceMessage = useInterfaceMessages();
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState("");
   const [status, setStatus] = useState<TalentCandidateStatus | null>(null);
@@ -99,7 +101,7 @@ export function HrTalentPool({ token }: { readonly token: string }) {
       </div> : <div className="record-empty">{query || direction || status
         ? "По этим условиям кандидатов нет." : "В кадровом резерве пока нет кандидатов."}</div>}
       {page.total > 0 ? <footer className="record-table-footer">
-        <span role="status">{page.offset + 1}–{page.offset + page.items.length} из {page.total}</span>
+        <span role="status">{interfaceMessage("{0}–{1} из {2}", [page.offset + 1, page.offset + page.items.length, page.total])}</span>
         {page.total > page.limit ? <div className="record-page-controls">
           <Button shape="circular" className="ws-navigation-arrow" icon={<ChevronLeft20Regular />}
             aria-label="Предыдущая страница кандидатов" disabled={page.offset === 0}
@@ -126,6 +128,7 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
   readonly onClose: () => void;
   readonly onSaved: () => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [record, setRecord] = useState<TalentCandidateDetail>();
   const [fields, setFields] = useState<TalentCandidateFields | undefined>(() => isNew ? ({
     fullName: "", direction: "", contact: "", notes: "", status: "reserve",
@@ -237,7 +240,7 @@ function CandidateEditor({ token, id, isNew, canEdit, onClose, onSaved }: {
                 const file = await downloadTalentCandidateResume(token, id, record.revision);
                 saveReferentBlob(file, record.resumeName);
               } finally { restoreFocus.current = true; }
-            })}>Скачать резюме · {record.resumeName}</Button> : null}
+            })}>{interfaceMessage("Скачать резюме · {0}", [record.resumeName])}</Button> : null}
           {discard ? <WorkspaceNotice tone="warning">В карточке есть несохранённые изменения.</WorkspaceNotice> : null}
         </DialogContent>
         <DialogActions>

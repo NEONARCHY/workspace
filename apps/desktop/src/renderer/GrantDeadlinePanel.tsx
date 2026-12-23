@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@fluentui/react-components";
@@ -24,6 +25,7 @@ export function GrantDeadlinePanel({ detail, people, busy, now, onPerform }: {
   readonly now: number;
   readonly onPerform: (action?: GrantAction) => Promise<GrantDetail>;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [form, setForm] = useState<{ action: FormAction; revision: number; requestId?: string }>();
   const [dueAt, setDueAt] = useState("");
   const [reason, setReason] = useState("");
@@ -126,10 +128,10 @@ export function GrantDeadlinePanel({ detail, people, busy, now, onPerform }: {
     </form>}
     {error && <WorkspaceNotice tone="error" role="alert">{error}</WorkspaceNotice>}
     {needsCheck && <Button ref={checkRef} disabled={busy} onClick={() => void perform()}>Проверить состояние</Button>}
-    {history.length > 0 && <details className="grant-deadline-history"><summary>История запросов · {history.length}</summary>
+    {history.length > 0 && <details className="grant-deadline-history"><summary>{interfaceMessage("История запросов · {0}", [history.length])}</summary>
       <ol>{history.map(request => <li key={request.id}><strong>{labels[request.status]}</strong>
         <p>{person(request.requestedByUserId)} · {date(request.createdAt)}</p>
-        <p>Предложено: {date(request.oldDueAt)} → {date(request.dueAt)}</p><p className="grants-preserve">{request.reason}</p>
+        <p>{interfaceMessage("Предложено: {0} → {1}", [date(request.oldDueAt), date(request.dueAt)])}</p><p className="grants-preserve">{request.reason}</p>
         {request.decidedByUserId && request.decidedAt && <small>{person(request.decidedByUserId)} · {date(request.decidedAt)}</small>}
         {request.decisionReason && <p className="grants-preserve">{request.decisionReason}</p>}
       </li>)}</ol></details>}

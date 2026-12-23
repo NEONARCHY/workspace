@@ -1,3 +1,4 @@
+import { useInterfaceMessages } from "./useInterfaceLocale";
 import { Button, Checkbox, Dialog, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Spinner, Textarea } from "@fluentui/react-components";
 import { ArrowLeft20Regular, Dismiss20Regular, Search20Regular, Send20Regular } from "@fluentui/react-icons";
 import { useEffect, useState } from "react";
@@ -144,6 +145,7 @@ function RecipientSettings({ token, people, recipientIds, onSaved }: {
   readonly recipientIds: readonly string[];
   readonly onSaved: (ids: readonly string[]) => void;
 }) {
+  const interfaceMessage = useInterfaceMessages();
   const [selected, setSelected] = useState(() => new Set(recipientIds));
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(30);
@@ -172,7 +174,7 @@ function RecipientSettings({ token, people, recipientIds, onSaved }: {
     <p className="suggestions-muted">Выбранные сотрудники будут получать новые предложения. Уже доставленные сообщения останутся у прежних получателей.</p>
     <Input aria-label="Найти сотрудника" contentBefore={<Search20Regular />} placeholder="Имя или должность"
       value={query} onChange={(_, data) => { setQuery(data.value); setVisibleCount(30); }} />
-    <p className="suggestions-muted">Выбрано {selected.size}</p>
+    <p className="suggestions-muted">{interfaceMessage("Выбрано {0}", [selected.size])}</p>
     {choices.length === 0 && <p className="suggestions-muted">Сотрудники не найдены.</p>}
     <div className="suggestions-people">{choices.slice(0, visibleCount).map((person) =>
       <Checkbox key={person.id} disabled={pending} checked={selected.has(person.id)}
