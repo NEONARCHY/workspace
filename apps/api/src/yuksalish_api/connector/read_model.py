@@ -21,6 +21,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from ..access_control import module_permissions_for_user
 from ..auth import AuthenticatedUser
+from ..object_storage import ObjectStorage
 from ..repository import _task_access_row, _trip_visibility_condition, _trip_visibility_people
 from ..tables import (
     calendar_event_attendees as attendees,
@@ -50,8 +51,17 @@ from ..tables import (
     task_proposals as proposals,
 )
 from ..task_visibility import task_visibility_condition
+from ..work_item_files import FILE_MODULES
 from .config import ConnectorSettings
-from .contracts import MODULE_TOOLS, TOOL_SPECS, JsonDict, obj, validator
+from .contracts import (
+    FILE_METHOD_SCOPES,
+    FILE_OWNER_SCOPES,
+    MODULE_TOOLS,
+    TOOL_SPECS,
+    JsonDict,
+    obj,
+    validator,
+)
 from .oauth import ReadToken
 
 LOCAL = ZoneInfo("Asia/Tashkent")
@@ -189,6 +199,15 @@ class ReadModel:
             if method in MODULE_TOOLS
             and MODULE_TOOLS[method][0] in self.scopes
             and self.can(MODULE_TOOLS[method][1])
+        )
+        result.extend(
+            name for name, _, _, method in TOOL_SPECS
+            if method in FILE_METHOD_SCOPES and FILE_METHOD_SCOPES[method] in self.scopes
+            and any(
+                scope in self.scopes and self.can(FILE_MODULES[kind])
+                and (method != "open_file_upload" or self.can(FILE_MODULES[kind], "edit"))
+                for kind, scope in FILE_OWNER_SCOPES.items()
+            )
         )
         return sorted(result)
 
@@ -865,7 +884,9 @@ class ReadModel:
             }
         )
 
-    async def query(self, method: str, query: JsonDict) -> JsonDict:
+    async def query(
+        self, method: str, query: JsonDict, storage: ObjectStorage | None = None,
+    ) -> JsonDict:
         schemas = {item[3]: (item[1], item[2]) for item in TOOL_SPECS}
         schemas["me"] = ("MeResponse", "EmptyInput")
         output, input_name = schemas[method]
@@ -919,6 +940,10 @@ class ReadModel:
             result = await self.calendar_events(query, shared=True)
         elif method == "decisions":
             result = await self.decisions(query)
+        elif method in FILE_METHOD_SCOPES:
+            from .file_tools import query_files
+
+            result = await query_files(self, method, query, storage)
         elif method in MODULE_TOOLS:
             from .module_reads import query_module
 

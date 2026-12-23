@@ -1255,10 +1255,27 @@ export type AttachmentOwnerType =
   | "grant"
   | "message"
   | "task"
+  | "project"
   | "approval_request"
   | "project_funding_request"
   | "absence"
   | "ai_referent_letter";
+
+export type WorkItemFileOwner = "task" | "project";
+
+export interface WorkItemFile {
+  readonly id: string;
+  readonly name: string;
+  readonly byteSize: number;
+  readonly contentType: string;
+}
+
+export interface WorkItemFilesPage {
+  readonly title: string;
+  readonly canUpload: boolean;
+  readonly items: readonly WorkItemFile[];
+  readonly nextOffset: number | null;
+}
 
 export interface WorkspaceAttachment {
   readonly id: string;

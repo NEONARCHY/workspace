@@ -37,7 +37,7 @@ class ObjectStorage(Protocol):
 
     async def put(self, key: str, content: bytes, content_type: str) -> None: ...
 
-    async def get(self, key: str) -> bytes: ...
+    async def get(self, key: str, *, max_bytes: int | None = None) -> bytes: ...
 
     async def delete(self, key: str) -> None: ...
 
@@ -120,11 +120,11 @@ class MinioObjectStorage:
         except Exception as error:
             raise ObjectStorageError("File could not be stored") from error
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, max_bytes: int | None = None) -> bytes:
         def read() -> bytes:
             response = self._client.get_object(self._bucket, key)
             try:
-                return response.read()
+                return response.read(max_bytes) if max_bytes is not None else response.read()
             finally:
                 response.close()
                 response.release_conn()
@@ -201,9 +201,9 @@ class InMemoryObjectStorage:
         del content_type
         self._objects[key] = content
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, max_bytes: int | None = None) -> bytes:
         try:
-            return self._objects[key]
+            return self._objects[key][:max_bytes]
         except KeyError as error:
             raise ObjectStorageError("File was not found in object storage") from error
 

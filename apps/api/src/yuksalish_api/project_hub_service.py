@@ -149,6 +149,22 @@ async def _can_view_project_portfolio(
     )) is not None
 
 
+def project_can_edit(user: AuthenticatedUser, row: RowMapping) -> bool:
+    return _admin(user) or user.id == row["manager_user_id"]
+
+
+async def require_portfolio_project(
+    connection: AsyncConnection, user: AuthenticatedUser, project_id: UUID, *,
+    edit: bool = False, lock: bool = False,
+) -> RowMapping:
+    row = await _project_row(connection, project_id, lock=lock)
+    if not await _can_view_project_portfolio(connection, user, row):
+        raise WorkspaceRepositoryError(404, "Project was not found")
+    if edit and not project_can_edit(user, row):
+        raise WorkspaceRepositoryError(403, "Only the project manager may change this project")
+    return row
+
+
 async def _can_view_project(
     connection: AsyncConnection, user: AuthenticatedUser, row: RowMapping
 ) -> bool:
@@ -397,7 +413,7 @@ async def _require_project(
     row = await _project_row(connection, project_id, lock=lock)
     if not await _can_view_project(connection, user, row):
         raise WorkspaceRepositoryError(404, "Project was not found")
-    if edit and not (_admin(user) or user.id == row["manager_user_id"]):
+    if edit and not project_can_edit(user, row):
         raise WorkspaceRepositoryError(403, "Only the project manager may change this project")
     return row
 
@@ -481,7 +497,7 @@ async def _project_response(
         created_at=row["created_at"],
         updated_at=row["updated_at"],
         approved_amount=int(approved or 0),
-        can_edit=_admin(user) or user.id == row["manager_user_id"],
+        can_edit=project_can_edit(user, row),
     )
 
 

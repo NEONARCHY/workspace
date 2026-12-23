@@ -63,8 +63,8 @@ DENIED_BASELINE = frozenset({("POST", "/auth/development-session")})
 TEST_UUID = "a8fe3e06-071c-4491-8c6f-174b164fbab5"
 
 
-def concrete_shared_path(path: str) -> str:
-    values = {"owner_type": "task", "module_key": "tasks"}
+def concrete_route_path(path: str) -> str:
+    values = {"owner_type": "task", "module_key": "tasks", "kind": "task"}
     return re.sub(r"\{([^}]+)\}", lambda match: values.get(match[1], TEST_UUID), path)
 
 
@@ -91,11 +91,11 @@ def test_every_registered_business_route_has_a_license_or_explicit_baseline(pref
             inventory[path.split("/")[1]] += 1
             if (method, path) in DENIED_BASELINE:
                 continue
-            if is_shared_runtime_path(concrete_shared_path(path), method):
+            if is_shared_runtime_path(concrete_route_path(path), method):
                 continue
             if any(path_matches(path, private) for private in PRIVATE_PATHS):
                 continue
-            if module_for_path(path, method) is None:
+            if module_for_path(concrete_route_path(path), method) is None:
                 missing.append(f"{method} {path}")
     assert len(inventory) >= 30, "The inventory must cover the whole registered API"
     assert not missing, "Unclassified business routes:\n" + "\n".join(sorted(missing))
@@ -118,7 +118,7 @@ def test_baseline_is_a_finite_set_of_actual_routes() -> None:
 def test_only_registered_shared_routes_have_explicit_baseline_access(
     method: str, path: str
 ) -> None:
-    assert is_shared_runtime_path(concrete_shared_path(path), method)
+    assert is_shared_runtime_path(concrete_route_path(path), method)
 
 
 @pytest.mark.parametrize(
@@ -156,6 +156,9 @@ def test_only_registered_shared_routes_have_explicit_baseline_access(
         ("GET", "/project-hub/calendar-targets", "calendar"),
         ("POST", "/project-hub/projects/project-id/items/item-id/publish", "calendar"),
         ("GET", "/project-hub/projects/project-id/budget", "project_hub"),
+        ("GET", f"/work-item-files/task/{TEST_UUID}", "tasks"),
+        ("GET", f"/work-item-files/project/{TEST_UUID}/{TEST_UUID}", "project_hub"),
+        ("PUT", f"/attachments/project/{TEST_UUID}", "project_hub"),
         ("GET", "/workday/team", "team_overview"),
         ("PUT", "/workday/schedules/user-id", "team_overview"),
         ("GET", "/workday/me", "home"),
@@ -186,6 +189,8 @@ def test_route_uses_its_actual_feature_entitlement(method: str, path: str, expec
         "/profiled",
         "/runtime/future",
         "/unknown-future",
+        f"/work-item-files/message/{TEST_UUID}",
+        f"/work-item-files/project/{TEST_UUID}/future",
     ],
 )
 def test_unknown_or_nearby_family_paths_are_not_implicitly_licensed(path: str) -> None:

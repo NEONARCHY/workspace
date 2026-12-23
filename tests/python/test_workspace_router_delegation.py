@@ -7,9 +7,17 @@ import pytest
 from fastapi import HTTPException
 from fastapi.routing import APIRoute
 from starlette.requests import Request
+from starlette.responses import Response
 
 from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.routers import administration, directory, messenger, personal, updates, workspace
+from yuksalish_api.settings import Settings
+from yuksalish_api.work_item_files import (
+    FileTarget,
+    StoredWorkItemFile,
+    WorkItemFile,
+    WorkItemFilesPage,
+)
 
 
 def _argument(
@@ -24,6 +32,8 @@ def _argument(
         return user
     if name == "connection":
         return connection
+    if name == "response":
+        return Response()
     if name.endswith("_id"):
         return uuid4()
     if name == "emoji":
@@ -101,8 +111,25 @@ async def test_workspace_routes_delegate_to_services(monkeypatch: pytest.MonkeyP
     )
     monkeypatch.setattr(workspace, "submit_payment", payment_submit)
 
+    target = FileTarget("task", uuid4(), "Fixture task", True)
+    attachment = WorkItemFile(
+        id=uuid4(), name="report.txt", content_type="text/plain", byte_size=7,
+    )
+    file_result = StoredWorkItemFile(attachment, "fixtures/report")
+    find_file = AsyncMock(return_value=file_result)
+    list_files = AsyncMock(return_value=WorkItemFilesPage(
+        title=target.title, can_upload=True, items=[attachment], next_offset=None,
+    ))
+    monkeypatch.setattr(workspace, "resolve_file_target", AsyncMock(return_value=target))
+    monkeypatch.setattr(workspace, "list_work_item_files", list_files)
+    monkeypatch.setattr(workspace, "get_work_item_file", find_file)
+
     event_bus = SimpleNamespace(publish=AsyncMock())
-    state = SimpleNamespace(event_bus=event_bus, object_storage=MagicMock())
+    state = SimpleNamespace(
+        event_bus=event_bus,
+        object_storage=MagicMock(get=AsyncMock(return_value=b"fixture")),
+        settings=Settings(environment="test", _env_file=None),
+    )
     request = Request({"type": "http", "app": SimpleNamespace(state=state)})
     user = MagicMock(spec=AuthenticatedUser)
     user.id = uuid4()
@@ -125,6 +152,10 @@ async def test_workspace_routes_delegate_to_services(monkeypatch: pytest.MonkeyP
             name: _argument(name, request, user, connection)
             for name in inspect.signature(endpoint).parameters
         }
+        if endpoint is workspace.work_item_files:
+            kwargs.update(kind=target.kind, owner_id=target.id, offset=0, file_id=None)
+        elif endpoint is workspace.download_work_item_file:
+            kwargs.update(kind=target.kind, owner_id=target.id, file_id=attachment.id)
         try:
             await endpoint(**kwargs)
         except HTTPException as error:
@@ -133,6 +164,9 @@ async def test_workspace_routes_delegate_to_services(monkeypatch: pytest.MonkeyP
 
     assert exercised >= 50
     assert event_bus.publish.await_count >= 20
+    list_files.assert_awaited_once_with(connection, target, offset=0, limit=50)
+    find_file.assert_awaited_once_with(connection, target, attachment.id)
+    state.object_storage.get.assert_awaited_once_with(file_result.storage_key)
     payment_submit.assert_awaited_once_with(
         connection, user, payment_payload, state.object_storage, [],
     )

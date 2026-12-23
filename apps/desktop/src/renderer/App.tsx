@@ -12,6 +12,8 @@ import { TaskProposals } from "./TaskProposals";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { ChairmanMemoLauncher, ChairmanMemosDialog } from "./ChairmanMemos";
 import { consumeMobileWorkspaceSection, embeddedMobileRecord, embeddedMobileSection } from "./mobile-section-link";
+import { WorkItemFilesDialog } from "./WorkItemFilesDialog";
+import { workItemFileLink } from "./work-item-file-link";
 import { workspaceNoticeId, withoutWorkspaceNotice } from "./workspace-notice-link";
 import { resolveWorkspaceNotice } from "./workspace-api";
 import { attachmentImageCache, waitForCachedImage } from "./attachment-image-cache";
@@ -452,6 +454,14 @@ export function App() {
   const [embeddedSection] = useState(() => workspacePlatform.kind === "web"
     ? embeddedMobileSection(new URLSearchParams(window.location.search)) : undefined);
   const embeddedWorkspace = embeddedSection !== undefined;
+  const [workItemFileTarget, setWorkItemFileTarget] = useState(() => workspacePlatform.kind === "web"
+    ? workItemFileLink(window.location.hash) : undefined);
+  useEffect(() => {
+    if (workspacePlatform.kind !== "web") return;
+    const readLocation = () => setWorkItemFileTarget(workItemFileLink(window.location.hash));
+    window.addEventListener("hashchange", readLocation);
+    return () => window.removeEventListener("hashchange", readLocation);
+  }, []);
   const [previewAttachment, setPreviewAttachment] = useState<WorkspaceAttachment>();
   const [previewRelatedAttachments, setPreviewRelatedAttachments] = useState<readonly WorkspaceAttachment[]>();
   const [historyMedia, setHistoryMedia] = useState<{ chatId: string; images: readonly GalleryImage<WorkspaceAttachment>[] }>();
@@ -3130,6 +3140,14 @@ export function App() {
         />
         </Suspense>
       ) : null}
+      {workItemFileTarget ? <WorkItemFilesDialog
+        key={`${session.user.id}:${workItemFileTarget.owner}:${workItemFileTarget.id}:${workItemFileTarget.fileId ?? ""}`}
+        token={session.accessToken} target={workItemFileTarget} onClose={() => {
+          if (workItemFileLink(window.location.hash)) {
+            window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+          }
+          setWorkItemFileTarget(undefined);
+        }} /> : null}
       {previewAttachment ? <Suspense fallback={null}><FileViewer key={previewAttachment.id} attachment={previewAttachment}
         onClose={closeAttachmentPreview} onLoad={handleLoadAttachment}
         images={previewImages}

@@ -346,6 +346,7 @@ AttachmentOwnerType = Literal[
     "grant",
     "message",
     "task",
+    "project",
     "approval_request",
     "absence",
     "ai_referent_letter",
