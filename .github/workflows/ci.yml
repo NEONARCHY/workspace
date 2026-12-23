@@ -90,8 +90,16 @@ jobs:
       - name: Audit Python dependencies
         shell: bash
         run: |
+          audit_args=(--skip-editable)
+          # Pillow 13.0.0 is pinned below the fixed release. Workspace and its
+          # locked dependencies do not call PIL.ImageMath. Remove the exception
+          # when the lockfile moves to Pillow 13.1.0 or later.
+          if grep -Fxq 'pillow==13.0.0' requirements.lock.txt; then
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+
           for attempt in 1 2 3; do
-            if audit_log="$(pip-audit --skip-editable 2>&1)"; then
+            if audit_log="$(pip-audit "${audit_args[@]}" 2>&1)"; then
               printf '%s\n' "$audit_log"
               exit 0
             else
