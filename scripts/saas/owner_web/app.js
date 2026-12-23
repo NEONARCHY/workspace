@@ -148,7 +148,7 @@ function orgButton(org) {
   button.disabled = state.writing || state.loading;
 
   const status = document.createElement("span");
-  status.className = "organization-dot" + (org.readOnly ? " expired" : "");
+  status.className = "organization-dot" + (org.readOnly || org.accessSuspended ? " expired" : "");
   status.setAttribute("aria-hidden", "true");
   const body = document.createElement("span");
   const name = document.createElement("strong");
@@ -188,8 +188,11 @@ function renderSelected({ resetSettings = true, resetRenew = true } = {}) {
   byId("company-title").textContent = org.companyName;
   byId("company-site").textContent = org.origin;
   const status = byId("company-status");
-  status.textContent = org.readOnly ? "Только чтение" : "Подписка активна";
-  status.classList.toggle("expired", org.readOnly);
+  status.textContent = org.accessSuspended ? "Доступ приостановлен"
+    : org.readOnly ? "Только чтение" : "Подписка активна";
+  status.classList.toggle("expired", org.readOnly || org.accessSuspended);
+  byId("box-access").hidden = !org.boxed;
+  settings.elements.suspendAccess.disabled = !org.boxed;
   byId("subscription-expiry").textContent = dateTimeFormat.format(new Date(org.subscriptionExpiresAt));
   byId("quota-display").textContent = quotaFormat.format(org.storageQuotaBytes / bytesPerGB) + " ГБ";
   byId("modules-display").textContent = String(org.enabledModules.length);
@@ -202,6 +205,7 @@ function renderSelected({ resetSettings = true, resetRenew = true } = {}) {
   }
   if (resetSettings) {
     settings.elements.quota.value = quotaValue(org.storageQuotaBytes);
+    settings.elements.suspendAccess.checked = org.accessSuspended;
     labelModules(byId("settings-modules"), org.enabledModules);
     feedback("settings-error");
     feedback("settings-success");
@@ -389,6 +393,8 @@ organizationList.addEventListener("click", (event) => {
 byId("open-create").addEventListener("click", () => {
   if (!state.registry) return;
   create.reset();
+  byId("box-create").hidden = !state.registry.boxesAvailable;
+  create.elements.boxed.disabled = !state.registry.boxesAvailable;
   create.elements.quota.value = quotaValue(state.registry.defaultStorageQuotaBytes);
   byId("create-date").min = dateParts.format(new Date());
   labelModules(byId("create-modules"), state.registry.pilotModules);
@@ -407,6 +413,7 @@ create.addEventListener("submit", (event) => {
       origin: value(data, "origin").trim().replace(/\/$/, ""),
       companyName: value(data, "companyName").trim(),
       productName: value(data, "productName").trim(),
+      boxed: data.has("boxed"),
       expiresAt: expirationForDate(value(data, "date")),
       storageQuotaBytes: formQuota(create, data),
       enabledModules: chosenModules(data),
@@ -443,6 +450,9 @@ settings.addEventListener("submit", (event) => {
     const quota = formQuota(settings, data);
     if (quota !== org.storageQuotaBytes) patch.storageQuotaBytes = quota;
     if (moduleChanges(data, org)) patch.enabledModules = chosenModules(data);
+    if (org.boxed && data.has("suspendAccess") !== org.accessSuspended) {
+      patch.accessSuspended = data.has("suspendAccess");
+    }
     if (Object.keys(patch).length === 1) return;
     remember(await request(orgPath(org), "PATCH", patch), { resetRenew: false });
     feedback("settings-success", "Изменения сохранены");

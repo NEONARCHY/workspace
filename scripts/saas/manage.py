@@ -299,7 +299,8 @@ def validate_storage_quota(value: int) -> int:
 
 def validate_payload(payload: Any) -> dict[str, Any]:
     # Old envelopes must be verified against their original payload without injecting defaults.
-    if not isinstance(payload, dict) or payload.keys() - {"storageQuotaBytes"} != POLICY_FIELDS:
+    optional_fields = {"storageQuotaBytes", "licenseOrigin", "accessSuspended"}
+    if not isinstance(payload, dict) or payload.keys() - optional_fields != POLICY_FIELDS:
         raise ProvisioningError("Policy payload has unexpected or missing fields")
     if "storageQuotaBytes" in payload:
         validate_storage_quota(payload["storageQuotaBytes"])
@@ -308,6 +309,13 @@ def validate_payload(payload: Any) -> dict[str, Any]:
             raise ValueError
         validate_slug(payload["slug"])
         validate_origin(payload["origin"])
+        if ("licenseOrigin" in payload
+                and validate_origin(payload["licenseOrigin"]) == payload["origin"]):
+            raise ValueError
+        if "accessSuspended" in payload and (
+            "licenseOrigin" not in payload or type(payload["accessSuspended"]) is not bool
+        ):
+            raise ValueError
         validate_name(payload["companyName"])
         validate_name(payload["productName"], limit=100)
         timestamp(payload["issuedAt"])
@@ -439,6 +447,7 @@ def provision(
     passphrase_env: str | None = None,
     signer: Ed25519PrivateKey | None = None,
     storage_quota_bytes: int = DEFAULT_STORAGE_QUOTA_BYTES,
+    license_origin: str | None = None,
     now: datetime | None = None,
 ) -> Path:
     root = external_path(output_root, existing=True)
@@ -463,6 +472,9 @@ def provision(
         "revision": 1,
         "issuedAt": utc_text(instant),
     }
+    if license_origin is not None:
+        payload["licenseOrigin"] = validate_origin(license_origin)
+        payload["accessSuspended"] = False
     policy = sign_policy(payload, key_id, key, trust)
     database = "workspace_" + identifier
     bucket = "workspace-" + identifier
@@ -530,7 +542,6 @@ def provision(
         "ZOOM_HOST_USER_ID",
     ):
         environment["YUKSALISH_" + name] = ""
-    env_content = "".join(f"{name}='{value}'\n" for name, value in environment.items())
     manifest = {
         "schemaVersion": 1,
         "tenantId": str(tenant_id),
@@ -545,6 +556,17 @@ def provision(
         "policy": "policy/saas-policy.json",
         "createdAt": utc_text(instant),
     }
+    compose = read_bytes(TEMPLATE)
+    if license_origin is not None:
+        token = secrets.token_urlsafe(32)
+        environment["YUKSALISH_SAAS_BOX_TOKEN"] = token
+        manifest["boxTokenDigest"] = hashlib.sha256(token.encode()).hexdigest()
+        scheduler = b"  scheduler:\n    <<: *python-service\n"
+        compose = compose.replace(b"\r\n", b"\n")
+        if scheduler not in compose:
+            raise ProvisioningError("Unable to configure online licensing for the scheduler")
+        compose = compose.replace(scheduler, scheduler + b"    networks: [backend, api-egress]\n")
+    env_content = "".join(f"{name}='{value}'\n" for name, value in environment.items())
     audit = {
         "event": "tenant.provisioned",
         "tenantId": str(tenant_id),
@@ -568,7 +590,7 @@ def provision(
         write_bundle(
             directory,
             {
-                "compose.yaml": read_bytes(TEMPLATE),
+                "compose.yaml": compose,
                 ".env": env_content.encode("utf-8"),
                 "policy/saas-policy.json": canonical_json(policy) + b"\n",
                 "policy/trusted-public-keys.json": canonical_json(trust) + b"\n",
@@ -793,6 +815,7 @@ def configure(
     add_modules: list[str] | None = None,
     remove_modules: list[str] | None = None,
     storage_quota_bytes: int | None = None,
+    access_suspended: bool | None = None,
     key_id: str,
     private_key: Path | None = None,
     passphrase_env: str | None = None,
@@ -806,8 +829,9 @@ def configure(
         raise ProvisioningError("Choose a replacement module list or add/remove operations")
     if storage_quota_bytes is not None:
         validate_storage_quota(storage_quota_bytes)
-    if enabled_modules is None and not (additions or removals) and storage_quota_bytes is None:
-        raise ProvisioningError("Choose a module change or a new storage quota")
+    if (enabled_modules is None and not (additions or removals)
+            and storage_quota_bytes is None and access_suspended is None):
+        raise ProvisioningError("Choose an organization setting to change")
     requested = set(enabled_modules or []) | additions | removals
     if not requested <= PUBLIC_MODULES:
         raise ProvisioningError("Only public module keys can be configured")
@@ -829,8 +853,13 @@ def configure(
         quota_changed = storage_quota_bytes is not None and storage_quota_bytes != payload.get(
             "storageQuotaBytes", DEFAULT_STORAGE_QUOTA_BYTES
         )
-        if modules == set(payload["enabledModules"]) and not quota_changed:
-            raise ProvisioningError("Module selection and storage quota are unchanged")
+        if access_suspended is not None and not payload.get("licenseOrigin"):
+            raise ProvisioningError("Remote access control requires an online box license")
+        access_changed = access_suspended is not None and access_suspended != payload.get(
+            "accessSuspended", False,
+        )
+        if modules == set(payload["enabledModules"]) and not quota_changed and not access_changed:
+            raise ProvisioningError("Organization settings are unchanged")
         updated = {
             **payload,
             "enabledModules": sorted(modules),
@@ -839,6 +868,8 @@ def configure(
         }
         if quota_changed:
             updated["storageQuotaBytes"] = storage_quota_bytes
+        if access_changed:
+            updated["accessSuspended"] = access_suspended
         return publish_policy(
             directory,
             previous,
@@ -876,6 +907,7 @@ def parser() -> argparse.ArgumentParser:
     )
     create.add_argument("--trusted-keys", dest="public_keys", type=Path, required=True)
     create.add_argument("--storage-quota-bytes", type=int, default=DEFAULT_STORAGE_QUOTA_BYTES)
+    create.add_argument("--license-origin", help="Public HTTPS activation origin for Spacy")
     preview = commands.add_parser("profile", help="Show the modules in a provisioning profile")
     preview.add_argument("name", choices=PROVISION_PROFILES)
     extend = commands.add_parser("renew", help="Atomically advance one signed subscription")
@@ -891,6 +923,11 @@ def parser() -> argparse.ArgumentParser:
     change.add_argument("--add-module", dest="add_modules", action="append")
     change.add_argument("--remove-module", dest="remove_modules", action="append")
     change.add_argument("--storage-quota-bytes", type=int)
+    access = change.add_mutually_exclusive_group()
+    access.add_argument(
+        "--suspend-access", dest="access_suspended", action="store_true", default=None,
+    )
+    access.add_argument("--resume-access", dest="access_suspended", action="store_false")
     for command in (create, extend, change):
         command.add_argument("--key-id", required=True)
         command.add_argument("--private-key", type=Path, required=True)
