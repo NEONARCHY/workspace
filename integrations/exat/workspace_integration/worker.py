@@ -709,6 +709,17 @@ class DeliveryWorker:
             or hashlib.sha256(signed.read_bytes()).hexdigest() != job["signedFile"]["sha256"]
         ):
             raise WorkspaceError("Итоговый PDF изменился. Отправка заблокирована.")
+        if job.get("mailing"):
+            return {
+                **self.receipt(
+                    job, "ready", "Подтверждённый пакет рассылки готов к постановке в очередь."
+                ),
+                "autoSend": bool(
+                    (self.service.outgoing_settings.get("exat_send", {}) or {}).get(
+                        "allow_real_send", False,
+                    )
+                ),
+            }
         self.prepared_handles[local_id] = self._prepare_compose(local_id)
         return {
             **self.receipt(job, "ready", "Подтверждённый PDF передан в окно отправки."),
@@ -897,6 +908,15 @@ class DeliveryWorker:
         except DeliveryEvidenceConflict:
             raise
         except Exception as error:
+            if not isinstance(error, WorkspaceError):
+                with suppress(Exception):
+                    self.state.put("job-error:" + job["id"], {
+                        "kind": job["kind"], "letterId": job["letterId"],
+                        "error_type": type(error).__name__, "detail": str(error)[:2000],
+                        "traceback": traceback.format_exc()[-10000:],
+                        "recorded_at": datetime.now(UTC).isoformat(),
+                        "click_started": click_started,
+                    })
             detail = (
                 str(error)
                 if isinstance(error, WorkspaceError)
