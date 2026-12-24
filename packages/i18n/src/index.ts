@@ -52,6 +52,18 @@ type Translation = Readonly<{ uz_cyrl: string; uz_latn: string }>;
  * same wording instead of maintaining screen-specific copies.
  */
 export const productMessages: Readonly<Record<string, Translation>> = {
+  "Срок сдачи": { uz_latn: "Topshirish muddati", uz_cyrl: "Топшириш муддати" },
+  "По Ташкенту": { uz_latn: "Toshkent vaqti bilan", uz_cyrl: "Тошкент вақти билан" },
+  "По Ташкенту. После срока можно отправить отчёт с опозданием.": {
+    uz_latn: "Toshkent vaqti bilan. Muddatdan keyin hisobotni kechikib topshirish mumkin.",
+    uz_cyrl: "Тошкент вақти билан. Муддатдан кейин ҳисоботни кечикиб топшириш мумкин.",
+  },
+  "Отправить с опозданием": { uz_latn: "Kechikib topshirish", uz_cyrl: "Кечикиб топшириш" },
+  "Сдан с опозданием": { uz_latn: "Kechikib topshirilgan", uz_cyrl: "Кечикиб топширилган" },
+  "Отчёт отправлен с опозданием.": {
+    uz_latn: "Hisobot kechikib topshirildi.",
+    uz_cyrl: "Ҳисобот кечикиб топширилди.",
+  },
   ...personalHomeMessages,
   ...grantMessages,
   ...projectOverviewMessages,

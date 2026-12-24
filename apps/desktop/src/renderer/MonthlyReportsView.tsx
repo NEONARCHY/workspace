@@ -1,6 +1,6 @@
 import { formatRussianDate, formatRussianDateTime, interfaceDateTimeFormatter } from "./date-time-format";
 import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
-import { getInterfaceLocale, type Locale } from "@yuksalish/i18n";
+import { getInterfaceLocale, translateText, type Locale } from "@yuksalish/i18n";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import type { MonthlyCalendarDay, MonthlyReport, MonthlyReportFile } from "@yuksalish/contracts";
 import { Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Spinner, Textarea } from "@fluentui/react-components";
@@ -54,6 +54,7 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
   const month = data?.cycles.find(item => item.month === selected)?.month
     || data?.activeMonth || data?.cycles[0]?.month || "";
   const cycle = data?.cycles.find(item => item.month === month);
+  const deadline = cycle?.deadline ? new Date(cycle.deadline) : null;
   const [drafts, setDrafts] = useState<ReadonlyMap<string, { files: readonly File[]; comment: string; submissionId: string }>>(() => new Map());
   const draft = drafts.get(month);
   const files = draft?.files ?? [];
@@ -81,10 +82,10 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
     if (!month || !files.length) throw new Error("Выберите отчётный месяц и хотя бы один файл");
     if (files.length > 5 || files.some(file => !file.size || file.size > 25 * 1024 * 1024)
       || files.reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) throw new Error("До 5 непустых файлов, каждый до 25 МБ, вместе до 50 МБ");
-    await submitMonthlyReport(token, { id: submissionId, month, comment }, files);
+    const submitted = await submitMonthlyReport(token, { id: submissionId, month, comment }, files);
     updateDraft({ files: [], comment: "" });
     if (fileInput.current) fileInput.current.value = "";
-    setNotice("Отчёт отправлен. Предыдущие версии сохранены в истории.");
+    setNotice(submitted.isLate ? translateText("Отчёт отправлен с опозданием.", locale) : "Отчёт отправлен. Предыдущие версии сохранены в истории.");
     await refresh();
   });
   const download = (report: MonthlyReport, file: MonthlyReportFile) => run(async () => {
@@ -138,8 +139,19 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
           </Field>
           <div className="monthly-reports-deadline">
             <span className="monthly-reports-icon" aria-hidden="true"><CalendarLtr20Regular /></span>
-            <div><strong>{interfaceMessage("Напоминание · {0}", [interfaceDateTimeFormatter(locale, { day: "numeric", month: "long", timeZone: "Asia/Tashkent" }).format(new Date(cycle.reminderOn + "T12:00:00Z"))])}</strong>
-              <p>За три рабочих дня до конца месяца</p></div>
+            {deadline ? <div>
+              <strong>{translateText("Срок сдачи", locale)} · <time dateTime={cycle.deadline ?? undefined}>
+                {interfaceDateTimeFormatter(locale, {
+                  day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Tashkent",
+                }).format(deadline)}
+              </time></strong>
+              <p>{translateText(cycle.canSubmit
+                ? "По Ташкенту. После срока можно отправить отчёт с опозданием."
+                : "По Ташкенту", locale)}</p>
+            </div> : <div>
+              <strong>{interfaceMessage("Напоминание · {0}", [interfaceDateTimeFormatter(locale, { day: "numeric", month: "long", timeZone: "Asia/Tashkent" }).format(new Date(cycle.reminderOn + "T12:00:00Z"))])}</strong>
+              <p>За три рабочих дня до конца месяца</p>
+            </div>}
           </div>
         </section>
         {cycle.authorizedAt && <WorkspaceNotice tone="success">{interfaceMessage("Начисление заработной платы разрешено · {0}. Отчёты за этот месяц закрыты для изменений.{1}", [(cycle.authorizedByName) ?? "", cycle.comment && " Комментарий: " + cycle.comment])}</WorkspaceNotice>}
@@ -156,7 +168,7 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
               {files.length > 0 && <ul>{files.map((file, index) => <li key={index + ":" + file.name}>{interfaceMessage("{0} · {1} КБ", [file.name, Math.ceil(file.size / 1024)])}</li>)}</ul>}
             </div>
             <Field label="Комментарий к отчёту (необязательно)"><Textarea data-satin-excluded value={comment} maxLength={4000} disabled={busy} onChange={(_, value) => updateDraft({ comment: value.value })} /></Field>
-            <Button className="monthly-reports-submit" appearance="primary" disabled={busy || !files.length} onClick={() => void upload()}>{busy ? "Отправляем…" : "Отправить отчёт"}</Button>
+            <Button className="monthly-reports-submit" appearance="primary" disabled={busy || !files.length} onClick={() => void upload()}>{busy ? "Отправляем…" : cycle.deadlinePassed ? translateText("Отправить с опозданием", locale) : "Отправить отчёт"}</Button>
           </section>}
           <section className="monthly-reports-panel monthly-reports-own" aria-label="История моих отчётов">
             <header className="monthly-reports-panel-heading">
@@ -167,6 +179,7 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
             {!cycle.authorizedAt && !cycle.canSubmit && <p>Отправка отчёта за этот месяц недоступна для вашей учётной записи.</p>}
             {history.map(report => <article className="monthly-reports-history" key={report.id}>
               <strong>{interfaceMessage("Версия {0}", [report.revision])}</strong><time dateTime={report.submittedAt}>{formatRussianDateTime(new Date(report.submittedAt))}</time>
+              {report.isLate && <span className="monthly-reports-person-status">{translateText("Сдан с опозданием", locale)}</span>}
               {report.comment && <p>{report.comment}</p>}
               <div className="monthly-reports-files">{report.files.map(file => <Button size="small" icon={<ArrowDownload20Regular />} disabled={busy} key={file.id} onClick={() => void download(report, file)}>{file.name}</Button>)}</div>
             </article>)}
@@ -184,7 +197,7 @@ export function MonthlyReportsView({ token, resource, open, onClose, onAfterClos
             {cycle.members.map(member => <li className="monthly-reports-person" key={member.userId}>
               <div className="monthly-reports-person-identity"><EmployeeAvatar name={member.name} size={32} aria-hidden /><div><strong translate="no">{member.name}</strong><small>{member.department}</small></div></div>
               <div className="monthly-reports-person-report">
-                <div><span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report ? "Сдан" : "Не сдан"}</span>
+                <div><span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report?.isLate ? translateText("Сдан с опозданием", locale) : member.report ? "Сдан" : "Не сдан"}</span>
                   {member.report && <small>{interfaceMessage("{0} · версия {1}", [formatRussianDateTime(new Date(member.report.submittedAt)), member.report.revision])}</small>}</div>
                 {member.report?.files.length ? <div className="monthly-reports-files">{member.report.files.map(file => <Button key={file.id} size="small" icon={<ArrowDownload20Regular />} disabled={busy} onClick={() => member.report && void download(member.report, file)}>{file.name}</Button>)}</div> : null}
                 {member.report?.comment && <p>{member.report.comment}</p>}

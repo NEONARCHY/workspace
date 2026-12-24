@@ -7,6 +7,7 @@ export interface MonthlyReport {
   readonly comment: string;
   readonly submittedAt: string;
   readonly files: readonly MonthlyReportFile[];
+  readonly isLate?: boolean;
 }
 export interface MonthlyMember {
   readonly userId: string;
@@ -24,6 +25,8 @@ export interface MonthlyCycle {
   readonly comment: string;
   readonly members: readonly MonthlyMember[];
   readonly canSubmit: boolean;
+  readonly deadline?: string | null;
+  readonly deadlinePassed?: boolean;
 }
 export interface MonthlyOverview {
   readonly today: string;

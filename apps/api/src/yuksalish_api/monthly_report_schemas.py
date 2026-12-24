@@ -22,6 +22,7 @@ class MonthlyReport(ApiModel):
     comment: str
     submitted_at: datetime
     files: list[ReportFile]
+    is_late: bool = False
 
 
 class MonthlyMember(ApiModel):
@@ -41,6 +42,8 @@ class MonthlyCycle(ApiModel):
     comment: str
     members: list[MonthlyMember]
     can_submit: bool = False
+    deadline: datetime | None = None
+    deadline_passed: bool = False
 
 
 class MonthlyOverview(ApiModel):
