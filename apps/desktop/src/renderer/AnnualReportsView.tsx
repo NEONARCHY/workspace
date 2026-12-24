@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { AnnualReport, MonthlyReportFile } from "@yuksalish/contracts";
+import { translateText } from "@yuksalish/i18n";
 import { Button, Field, Spinner, Tab, TabList, Textarea } from "@fluentui/react-components";
 import {
   ArrowClockwise20Regular, ArrowDownload20Regular, Attach20Regular, CalendarLtr20Regular,
@@ -66,6 +67,13 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
   const [files, setFiles] = useState<readonly File[]>([]);
   const [comment, setComment] = useState("");
   const own = data?.report ?? sent;
+  const lateStatus = translateText("Сдан с опозданием", locale);
+  const submitLabel = data?.deadlinePassed ? translateText("Отправить с опозданием", locale) : "Отправить отчёт";
+  const pendingStatus = data?.deadlinePassed
+    ? translateText("Приём с опозданием открыт", locale)
+    : "Ежедневное напоминание в 09:00 по Ташкенту";
+  const reportStatus = own ? (own.isLate ? lateStatus : "Отчёт сдан")
+    : data?.canSubmit ? pendingStatus : "У вас нет доступа к отправке отчёта";
 
   const run = async (action: () => Promise<void>) => {
     if (inFlight.current) return;
@@ -119,7 +127,9 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
     <div className="monthly-reports-content" aria-busy={loading}>
       {error && <WorkspaceNotice tone="error" actions={<Button onClick={() => void refresh()}>Повторить</Button>}>{error}</WorkspaceNotice>}
       {actionError && <WorkspaceNotice tone="error">{actionError}</WorkspaceNotice>}
-      {sent && <WorkspaceNotice tone="success">Годовой отчёт отправлен.</WorkspaceNotice>}
+      {sent && <WorkspaceNotice tone="success" role="status">{sent.isLate
+        ? translateText("Отчёт отправлен с опозданием.", locale)
+        : "Годовой отчёт отправлен."}</WorkspaceNotice>}
       {loading && <div className="monthly-reports-panel monthly-reports-loading"><Spinner label="Загрузка годового отчёта" /></div>}
       {data && <>
         <section className="monthly-reports-panel monthly-reports-period" aria-label="Срок сдачи">
@@ -132,7 +142,7 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
           </div>
           <p>{data.status === "closed" ? "Приём отчётов завершён"
             : data.status === "upcoming" ? <>Приём откроется <time dateTime={data.opensAt}>{dates.format(new Date(data.opensAt))}</time> по Ташкенту</>
-              : own ? "Отчёт сдан" : data.canSubmit ? "Ежедневное напоминание в 09:00 по Ташкенту" : "У вас нет доступа к отправке отчёта"}</p>
+              : reportStatus}</p>
         </section>
         <div className="monthly-reports-work">
           {data.canSubmit && !own && <section className="monthly-reports-panel monthly-reports-upload" aria-label="Отправка годового отчёта">
@@ -160,7 +170,7 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
               }} />
             </Field>
             <Button className="monthly-reports-submit" appearance="primary" disabled={busy || !files.length}
-              onClick={() => void upload()}>{busy ? "Отправляем…" : "Отправить отчёт"}</Button>
+              onClick={() => void upload()}>{busy ? "Отправляем…" : submitLabel}</Button>
           </section>}
           <section className="monthly-reports-panel monthly-reports-own" aria-label="Мой годовой отчёт">
             <header className="monthly-reports-panel-heading">
@@ -169,6 +179,7 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
             </header>
             {own ? <article className="monthly-reports-history">
               <time dateTime={own.submittedAt}>{dates.format(new Date(own.submittedAt))}</time>
+              {own.isLate && <span className="monthly-reports-person-status">{lateStatus}</span>}
               {own.comment && <p translate="no">{own.comment}</p>}
               {showFiles(own)}
             </article> : <p>Отчёт ещё не отправлен.</p>}
@@ -191,7 +202,7 @@ function AnnualReportsView({ token, active }: { readonly token: string; readonly
                 <div><strong translate="no">{member.name}</strong><small>{member.department}</small></div>
               </div>
               <div className="monthly-reports-person-report">
-                <span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report ? "Сдан" : "Не сдан"}</span>
+                <span className="monthly-reports-person-status" data-submitted={Boolean(member.report)}>{member.report?.isLate ? lateStatus : member.report ? "Сдан" : "Не сдан"}</span>
                 {member.report && <>
                   <time dateTime={member.report.submittedAt}>{dates.format(new Date(member.report.submittedAt))}</time>
                   {member.report.comment && <p translate="no">{member.report.comment}</p>}

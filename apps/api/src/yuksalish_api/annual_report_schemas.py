@@ -20,6 +20,7 @@ class AnnualReport(ApiModel):
     comment: str
     submitted_at: datetime
     files: list[ReportFile]
+    is_late: bool = False
 
 
 class AnnualMember(ApiModel):
@@ -33,6 +34,7 @@ class AnnualOverview(ApiModel):
     year: int
     opens_at: datetime
     deadline: datetime
+    deadline_passed: bool = False
     status: Literal["upcoming", "open", "closed"]
     can_submit: bool
     can_review: bool

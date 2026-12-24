@@ -23,8 +23,6 @@ from yuksalish_api.tables import audit_events, users, workspace_notifications
 
 def test_deadline_is_18_in_tashkent():
     assert service.DEADLINE.astimezone(UTC) == datetime(2026, 12, 24, 13, tzinfo=UTC)
-    assert service.collection_status(service.DEADLINE - timedelta(microseconds=1)) == "open"
-    assert service.collection_status(service.DEADLINE) == "closed"
 
 
 @pytest.mark.postgres
@@ -57,6 +55,7 @@ def test_annual_reports_and_daily_reminders_are_separate_from_monthly_payroll(mo
     owner, pending, exempt, reviewer, blocked = people
     people_ids = [person.id for person in people]
     payload = AnnualSubmission(id=uuid4(), comment="Годовой отчёт")
+    late_payload = AnnualSubmission(id=uuid4(), comment="Поздний годовой отчёт")
     files = [GrantInitialFile("report.txt", "text/plain", b"annual")]
 
     async def scenario():
@@ -183,7 +182,7 @@ def test_annual_reports_and_daily_reminders_are_separate_from_monthly_payroll(mo
                 await c.commit()
 
                 result = await service.submit(c, owner, payload, files, storage, now=day_one)
-                assert result.comment == payload.comment
+                assert result.comment == payload.comment and not result.is_late
                 assert not (await service.overview(c, owner, now=day_one)).can_submit
                 retry = await service.submit(c, owner, payload, files, storage, now=deadline)
                 assert retry == result
@@ -227,23 +226,30 @@ def test_annual_reports_and_daily_reminders_are_separate_from_monthly_payroll(mo
                 assert {row["user_id"] for row in alerts if not row["resolved_at"]} == {pending.id}
                 assert {row["entity_id"] for row in alerts} == {service.NOTIFICATION_TARGET}
 
-                with pytest.raises(HTTPException) as closed:
-                    await service.submit(
-                        c,
-                        pending,
-                        AnnualSubmission(id=uuid4()),
-                        files,
-                        storage,
-                        now=deadline,
-                    )
-                assert closed.value.status_code == 409
                 assert await service.materialize_annual_report_reminders(c, deadline) == 1
-                assert await service.materialize_annual_report_reminders(c, deadline) == 0
+                next_day = day_two + timedelta(days=1)
+                assert await service.materialize_annual_report_reminders(c, next_day) == 0
                 archived = await service.overview(c, owner, now=deadline)
-                assert archived.status == "closed" and archived.report == result
+                assert archived.deadline_passed and archived.report == result
+                assert not archived.can_submit
+                after_deadline = await service.overview(c, pending, now=deadline)
+                assert after_deadline.status == "open"
+                assert after_deadline.deadline_passed and after_deadline.can_submit
+                assert not (await service.overview(c, exempt, now=deadline)).can_submit
+
+                late = await service.submit(c, pending, late_payload, files, storage, now=deadline)
+                assert late.is_late and late.submitted_at == deadline
+                assert not (await service.overview(c, pending, now=deadline)).can_submit
+                reviewed = await service.overview(c, reviewer, now=deadline)
+                pending_row = next(m for m in reviewed.members if m.user_id == str(pending.id))
+                assert pending_row.report == late
         finally:
             async with engine.begin() as c:
-                await c.execute(delete(audit_events).where(audit_events.c.target_id == payload.id))
+                await c.execute(
+                    delete(audit_events).where(
+                        audit_events.c.target_id.in_([payload.id, late_payload.id])
+                    )
+                )
                 await c.execute(
                     delete(workspace_notifications).where(
                         workspace_notifications.c.event_key.startswith(prefix),

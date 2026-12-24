@@ -1,14 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { setInterfaceLocale } from "@yuksalish/i18n";
-import type { MonthlyCycle, MonthlyOverview } from "@yuksalish/contracts";
+import type { AnnualReportOverview, MonthlyCycle, MonthlyOverview } from "@yuksalish/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MonthlyReportDashboard, MonthlyReportPrompts, MonthlyReportsView } from "./MonthlyReportsView";
-import { authorizeMonthlyPayroll, loadMonthlyCalendar, loadMonthlyReportTemplate, submitMonthlyReport } from "./workspace-api";
+import { ReportsSection } from "./AnnualReportsView";
+import { authorizeMonthlyPayroll, loadAnnualReport, loadMonthlyCalendar, loadMonthlyReportTemplate, submitAnnualReport, submitMonthlyReport } from "./workspace-api";
 
 vi.mock("./workspace-api", () => ({
   authorizeMonthlyPayroll: vi.fn(), loadMonthlyCalendar: vi.fn().mockResolvedValue([]),
   loadMonthlyReportFile: vi.fn(), loadMonthlyReportTemplate: vi.fn(),
   markWorkspaceNotificationRead: vi.fn(), saveMonthlyCalendar: vi.fn(), submitMonthlyReport: vi.fn(),
+  loadAnnualReport: vi.fn(), submitAnnualReport: vi.fn(),
 }));
 const cycle: MonthlyCycle = {
   month: "2026-11-01", reminderOn: "2026-11-25", total: 3, submitted: 1,
@@ -23,6 +25,29 @@ const resource = (data: MonthlyOverview = base) => ({ data, error: undefined, lo
 
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 afterEach(cleanup);
+
+it("accepts a first annual report after the deadline and shows its late status", async () => {
+  setInterfaceLocale("ru");
+  const annual: AnnualReportOverview = {
+    year: 2026, opensAt: "2026-12-19T19:00:00Z", deadline: "2026-12-24T13:00:00Z",
+    deadlinePassed: true, status: "open", canSubmit: true, canReview: false, report: null, members: [],
+  };
+  const report = { id: "annual-report", comment: "", submittedAt: "2026-12-24T14:00:00Z", files: [], isLate: true };
+  vi.mocked(loadAnnualReport).mockResolvedValueOnce(annual)
+    .mockResolvedValue({ ...annual, canSubmit: false, report });
+  vi.mocked(submitAnnualReport).mockResolvedValueOnce(report);
+  render(<ReportsSection token="token" resource={resource()} annualFocusRevision={1} />);
+  const panel = within(screen.getByRole("tabpanel", { name: "Годовой отчёт" }));
+  expect(await panel.findByText("Приём с опозданием открыт")).toBeInTheDocument();
+  fireEvent.change(panel.getByLabelText("Файлы годового отчёта"), {
+    target: { files: [new File(["work"], "annual.docx")] },
+  });
+  fireEvent.click(panel.getByRole("button", { name: "Отправить с опозданием" }));
+  expect(await panel.findByRole("status")).toHaveTextContent("Отчёт отправлен с опозданием.");
+  expect(within(panel.getByRole("region", { name: "Мой годовой отчёт" })).getByText("Сдан с опозданием"))
+    .toBeInTheDocument();
+});
+
 describe("monthly reporting", () => {
   it("shows the December deadline in Tashkent and still submits a late report", async () => {
     const deadline = "2026-12-24T13:00:00Z";

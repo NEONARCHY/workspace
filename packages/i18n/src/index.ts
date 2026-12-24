@@ -59,6 +59,10 @@ export const productMessages: Readonly<Record<string, Translation>> = {
     uz_cyrl: "Тошкент вақти билан. Муддатдан кейин ҳисоботни кечикиб топшириш мумкин.",
   },
   "Отправить с опозданием": { uz_latn: "Kechikib topshirish", uz_cyrl: "Кечикиб топшириш" },
+  "Приём с опозданием открыт": {
+    uz_latn: "Kechikkan hisobotlar qabul qilinadi",
+    uz_cyrl: "Кечиккан ҳисоботлар қабул қилинади",
+  },
   "Сдан с опозданием": { uz_latn: "Kechikib topshirilgan", uz_cyrl: "Кечикиб топширилган" },
   "Отчёт отправлен с опозданием.": {
     uz_latn: "Hisobot kechikib topshirildi.",
