@@ -2,13 +2,13 @@
 
 import asyncio
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import delete, func, insert, select
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from yuksalish_api import monthly_report_service as service
 from yuksalish_api.auth import AuthenticatedUser
@@ -47,6 +47,97 @@ def test_three_workdays_excludes_month_end_and_honors_holidays_and_working_satur
     assert service.reminder_date(month, {date(2026, 11, 26): False}) == date(2026, 11, 24)
     assert service.reminder_date(month, {date(2026, 11, 28): True}) == date(2026, 11, 26)
     assert service.reminder_date(date(2028, 2, 1), {}) == date(2028, 2, 24)
+
+
+def test_december_2026_deadline_and_reminder_times_are_tashkent_local():
+    assert date(2026, 12, 1) == service.DECEMBER_2026
+    assert datetime(2026, 12, 24, 13, tzinfo=UTC) == service.DECEMBER_DEADLINE
+    expected = tuple(datetime(2026, 12, 24, hour, tzinfo=UTC) for hour in (7, 10, 12))
+    assert expected == service.DECEMBER_REMINDERS
+
+
+@pytest.mark.postgres
+def test_december_exception_reminds_once_per_slot_and_accepts_late_versions(monkeypatch):
+    url = os.environ.get("YUKSALISH_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
+
+    # Other API tests may initialize the real reporting month on their database.
+    month = date(2089, 12, 1)
+    first = datetime(2089, 12, 24, 7, tzinfo=UTC)
+    deadline = datetime(2089, 12, 24, 13, tzinfo=UTC)
+    monkeypatch.setattr(service, "DECEMBER_2026", month)
+    monkeypatch.setattr(service, "DECEMBER_DEADLINE", deadline)
+    monkeypatch.setattr(
+        service, "DECEMBER_REMINDERS",
+        tuple(first.astimezone(service.ZONE) + timedelta(hours=hours) for hours in (0, 3, 5)),
+    )
+    person = AuthenticatedUser(uuid4(), "december-qa", "December QA", None, None, "employee")
+    prefix = f"monthly-report:{month}:"
+
+    class DeadlineClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return deadline.astimezone(tz)
+
+    async def scenario():
+        engine = create_async_engine(url)
+        try:
+            async with engine.connect() as c:
+                await c.execute(insert(users).values(
+                    id=person.id, username=person.username, full_name=person.full_name,
+                    role=person.role, status="active", created_at=first, updated_at=first,
+                ))
+                await c.execute(insert(cycles).values(
+                    month=month, reminder_on=date(2089, 12, 28), created_at=first,
+                ))
+                await c.execute(insert(members).values(
+                    month=month, user_id=person.id, name=person.full_name, department="QA",
+                ))
+                before_first = first - timedelta(seconds=1)
+                person_reminders = select(workspace_notifications).where(
+                    workspace_notifications.c.user_id == person.id
+                )
+                await service.materialize_monthly_reports(c, before_first)
+                assert (await c.execute(person_reminders)).first() is None
+                for hours, key in [(0, "1200"), (3, "1500"), (5, "1700")]:
+                    now = first + timedelta(hours=hours)
+                    await service.materialize_monthly_reports(c, now)
+                    assert not await service.materialize_monthly_reports(c, now)
+                    active = await c.scalars(select(workspace_notifications.c.event_key).where(
+                        workspace_notifications.c.user_id == person.id,
+                        workspace_notifications.c.resolved_at.is_(None),
+                    ))
+                    assert active.all() == [prefix + key]
+                await service.materialize_monthly_reports(c, deadline)
+                assert not await service.materialize_monthly_reports(c, deadline)
+                reminders = (await c.execute(person_reminders)).mappings().all()
+                assert len(reminders) == 3 and all(row["resolved_at"] for row in reminders)
+                overview = await service.overview(c, person, now=deadline)
+                assert overview.cycles[0].deadline == deadline
+                assert overview.cycles[0].deadline_passed
+                assert overview.cycles[0].can_submit and overview.reminder_month is None
+
+                # Keep the fixture in one transaction despite the service's commit.
+                async def keep_fixture_open(_connection):
+                    pass
+
+                submission = MonthlySubmission(id=uuid4(), month=month)
+                files = [GrantInitialFile("report.txt", "text/plain", b"december")]
+                with monkeypatch.context() as fixture:
+                    fixture.setattr(AsyncConnection, "commit", keep_fixture_open)
+                    fixture.setattr(service, "datetime", DeadlineClock)
+                    saved = await service.submit(
+                        c, person, submission, files, InMemoryObjectStorage()
+                    )
+                assert saved.submitted_at == deadline and saved.is_late
+                history = await service.overview(c, person, now=deadline)
+                assert history.reports[0].is_late
+                await c.rollback()
+        finally:
+            await engine.dispose()
+
+    asyncio.run(scenario())
 
 
 def test_regional_parent_excludes_a_central_child_and_unassigned_staff_are_central():

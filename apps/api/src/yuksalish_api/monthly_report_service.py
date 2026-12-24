@@ -11,7 +11,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import func, insert, select, text, update
+from sqlalchemy import ColumnElement, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -42,6 +42,9 @@ from .tables import (
 
 MODULE = "ai_monthly_reports"
 ZONE = ZoneInfo("Asia/Tashkent")
+DECEMBER_2026 = date(2026, 12, 1)
+DECEMBER_DEADLINE = datetime(2026, 12, 24, 18, tzinfo=ZONE)
+DECEMBER_REMINDERS = tuple(DECEMBER_DEADLINE.replace(hour=hour) for hour in (12, 15, 17))
 logger = logging.getLogger(__name__)
 
 
@@ -75,6 +78,21 @@ def reminder_date(month: date, overrides: Mapping[date, bool]) -> date:
         if overrides.get(cursor, cursor.weekday() < 5):
             remaining -= 1
     return cursor
+
+
+def _december_reminder_slot(now: datetime) -> datetime | None:
+    if now >= DECEMBER_DEADLINE:
+        return None
+    return next((slot for slot in reversed(DECEMBER_REMINDERS) if now >= slot), None)
+
+
+def _month_reminder_events(month: date) -> ColumnElement[bool]:
+    key = f"monthly-report:{month}"
+    event_key = workspace_notifications.c.event_key
+    current = event_key == key
+    if month == DECEMBER_2026:
+        return current | event_key.startswith(f"{key}:")
+    return current
 
 
 def is_central(department_id: UUID | None, directory: Mapping[UUID, RowMapping]) -> bool:
@@ -171,6 +189,7 @@ def report_response(row: RowMapping) -> MonthlyReport:
         comment=row["comment"],
         submitted_at=row["submitted_at"],
         files=[ReportFile(id=f["id"], name=f["name"], size=f["size"]) for f in row["files"]],
+        is_late=row["month"] == DECEMBER_2026 and row["submitted_at"] >= DECEMBER_DEADLINE,
     )
 
 
@@ -198,9 +217,11 @@ async def _cycle_response(c: AsyncConnection, row: RowMapping, *, roster: bool) 
     required = {p["user_id"] for p in people}
     latest = {r["user_id"]: report_response(r) for r in versions if r["user_id"] in required}
     name = await c.scalar(select(users.c.full_name).where(users.c.id == row["authorized_by"]))
+    deadline = DECEMBER_DEADLINE if row["month"] == DECEMBER_2026 else None
     return MonthlyCycle(
         month=row["month"],
-        reminder_on=row["reminder_on"],
+        reminder_on=deadline.date() if deadline else row["reminder_on"],
+        deadline=deadline,
         total=len(people),
         submitted=len(latest),
         authorized_at=row["authorized_at"],
@@ -257,10 +278,15 @@ async def overview(
     items = [await _cycle_response(c, r, roster=review) for r in cycle_rows]
     for item in items:
         item.can_submit = item.month in eligible and item.authorized_at is None and access["create"]
+        item.deadline_passed = item.deadline is not None and current >= item.deadline
     reminder = None
     if access["create"] and active in eligible and not any(r["month"] == active for r in own):
         cycle = next((r for r in cycle_rows if r["month"] == active), None)
-        if cycle and today >= cycle["reminder_on"] and not cycle["authorized_at"]:
+        if cycle and not cycle["authorized_at"] and (
+            _december_reminder_slot(current) is not None
+            if active == DECEMBER_2026
+            else today >= cycle["reminder_on"]
+        ):
             reminder = active
     notice = None
     notice_id = None
@@ -422,7 +448,7 @@ async def submit(
             update(workspace_notifications)
             .where(
                 workspace_notifications.c.user_id == user.id,
-                workspace_notifications.c.event_key == f"monthly-report:{payload.month}",
+                _month_reminder_events(payload.month),
             )
             .values(resolved_at=datetime.now(UTC))
         )
@@ -476,7 +502,7 @@ async def authorize(
     await c.execute(
         update(workspace_notifications)
         .where(
-            workspace_notifications.c.event_key == f"monthly-report:{month}",
+            _month_reminder_events(month),
             workspace_notifications.c.resolved_at.is_(None),
         )
         .values(resolved_at=now)
@@ -597,7 +623,22 @@ async def save_calendar(
 async def materialize_monthly_reports(c: AsyncConnection, now: datetime | None = None) -> int:
     current = now or datetime.now(UTC)
     today = current.astimezone(ZONE).date()
-    # An unanswered action from a closed collection window must not remain actionable.
+    month = reporting_month(today)
+    december = month == DECEMBER_2026
+    cycle = None
+    if month:
+        await ensure_cycle(c, month, current)
+        query = select(cycles).where(cycles.c.month == month)
+        if december:
+            # Serialize reminders with submissions and payroll authorization.
+            query = query.with_for_update()
+        cycle = (await c.execute(query)).mappings().one()
+    event_key: str | None = f"monthly-report:{month}" if month else None
+    if december:
+        current = now or datetime.now(UTC)
+        slot = _december_reminder_slot(current)
+        event_key = f"{event_key}:{slot:%H%M}" if slot else None
+    # Retire the previous slot as soon as the next reminder is due.
     retired = (
         (
             await c.execute(
@@ -605,8 +646,7 @@ async def materialize_monthly_reports(c: AsyncConnection, now: datetime | None =
                 .where(
                     workspace_notifications.c.event_key.like("monthly-report:%"),
                     workspace_notifications.c.resolved_at.is_(None),
-                    workspace_notifications.c.event_key
-                    != f"monthly-report:{reporting_month(today)}",
+                    workspace_notifications.c.event_key.is_distinct_from(event_key),
                 )
                 .values(resolved_at=current)
                 .returning(workspace_notifications.c.id)
@@ -615,49 +655,67 @@ async def materialize_monthly_reports(c: AsyncConnection, now: datetime | None =
         .scalars()
         .all()
     )
-    month = reporting_month(today)
-    if month is None:
+    if month is None or cycle is None:
         return len(retired)
-    await ensure_cycle(c, month, current)
-    cycle = (await c.execute(select(cycles).where(cycles.c.month == month))).mappings().one()
-    if cycle["authorized_at"] or today < cycle["reminder_on"]:
+    if (
+        event_key is None
+        or cycle["authorized_at"]
+        or (not december and today < cycle["reminder_on"])
+    ):
         return len(retired)
+    notified = select(workspace_notifications.c.user_id).where(
+        workspace_notifications.c.event_key == event_key
+    )
+    if not december:
+        notified = notified.where(
+            workspace_notifications.c.resolved_at.is_(None)
+            | workspace_notifications.c.dismissed_at.is_not(None)
+        )
     pending = (
         (
             await c.execute(
-                select(members.c.user_id)
-                .join(users, users.c.id == members.c.user_id)
+                select(
+                    users.c.id, users.c.username, users.c.full_name, users.c.position_id,
+                    users.c.job_title, users.c.role, users.c.department_id,
+                )
+                .select_from(members.join(users, users.c.id == members.c.user_id))
                 .where(
                     members.c.month == month,
                     members.c.exemption_reason.is_(None),
                     users.c.status == "active",
-                    members.c.user_id.not_in(
-                        select(workspace_notifications.c.user_id).where(
-                            workspace_notifications.c.event_key == f"monthly-report:{month}",
-                            (
-                                workspace_notifications.c.resolved_at.is_(None)
-                                | workspace_notifications.c.dismissed_at.is_not(None)
-                            ),
-                        )
-                    ),
+                    members.c.user_id.not_in(notified),
                     members.c.user_id.not_in(
                         select(reports.c.user_id).where(reports.c.month == month)
                     ),
                 )
             )
         )
-        .scalars()
+        .mappings()
         .all()
     )
-    for uid in pending:
+    sent = 0
+    for row in pending:
+        uid = row["id"]
+        if december:
+            user = AuthenticatedUser(
+                uid, row["username"], row["full_name"], row["position_id"],
+                row["job_title"], row["role"], row["department_id"],
+            )
+            permissions = (await module_permissions_for_user(c, user))[MODULE]
+            if not (permissions["view"] and permissions["create"]):
+                continue
         await _upsert_notification(
             c,
             user_id=uid,
-            event_key=f"monthly-report:{month}",
+            event_key=event_key,
             kind="hisobot",
             priority="attention",
             title=f"Отправьте ежемесячный отчёт за {month:%m.%Y}",
-            body="Скачайте шаблон, заполните и прикрепите отчёт в разделе «Ойлик ҳисоботлар».",
+            body=(
+                "Сдайте декабрьский месячный отчёт до 18:00 24 декабря по Ташкенту."
+                if december
+                else "Скачайте шаблон, заполните и прикрепите отчёт в разделе «Ойлик ҳисоботлар»."
+            ),
             section=MODULE,
             entity_id=None,
             requires_action=True,
@@ -668,10 +726,10 @@ async def materialize_monthly_reports(c: AsyncConnection, now: datetime | None =
             update(workspace_notifications)
             .where(
                 workspace_notifications.c.user_id == uid,
-                workspace_notifications.c.event_key == f"monthly-report:{month}",
+                workspace_notifications.c.event_key == event_key,
                 workspace_notifications.c.resolved_at.is_not(None),
             )
             .values(resolved_at=None)
         )
-    # Notifications deduplicate per employee/month; UI polls its own state as well.
-    return len(retired) + len(pending)
+        sent += 1
+    return len(retired) + sent

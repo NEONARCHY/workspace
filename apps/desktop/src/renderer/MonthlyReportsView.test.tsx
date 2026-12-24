@@ -24,6 +24,23 @@ const resource = (data: MonthlyOverview = base) => ({ data, error: undefined, lo
 beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
 afterEach(cleanup);
 describe("monthly reporting", () => {
+  it("shows the December deadline in Tashkent and still submits a late report", async () => {
+    const deadline = "2026-12-24T13:00:00Z";
+    const december = { ...cycle, month: "2026-12-01", reminderOn: "2026-12-24", deadline, deadlinePassed: true };
+    const report = { id: "december-report", month: december.month, userId: "employee",
+      revision: 1, comment: "", submittedAt: deadline, files: [], isLate: true };
+    const data = { ...base, activeMonth: december.month, cycles: [december] };
+    setInterfaceLocale("ru");
+    vi.mocked(submitMonthlyReport).mockResolvedValueOnce(report);
+    const view = render(<MonthlyReportsView token="token" resource={resource(data)} />);
+    expect(screen.getByText(/24 декабря.*18:00/u)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Файлы отчёта"), { target: { files: [new File(["work"], "december.docx")] } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить с опозданием" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Отчёт отправлен с опозданием.");
+    view.rerender(<MonthlyReportsView token="token" resource={resource({ ...data, reports: [report] })} />);
+    expect(screen.getByText("Сдан с опозданием")).toBeInTheDocument();
+  });
+
   it("keeps files, text and retry identity with their month when switching periods", async () => {
     render(<MonthlyReportsView token="token" resource={resource({ ...base, cycles: [cycle, { ...cycle, month: "2026-10-01" }] })} />);
     fireEvent.change(screen.getByLabelText("Файлы отчёта"), { target: { files: [new File(["work"], "november.docx")] } });
