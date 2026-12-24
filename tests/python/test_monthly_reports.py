@@ -49,15 +49,29 @@ def test_three_workdays_excludes_month_end_and_honors_holidays_and_working_satur
     assert service.reminder_date(date(2028, 2, 1), {}) == date(2028, 2, 24)
 
 
+def test_december_2026_deadline_and_reminder_times_are_tashkent_local():
+    assert date(2026, 12, 1) == service.DECEMBER_2026
+    assert datetime(2026, 12, 24, 13, tzinfo=UTC) == service.DECEMBER_DEADLINE
+    expected = tuple(datetime(2026, 12, 24, hour, tzinfo=UTC) for hour in (7, 10, 12))
+    assert expected == service.DECEMBER_REMINDERS
+
+
 @pytest.mark.postgres
-def test_december_2026_reminds_once_per_slot_and_accepts_late_versions(monkeypatch):
+def test_december_exception_reminds_once_per_slot_and_accepts_late_versions(monkeypatch):
     url = os.environ.get("YUKSALISH_TEST_DATABASE_URL")
     if not url:
         pytest.skip("YUKSALISH_TEST_DATABASE_URL is not configured")
 
-    month = date(2026, 12, 1)
-    first = datetime(2026, 12, 24, 7, tzinfo=UTC)
-    deadline = datetime(2026, 12, 24, 13, tzinfo=UTC)
+    # Other API tests may initialize the real reporting month on their database.
+    month = date(2089, 12, 1)
+    first = datetime(2089, 12, 24, 7, tzinfo=UTC)
+    deadline = datetime(2089, 12, 24, 13, tzinfo=UTC)
+    monkeypatch.setattr(service, "DECEMBER_2026", month)
+    monkeypatch.setattr(service, "DECEMBER_DEADLINE", deadline)
+    monkeypatch.setattr(
+        service, "DECEMBER_REMINDERS",
+        tuple(first.astimezone(service.ZONE) + timedelta(hours=hours) for hours in (0, 3, 5)),
+    )
     person = AuthenticatedUser(uuid4(), "december-qa", "December QA", None, None, "employee")
     prefix = f"monthly-report:{month}:"
 
@@ -75,13 +89,17 @@ def test_december_2026_reminds_once_per_slot_and_accepts_late_versions(monkeypat
                     role=person.role, status="active", created_at=first, updated_at=first,
                 ))
                 await c.execute(insert(cycles).values(
-                    month=month, reminder_on=date(2026, 12, 28), created_at=first,
+                    month=month, reminder_on=date(2089, 12, 28), created_at=first,
                 ))
                 await c.execute(insert(members).values(
                     month=month, user_id=person.id, name=person.full_name, department="QA",
                 ))
                 before_first = first - timedelta(seconds=1)
-                assert await service.materialize_monthly_reports(c, before_first) == 0
+                person_reminders = select(workspace_notifications).where(
+                    workspace_notifications.c.user_id == person.id
+                )
+                await service.materialize_monthly_reports(c, before_first)
+                assert (await c.execute(person_reminders)).first() is None
                 for hours, key in [(0, "1200"), (3, "1500"), (5, "1700")]:
                     now = first + timedelta(hours=hours)
                     await service.materialize_monthly_reports(c, now)
@@ -93,9 +111,7 @@ def test_december_2026_reminds_once_per_slot_and_accepts_late_versions(monkeypat
                     assert active.all() == [prefix + key]
                 await service.materialize_monthly_reports(c, deadline)
                 assert not await service.materialize_monthly_reports(c, deadline)
-                reminders = (await c.execute(select(workspace_notifications).where(
-                    workspace_notifications.c.user_id == person.id,
-                ))).mappings().all()
+                reminders = (await c.execute(person_reminders)).mappings().all()
                 assert len(reminders) == 3 and all(row["resolved_at"] for row in reminders)
                 overview = await service.overview(c, person, now=deadline)
                 assert overview.cycles[0].deadline == deadline
