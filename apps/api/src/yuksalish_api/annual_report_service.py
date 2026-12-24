@@ -5,7 +5,7 @@ import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -35,14 +35,8 @@ NOTIFICATION_TARGET = UUID("03d5aa36-224e-42a2-9ffb-c16208f5eb52")
 logger = logging.getLogger(__name__)
 
 
-def collection_status(now: datetime) -> Literal["upcoming", "open", "closed"]:
-    if now < OPENS_AT:
-        return "upcoming"
-    return "open" if now < DEADLINE else "closed"
-
-
 async def _ensure_roster(c: AsyncConnection, now: datetime) -> None:
-    if collection_status(now) == "open" and not await c.scalar(
+    if OPENS_AT <= now < DEADLINE and not await c.scalar(
         select(cycles.c.month).where(cycles.c.month == ROSTER_MONTH)
     ):
         await ensure_cycle(c, ROSTER_MONTH, now)
@@ -76,6 +70,7 @@ def _report(row: RowMapping) -> AnnualReport:
         comment=row["comment"],
         submitted_at=row["submitted_at"],
         files=[ReportFile.model_validate(item) for item in row["files"]],
+        is_late=row["submitted_at"] >= DEADLINE,
     )
 
 
@@ -84,7 +79,7 @@ async def overview(
 ) -> AnnualOverview:
     await ensure_module_action(c, user, MODULE, "view")
     current = now or datetime.now(UTC)
-    status = collection_status(current)
+    opened = current >= OPENS_AT
     await _ensure_roster(c, current)
     review = await _can_review(c, user)
     query = _annual_reports()
@@ -104,7 +99,7 @@ async def overview(
             for row in await c.execute(_roster().order_by(members.c.name, members.c.user_id))
         ]
     can_submit = False
-    if status == "open" and own is None:
+    if opened and own is None:
         eligible = await c.scalar(
             _roster().where(members.c.user_id == user.id, users.c.status == "active")
         )
@@ -115,7 +110,8 @@ async def overview(
         year=YEAR,
         opens_at=OPENS_AT,
         deadline=DEADLINE,
-        status=status,
+        deadline_passed=current >= DEADLINE,
+        status="open" if opened else "upcoming",
         can_submit=can_submit,
         can_review=review,
         report=own,
@@ -174,8 +170,8 @@ async def submit(
     if await c.scalar(select(annual_reports.c.id).where(annual_reports.c.id == payload.id)):
         raise HTTPException(409, "Ключ отправки уже использован")
     current = now or datetime.now(UTC)
-    if collection_status(current) != "open":
-        raise HTTPException(409, "Приём годовых отчётов закрыт")
+    if current < OPENS_AT:
+        raise HTTPException(409, "Приём годовых отчётов ещё не открыт")
     if not await c.scalar(
         _roster().where(members.c.user_id == user.id, users.c.status == "active")
     ):
@@ -197,8 +193,9 @@ async def submit(
                     "key": key,
                 }
             )
-        await c.execute(
-            insert(annual_reports).values(
+        saved = await c.execute(
+            insert(annual_reports)
+            .values(
                 id=payload.id,
                 year=YEAR,
                 user_id=user.id,
@@ -207,6 +204,7 @@ async def submit(
                 files=manifest,
                 submitted_at=current,
             )
+            .returning(annual_reports)
         )
         await c.execute(
             update(workspace_notifications)
@@ -228,12 +226,7 @@ async def submit(
                 created_at=current,
             )
         )
-        result = AnnualReport(
-            id=str(payload.id),
-            comment=payload.comment,
-            submitted_at=current,
-            files=[ReportFile.model_validate(item) for item in manifest],
-        )
+        result = _report(saved.mappings().one())
         # An ambiguous COMMIT can already reference the uploaded objects.
         commit_started = True
         await c.commit()
@@ -268,12 +261,12 @@ async def materialize_annual_report_reminders(
 ) -> int:
     current = now or datetime.now(UTC)
     local = current.astimezone(ZONE)
-    status = collection_status(current)
-    if status == "upcoming":
+    if current < OPENS_AT:
         return 0
+    reminders_open = current < DEADLINE
     event_key = f"{REMINDER_PREFIX}{local.date()}"
     created = 0
-    if status == "open" and local.time() >= REMINDER_TIME:
+    if reminders_open and local.time() >= REMINDER_TIME:
         await _ensure_roster(c, current)
         notified = select(workspace_notifications.c.user_id).where(
             workspace_notifications.c.event_key == event_key,
@@ -353,7 +346,7 @@ async def materialize_annual_report_reminders(
         workspace_notifications.c.event_key.startswith(REMINDER_PREFIX),
         workspace_notifications.c.resolved_at.is_(None),
     )
-    if status == "open":
+    if reminders_open:
         expired = expired.where(workspace_notifications.c.event_key != event_key)
     retired = await c.scalars(
         expired.values(resolved_at=current).returning(workspace_notifications.c.id)

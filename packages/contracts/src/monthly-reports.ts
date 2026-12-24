@@ -50,6 +50,7 @@ export interface AnnualReport {
   readonly comment: string;
   readonly submittedAt: string;
   readonly files: readonly MonthlyReportFile[];
+  readonly isLate?: boolean;
 }
 export interface AnnualReportMember {
   readonly userId: string;
@@ -61,6 +62,7 @@ export interface AnnualReportOverview {
   readonly year: number;
   readonly opensAt: string;
   readonly deadline: string;
+  readonly deadlinePassed?: boolean;
   readonly status: "upcoming" | "open" | "closed";
   readonly canSubmit: boolean;
   readonly canReview: boolean;
