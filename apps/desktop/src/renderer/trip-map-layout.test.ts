@@ -7,7 +7,7 @@ const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`)).split
 describe("trip map layout", () => {
   it("keeps the full rounded map reachable instead of clipping its bottom", () => {
     expect(rule(".trips-view.trip-map-mode")).toContain("overflow-y: auto");
-    expect(rule(".trip-map-stage")).toContain("border-radius: 20px");
+    expect(rule(".trip-map-stage")).toContain("border-radius: 16px");
     expect(rule(".trip-map-stage")).toContain("overflow: hidden");
     expect(rule(".trip-map-svg")).toContain("border-radius: inherit");
     // Preserve the projection's aspect ratio and pointer/zoom coordinate mapping.
@@ -24,8 +24,8 @@ describe("trip map layout", () => {
   });
 
   it("keeps time states visible without relying on the current-trip animation", () => {
-    expect(rule(".trip-map-pin.status-current")).toContain("--trip-pin-color: #007eab");
-    expect(rule(".trip-map-pin.status-past")).toContain("--trip-pin-color: #238054");
+    expect(rule(".trip-map-pin.status-current")).toContain("--trip-pin-color: #0091a8");
+    expect(rule(".trip-map-pin.status-past")).toContain("--trip-pin-color: #246f52");
     expect(css).toMatch(/prefers-reduced-motion: reduce[^}]+animation: none/);
     expect(css).toMatch(/forced-colors: active[^}]+animation: none/);
   });

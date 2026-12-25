@@ -1,10 +1,10 @@
 /* Section navigation and status filters share the payment queue's reference.
    Native groups stay native; existing sliding indicators retain their motion. */
 html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented {
-  --ws-segmented-surface: #d6e3e6;
+  --ws-segmented-surface: #d5dee5;
   --ws-segmented-selected: #fff;
-  --ws-segmented-hover: #e7eff1;
-  --ws-segmented-count: #edf6f4;
+  --ws-segmented-hover: #e6ecf0;
+  --ws-segmented-count: #f1f5f7;
   --ws-segmented-shadow: 0 4px 12px rgb(31 62 72 / 10%);
   --sliding-indicator-background: var(--ws-segmented-selected);
   display: flex;
@@ -53,7 +53,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   font-weight: 600;
 }
 html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented:not(.sliding-segmented) > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ws-segmented-selected);
   box-shadow: var(--ws-segmented-shadow);
 }
@@ -61,7 +61,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   background: var(--ws-segmented-hover);
 }
 html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .sliding-segmented-indicator {
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--ws-segmented-selected);
   box-shadow: var(--ws-segmented-shadow);
 }
@@ -77,10 +77,10 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--ws-segmented-count);
   color: var(--ws-link);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
   line-height: 18px;
   font-variant-numeric: tabular-nums;

@@ -1,7 +1,7 @@
 /* One contextual surface, derived from the messenger's flat message menu.
    Forms, calendars, sliders and emoji grids retain their own content layout. */
 :root {
-  --ws-popup-radius: 17px;
+  --ws-popup-radius: 12px;
   --ws-popup-row-height: 34px;
   --ws-popup-menu-fill: rgb(var(--ws-theme-surface-rgb, 255 255 255) / .97);
   --ws-popup-menu-shadow: 0 18px 44px rgb(41 58 85 / 18%);
@@ -176,7 +176,7 @@ html body .assistant-preset-icon { width: 20px; height: 20px; border-radius: 0; 
 html body .assistant-presets-list button > span:last-child { font-size: 13px; font-weight: 400; }
 html body :is(.identity-popover-actions, .browser-chat-actions-popover) .fui-Button__icon { width: 20px; height: 20px; margin: 0; }
 html body .fui-MenuList :is(.assistant-chat-delete, [data-popup-danger="true"]):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible) {
-  --ws-popup-row-hover-ink: var(--ws-theme-ink-danger, #9c3341);
+  --ws-popup-row-hover-ink: var(--ws-theme-ink-danger, #a32138);
   --ws-popup-row-hover: linear-gradient(90deg, rgb(243 164 172 / .42), rgb(243 164 172 / 10%) 65%, transparent);
 }
 html[data-color-theme="dark"] body .fui-MenuList :is(.assistant-chat-delete, [data-popup-danger="true"]):not(:disabled):not([aria-disabled="true"]):is(:hover, :focus-visible) {

@@ -2,10 +2,10 @@
    spatial-workspace.css; there is no independent halo layer over every control. */
 :root {
   --context-brand: var(--ws-theme-ink-teal, #0091a8);
-  --context-success: var(--ws-theme-ink-teal, #448876);
-  --context-warning: var(--ws-theme-ink-warning, #956b32);
-  --context-danger: var(--ws-theme-ink-danger, #a64959);
-  --context-secondary: var(--ws-theme-ink-blue, #7778a4);
+  --context-success: var(--ws-theme-ink-teal, #246f52);
+  --context-warning: var(--ws-theme-ink-warning, #7a5614);
+  --context-danger: var(--ws-theme-ink-danger, #c8485b);
+  --context-secondary: var(--ws-theme-ink-blue, #8468b8);
 }
 .animated-amount { position: relative; display: block; font-variant-numeric: tabular-nums; }
 .amount-accessible { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

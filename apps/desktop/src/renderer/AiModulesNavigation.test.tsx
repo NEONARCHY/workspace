@@ -108,10 +108,10 @@ describe("AI module sidebar group", () => {
 
   it("updates a collapsed-sidebar popover to the chosen palette", () => {
     const props = { modules: [items[1]!, items[3]!], activeKey: "tasks" as const, onSelect: vi.fn() };
-    const view = render(<AiModulesNavigation {...props} sidebarTheme="navy" />);
+    const view = render(<AiModulesNavigation {...props} sidebarTheme="dark" />);
     fireEvent.click(screen.getByRole("button", { name: "ИИ-модули" }));
     const popover = screen.getByRole("dialog", { name: "ИИ-модули" });
-    expect(popover).toHaveAttribute("data-sidebar-theme", "navy");
+    expect(popover).toHaveAttribute("data-sidebar-theme", "dark");
     view.rerender(<AiModulesNavigation {...props} sidebarTheme="light" />);
     expect(popover).toHaveAttribute("data-sidebar-theme", "light");
   });

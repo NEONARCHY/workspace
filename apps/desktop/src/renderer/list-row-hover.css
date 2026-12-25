@@ -33,8 +33,7 @@ body .app-provider .record-table .record-row {
   position: relative;
   isolation: isolate;
   --row-hover-accent: var(--ws-turquoise, #0091a8);
-  --row-wash-start: 18%;
-  --row-wash-end: 5%;
+  --row-wash: 8%;
 }
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item)::before,
 body .app-provider .notification-row > .list-row-hover-wash,
@@ -43,9 +42,7 @@ body .app-provider .record-table .list-row-hover-wash {
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), transparent),
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-end), transparent));
+  background: color-mix(in srgb, var(--row-hover-accent) var(--row-wash), transparent);
   content: "";
   opacity: 0;
   transform: scaleX(0);
@@ -56,13 +53,10 @@ body .app-provider .record-table .list-row-hover-wash {
 /* Notifications reuse the task-row wash, retaining their semantic priority. */
 body .app-provider .notification-row {
   --row-hover-accent: var(--ws-surface-accent);
-  --row-wash-start: 24%;
-  --row-wash-end: 6%;
+  --row-wash: 12%;
 }
 body .app-provider .notification-row > .list-row-hover-wash {
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), var(--ws-theme-surface, white)),
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-end), var(--ws-theme-surface, white)));
+  background: color-mix(in srgb, var(--row-hover-accent) var(--row-wash), var(--ws-theme-surface, white));
 }
 /* One layer across the whole row, not one repeating band per cell. */
 body .app-provider .record-table .record-row { background-color: var(--ws-theme-surface, white); }
@@ -70,12 +64,8 @@ body .app-provider .record-table .record-row > td { position: static; background
 body .app-provider .record-table .record-row.selected > td:first-child:not(.record-title) { background-image: none; }
 /* Deadline alone owns the semantic wash; priority remains a text label. */
 body .app-provider .task-record-table .record-row[data-deadline] {
-  --row-wash-start: 24%;
-  --row-wash-end: 6%;
-  background-image: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-hover-accent) 18%, transparent),
-    color-mix(in srgb, var(--row-hover-accent) 7%, transparent) 42%,
-    transparent 100%);
+  --row-wash: 12%;
+  background: color-mix(in srgb, var(--row-hover-accent) 7%, var(--ws-theme-surface, white));
 }
 body .app-provider .task-record-table .record-row[data-deadline="warning"] {
   --row-hover-accent: var(--ws-accent-warning);
@@ -93,10 +83,7 @@ body .app-provider .task-record-table .record-row:is(:hover, :focus-within, .sel
 /* Crossfade from the resting tint, rather than stacking translucent tints or
    starting a second gradient abruptly at the first column's edge. */
 body .app-provider .task-record-table .record-row[data-deadline] .list-row-hover-wash {
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--row-hover-accent) var(--row-wash-start), var(--ws-theme-surface, white)),
-    color-mix(in srgb, var(--row-hover-accent) 10%, var(--ws-theme-surface, white)) 42%,
-    var(--ws-theme-surface, white) 100%);
+  background: color-mix(in srgb, var(--row-hover-accent) var(--row-wash), var(--ws-theme-surface, white));
   transform: none;
   transition: opacity var(--ws-motion-fast) var(--ws-ease);
   box-shadow: none;
@@ -116,7 +103,7 @@ body .app-provider .record-table .record-row:is(:hover, :focus-within) {
 }
 body .app-provider .team-dash-person.selected { transform: none; }
 body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):not(.selected):hover {
-  background-color: var(--ws-theme-surface, #f5f9fa);
+  background-color: var(--ws-theme-surface, #f7f9fa);
 }
 @media (hover: hover) and (pointer: fine) {
   body .app-provider :is(.team-dash-task, .team-dash-person, .trip-list-item):hover::before,

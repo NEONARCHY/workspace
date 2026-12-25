@@ -13,6 +13,7 @@ export const nodeTestFiles = [
   "src/renderer/composer-topbar-motion.test.ts",
   "src/renderer/conversation-header-density.test.ts",
   "src/renderer/dark-theme-colors.test.ts",
+  "src/renderer/design-scale.test.ts",
   "src/renderer/document-viewer-layout.test.ts",
   "src/renderer/employee-display-name.test.ts",
   "src/renderer/employee-scope-height.test.ts",

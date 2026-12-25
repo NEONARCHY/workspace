@@ -49,7 +49,7 @@ body .app-content :is(
 }
 .notifications-view > .notification-layout > .notification-stream-shell {
   border: 0;
-  border-radius: var(--ws-radius, 22px);
+  border-radius: var(--ws-radius, 16px);
   background: var(--ws-page-panel);
   box-shadow: none;
 }
@@ -65,7 +65,7 @@ body .app-content :is(
 }
 /* Extend the existing paired work panels, not the root underneath the hero. */
 .project-hub-view > :is(.project-hub-layout, .project-hub-funding-layout) {
-  border-radius: var(--ws-radius, 22px);
+  border-radius: var(--ws-radius, 16px);
   background: var(--ws-page-panel);
 }
 .project-hub-view > :is(.project-hub-layout, .project-hub-funding-layout) > :is(.project-hub-index, .project-hub-canvas, .project-hub-funding-list, .project-hub-funding-detail) {

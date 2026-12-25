@@ -1,10 +1,10 @@
 /* Semantic left-edge accents only: dividers, thread connectors and progress
    tracks are deliberately excluded. The wash never changes card geometry. */
 :root {
-  --ws-accent-danger: #b94f4a;
-  --ws-accent-warning: #d39b2c;
-  --ws-accent-neutral: #8ca5b7;
-  --ws-accent-success: #4f9f6f;
+  --ws-accent-danger: #c8485b;
+  --ws-accent-warning: #c98a2b;
+  --ws-accent-neutral: #8496a6;
+  --ws-accent-success: #3f9a6c;
 }
 
 /* No fixed hover rotation: the cursor controls both axes with a damped return.
@@ -38,19 +38,15 @@ body :is(
   :where(.eff-table tbody tr.selected)
 ) {
   --ws-surface-accent: var(--ws-turquoise);
-  background-color: var(--ws-theme-surface, #fcfefe);
-  background-image: linear-gradient(90deg,
-    color-mix(in srgb, var(--ws-surface-accent) 15%, transparent),
-    color-mix(in srgb, var(--ws-surface-accent) 7%, transparent) 42%,
-    transparent 100%);
+  background: color-mix(in srgb, var(--ws-surface-accent) 9%, var(--ws-theme-surface, #fff));
 }
 
 /* The rail already owns one animated active surface. Do not paint a second
    surface behind its inset pseudo-element. Feed comments stay flat/neutral. */
 body .app-rail .rail-action.active { background: transparent; }
 body .feed-card.pinned { background-image: none; }
-body .feed-comment { background: var(--ws-theme-surface, #f1f6f4); }
-body .feed-comment.is-reply { background: var(--ws-theme-surface, #f7faf9); }
+body .feed-comment { background: var(--ws-theme-surface, #f1f5f7); }
+body .feed-comment.is-reply { background: var(--ws-theme-surface, #f7f9fa); }
 
 html body .app-provider :is(.notification-row.priority-urgent,
   .approval-deadline-control.deadline-urgent, .calendar-event-pill.deadline,
@@ -63,10 +59,10 @@ html body .app-provider :is(.approval-deadline-control.deadline-success) { --ws-
 html body .app-provider :is(.approval-deadline-control:not(.deadline-attention, .deadline-urgent, .deadline-success),
   .calendar-past-note, .notification-row:not(.priority-attention, .priority-urgent)) { --ws-surface-accent: var(--ws-accent-neutral); }
 html body .app-provider :is(.eff-history-note, .notification-settings-note, .calendar-event-pill.general,
-  .calendar-agenda-card.general) { --ws-surface-accent: #6793b5; }
-html body .app-provider :is(.calendar-event-pill.trip, .calendar-agenda-card.trip) { --ws-surface-accent: #8178bb; }
-html body .app-provider .account-profile-anchor:not(.account-settings-redesigned) .account-section { --ws-surface-accent: var(--account-section-accent, #82bec4); }
-html body .app-provider .feed-card.pinned { --ws-surface-accent: #74b5af; }
+  .calendar-agenda-card.general) { --ws-surface-accent: #5b8fc0; }
+html body .app-provider :is(.calendar-event-pill.trip, .calendar-agenda-card.trip) { --ws-surface-accent: #8468b8; }
+html body .app-provider .account-profile-anchor:not(.account-settings-redesigned) .account-section { --ws-surface-accent: var(--account-section-accent, #b4c1cc); }
+html body .app-provider .feed-card.pinned { --ws-surface-accent: #4fa9b8; }
 
 /* Transparent borders retain existing alignment/padding but no visible rail.
    Ordinary separators and timeline/thread connectors are not accent strips. */
@@ -87,11 +83,10 @@ body .project-hub-project.selected,
 body .project-hub-task-card.selected,
 body .task-row.selected { box-shadow: none; }
 body .project-hub-funding-card.selected,
-body .team-dash-person.selected { box-shadow: 0 8px 19px rgb(31 92 104 / 8%); }
+body .team-dash-person.selected { box-shadow: var(--ws-shadow-lift); }
 body .notifications-view .notification-metrics > button.active {
-  background-image: linear-gradient(90deg, rgb(0 145 168 / 18%), rgb(0 145 168 / 9%) 42%, transparent);
-  background-color: var(--ws-theme-surface, #fcfefe);
-  box-shadow: 0 12px 30px rgb(41 58 85 / 9%);
+  background: var(--ws-selected);
+  box-shadow: var(--ws-shadow-lift);
 }
 body .department-tree-list button.selected,
 body .task-team-option[aria-pressed="true"],

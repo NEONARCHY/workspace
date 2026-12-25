@@ -50,7 +50,7 @@ it("covers the remaining non-control surfaces without owning field paint", () =>
   expect(css).toContain('.sidebar-theme-swatch');
   expect(css).toContain('--ws-date-time-popover-edge: transparent');
   expect(readFileSync("src/renderer/workspace-inputs.css", "utf8")).toContain('var(--ws-date-time-popover-edge, transparent)');
-  expect(readFileSync("src/renderer/workspace-inputs.css", "utf8")).toContain('var(--ws-popup-radius, 17px)');
+  expect(readFileSync("src/renderer/workspace-inputs.css", "utf8")).toContain('var(--ws-popup-radius, 12px)');
   expect(css).toMatch(/\.sidebar-theme-choice\)\[aria-pressed="true"\]\s*\{\s*box-shadow: none/);
   expect(css).toContain("background-attachment: scroll");
 });

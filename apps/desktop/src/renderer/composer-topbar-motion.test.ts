@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 it("reveals fixed context panels with a shadow-inclusive mask, never animated layout or text", () => {
   const css = readFileSync("src/renderer/topbar-insights.css", "utf8");
-  expect(css).toContain("border-radius: 20px");
+  expect(css).toContain("border-radius: 16px");
   expect(css).toContain("box-shadow: var(--ws-shadow-float)");
   const keyframes = css.split("@keyframes topbar-context-curtain")[1]!.split(".context-panel-head h2")[0]!;
   expect(keyframes).toContain("inset(-128px -128px 100%)");

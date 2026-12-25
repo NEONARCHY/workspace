@@ -1,4 +1,19 @@
-# Sidebar appearance — 2026-10-07
+# Sidebar appearance
+
+## Flat grouped rail — 2026-12-25
+
+Replaces the gradient palettes of 2026-10-07 described further below.
+
+- Two flat versions: light (default) and dark. A stored `navy` or `blue-teal`
+  choice opens as dark. With the dark colour theme the rail is always dark.
+- Rows are 36 px with 20 px icons; one quiet surface marks the current section.
+- The untouched default order is shown in groups: daily work without a heading,
+  then Процессы, Общение, Команда, Прочее. `navigation-groups.ts` owns the map.
+- An order somebody arranged is never changed. Headings appear only while every
+  group is still contiguous in it. The collapsed rail shows a divider instead.
+- Permissions, counters, the More drawer and stored preferences are unchanged.
+
+# Gradient palettes — 2026-10-07 (history)
 
 The owner's dark blue/teal reference supersedes the earlier light-rail default.
 This is a navigation-only palette, not a dark theme for the entire workspace.

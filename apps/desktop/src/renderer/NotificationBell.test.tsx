@@ -32,6 +32,6 @@ it("uses the neighbouring theme button's surface with matching compact corners",
   const surface = "background: var(--ws-button-hover, var(--ws-surface));";
   expect(css).toContain(surface);
   expect(theme).toContain(surface);
-  expect(css).toContain(".browser-compact .global-bar .notification-bell { width: 48px; height: 48px; border-radius: 14px; }");
+  expect(css).toContain(".browser-compact .global-bar .notification-bell { width: 48px; height: 48px; border-radius: 12px; }");
   expect(css).toContain("background: ButtonFace; border: 1px solid ButtonText;");
 });

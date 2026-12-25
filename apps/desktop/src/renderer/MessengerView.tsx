@@ -58,6 +58,7 @@ import { Input } from "./WorkspaceInput";
 import {
   Attach24Regular,
   CalendarLtr24Regular,
+  PeopleTeam24Regular,
   ChevronLeft20Regular,
   Color24Regular,
   Dismiss24Regular,
@@ -1205,7 +1206,7 @@ function Conversation({
           >
             Мероприятие
           </Button> : null}
-          <Button {...restoreFocusTarget} onClick={onManage}>
+          <Button {...restoreFocusTarget} icon={<PeopleTeam24Regular />} onClick={onManage}>
             {chat.kind === "group" ? "Участники и права" : "Участники"}
           </Button>
           </> : null}

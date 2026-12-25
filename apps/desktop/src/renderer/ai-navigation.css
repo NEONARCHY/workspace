@@ -3,7 +3,7 @@
 .app-rail .rail-ai-trigger[aria-expanded="true"] .rail-ai-chevron { transform: rotate(90deg); }
 .app-rail .rail-ai-trigger[aria-expanded="true"]::before { opacity: 1; transform: scale(1); }
 .app-rail .rail-ai-trigger.has-active-module::before { opacity: 1; transform: scale(1); }
-.rail-ai-popover { position: fixed; z-index: 90; box-sizing: border-box; width: min(244px, calc(100vw - 24px)); max-height: min(360px, calc(100dvh - 24px)); padding: 10px; overflow-y: auto; border: 1px solid var(--ws-line); border-radius: 18px; color: var(--ws-text); background: var(--ws-surface); box-shadow: var(--ws-shadow-float); }
+.rail-ai-popover { position: fixed; z-index: 90; box-sizing: border-box; width: min(244px, calc(100vw - 24px)); max-height: min(360px, calc(100dvh - 24px)); padding: 10px; overflow-y: auto; border: 1px solid var(--ws-line); border-radius: 16px; color: var(--ws-text); background: var(--ws-surface); box-shadow: var(--ws-shadow-float); }
 .rail-ai-disclosure { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 320ms var(--ws-ease); }
 .rail-ai-disclosure.is-open { grid-template-rows: 1fr; }
 .rail-ai-inline { min-height: 0; overflow: hidden; }
@@ -12,9 +12,9 @@
 .app-rail .adaptive-rail-nav:has(> .rail-slot .rail-ai-disclosure.is-open) { overflow-y: auto; scrollbar-width: thin; }
 .rail-ai-inline .rail-ai-links { animation: none; }
 .rail-ai-links { display: grid; gap: 3px; }
-.rail-ai-link { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 9px; width: 100%; min-height: 43px; padding: 8px 10px; border: 0; border-radius: 12px; color: var(--ws-text); background: transparent; font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
+.rail-ai-link { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 9px; width: 100%; min-height: 43px; padding: 8px 10px; border: 0; border-radius: 8px; color: var(--ws-text); background: transparent; font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
 .rail-ai-link:hover, .rail-ai-link.active { background: var(--ws-accent-wash); }
-.rail-ai-link.active { color: var(--ws-link); font-weight: 650; }
+.rail-ai-link.active { color: var(--ws-link); font-weight: 600; }
 .rail-ai-link:focus-visible { outline: 2px solid var(--ws-link); outline-offset: -2px; }
 .rail-ai-link-icon { display: grid; width: 24px; height: 24px; place-items: center; color: var(--ws-link); }
 .rail-ai-link-icon svg { width: 19px; height: 19px; }

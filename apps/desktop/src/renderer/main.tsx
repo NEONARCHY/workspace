@@ -87,6 +87,7 @@ import "./topbar-insights.css";
 import "./mobile-density.css";
 import "./page-scroll-layout.css";
 import "./workspace-queue.css";
+import "./control-shape.css";
 import "./registry-workspace.css";
 import "./workspace-topbar.css";
 import "./workday-actions.css";

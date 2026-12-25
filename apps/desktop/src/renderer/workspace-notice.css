@@ -10,10 +10,11 @@ html body .app-provider .workspace-notice[data-tone] {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  margin-block: 10px;
-  padding: 12px 16px;
+  margin-block: 8px;
+  padding: 6px 12px;
+  min-height: 40px;
   border: 1px solid var(--ws-line);
-  border-radius: 14px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: var(--notice-fill);
   box-shadow: none;
@@ -26,16 +27,16 @@ html body .app-provider .workspace-notice[data-tone][data-has-actions] {
   grid-template-columns: 20px minmax(0, 1fr) auto;
 }
 html body .app-provider .workspace-notice[data-tone="success"] {
-  --notice-ink: var(--ws-theme-ink-success, #286b49);
-  --notice-fill: color-mix(in srgb, var(--notice-ink) 5%, var(--ws-muted-surface));
+  --notice-ink: var(--ws-theme-ink-success, #246f52);
+  --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone="warning"] {
-  --notice-ink: var(--ws-theme-ink-warning, #785314);
-  --notice-fill: color-mix(in srgb, var(--notice-ink) 5%, var(--ws-muted-surface));
+  --notice-ink: var(--ws-theme-ink-warning, #7a5614);
+  --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone="error"] {
-  --notice-ink: var(--ws-theme-ink-danger, #943444);
-  --notice-fill: color-mix(in srgb, var(--notice-ink) 5%, var(--ws-muted-surface));
+  --notice-ink: var(--ws-theme-ink-danger, #a32138);
+  --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone] > .workspace-notice-icon {
   width: 20px;
@@ -64,7 +65,7 @@ html body .app-provider .workspace-notice[data-tone] .workspace-notice-actions >
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid var(--ws-line);
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: transparent;
   font: inherit;

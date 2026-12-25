@@ -123,6 +123,8 @@ import { effectiveRuntimeModules, isSaasBuild, runtimeReadOnly, workspaceDisplay
 import { useWorkspaceRuntime } from "./workspace-runtime-provider";
 import { isAuthenticationRejection } from "./workspace-api";
 import { useSidebarTheme } from "./sidebar-theme";
+import { useDocumentColorTheme } from "./color-theme";
+import { arrangeNavigation, navigationHeadings } from "./navigation-groups";
 import { NavigationEditor } from "./NavigationEditor";
 import { defaultPersonalPreferences, latestPreferences, visibleNavigation } from "./personal-organization";
 import type { ChatActions } from "./ChatManagement";
@@ -550,7 +552,9 @@ export function App() {
   const browserMenuTrigger = useRef<HTMLButtonElement>(null);
   const railCollapsed = !browserCompact && (railPreference ?? compactWindow);
   const closeBrowserMenu = () => { setBrowserMenuOpen(false); if (browserCompact) setAiModulesOpen(false); };
-  const { theme: sidebarTheme } = useSidebarTheme(session?.user.id);
+  const { theme: sidebarPreference } = useSidebarTheme(session?.user.id);
+  // A light rail beside dark work surfaces would be neither theme.
+  const sidebarTheme = useDocumentColorTheme() === "dark" ? "dark" : sidebarPreference;
   const [backgroundError, setBackgroundError] = useState("");
   const [updatePolicy, setUpdatePolicy] = useState<DesktopUpdatePolicy>();
   const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>({ phase: "idle" });
@@ -2282,7 +2286,8 @@ export function App() {
   const workspaceNavigationLabels = isSaasBuild()
     ? { ...navigationLabels, incoming_letters: "Документооборот" }
     : navigationLabels;
-  const orderedNavItems = visibleNavigation(workspace.personalPreferences.navigationOrder, hiddenNavigationKeys, canView)
+  const navigationOrder = arrangeNavigation(workspace.personalPreferences.navigationOrder);
+  const orderedNavItems = visibleNavigation(navigationOrder, hiddenNavigationKeys, canView)
     .filter((key) => key !== "project_funding" && key !== "notifications" && (!chairmanHome || key !== "home"))
     .map((key) => ({ ...navItems.find((item) => item.key === key)!, label: workspaceNavigationLabels[key] }));
   if (chairmanHome) {
@@ -2290,8 +2295,9 @@ export function App() {
     if (teamHomeIndex > 0) orderedNavItems.unshift(...orderedNavItems.splice(teamHomeIndex, 1));
   }
   const sidebarItems = groupAiNavigation(orderedNavItems);
+  const sidebarHeadings = navigationHeadings(sidebarItems.map((item) => item.key));
   const aiModuleGroup = sidebarItems.find((item) => item.key === "ai_modules");
-  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 44 + 4 : 0;
+  const aiModuleExpansionHeight = aiModuleGroup?.key === "ai_modules" ? aiModuleGroup.modules.length * 38 + 2 : 0;
   const activeSectionDenied = activeSection !== "notifications" &&
     !canView(activeSection);
   const fallbackSection = orderedNavItems.find((item) => item.key !== "settings")?.key ?? "notifications";
@@ -2414,13 +2420,13 @@ export function App() {
               }}><Edit16Regular /></button>
           </div>
           {navigationEditing ? <NavigationEditor key={workspace.currentUser.id}
-            order={workspace.personalPreferences.navigationOrder} revision={workspace.personalPreferences.revision} labels={workspaceNavigationLabels}
+            order={navigationOrder} revision={workspace.personalPreferences.revision} labels={workspaceNavigationLabels}
             hiddenKeys={["projects", "project_funding", ...(chairmanHome ? (["home"] as const) : []), ...hiddenNavigationKeys, ...navItems.filter((item) => !canView(item.key)).map((item) => item.key)]}
             icons={Object.fromEntries(navItems.map((item) => [item.key, item.icon]))}
             badges={badgeBySection}
             onClose={() => setNavigationEditing(false)}
             onSave={(order, revision) => personalMutation((token) => reorderNavigation(token, order, revision))}
-          /> : <AdaptiveNavigation scrollable={browserCompact} sidebarTheme={sidebarTheme} items={sidebarItems} activeKey={aiModuleGroup?.key === "ai_modules" && aiModuleGroup.modules.some(item => item.key === displayedSection) ? "ai_modules" : displayedSection} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
+          /> : <AdaptiveNavigation scrollable={browserCompact} headings={sidebarHeadings} sidebarTheme={sidebarTheme} items={sidebarItems} activeKey={aiModuleGroup?.key === "ai_modules" && aiModuleGroup.modules.some(item => item.key === displayedSection) ? "ai_modules" : displayedSection} expandedItem={aiModulesOpen && !railCollapsed ? { key: "ai_modules", height: aiModuleExpansionHeight } : undefined} renderItem={(item, inOverflow) => {
               if (item.key === "ai_modules") return <div key={item.key} className="rail-slot" data-navigation-key={item.key}>
                 <AiModulesNavigation sidebarTheme={sidebarTheme} modules={item.modules} activeKey={displayedSection} inOverflow={inOverflow} inline={!railCollapsed} open={aiModulesOpen} onOpenChange={setAiModulesOpen}
                   onSelect={(key) => { if (key === "settings") return; closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setActiveSection(key); }} />

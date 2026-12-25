@@ -11,20 +11,20 @@ html:root body .app-provider .calendar-view .calendar-filter-field > .workspace-
 html:root body .app-provider .calendar-view .calendar-filter-fields :is(.fui-Combobox, .workspace-search):has(:focus-visible) { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 @media (forced-colors: none) {
   html:root body .app-provider .calendar-view .calendar-filter-fields :is(.fui-Combobox, .workspace-search-field, .ws-date-time-trigger) {
-    min-height: var(--ws-queue-control); height: var(--ws-queue-control); border: 0; border-radius: 12px; background: var(--ws-surface); box-shadow: none;
+    min-height: var(--ws-queue-control); height: var(--ws-queue-control); border: 0; border-radius: 8px; background: var(--ws-surface); box-shadow: none;
   }
   html:root body .app-provider .calendar-view .calendar-filter-fields :is(.fui-Combobox, .ws-date-time-trigger):not(:has(:disabled)):hover { background: var(--ws-selected); }
 }
 html:root body .app-provider .calendar-view .calendar-grid { gap: 8px; }
 html:root body .app-provider .calendar-view .calendar-day {
-  border: 0; border-radius: 12px; background: var(--ws-muted-surface); box-shadow: none;
+  border: 0; border-radius: 8px; background: var(--ws-muted-surface); box-shadow: none;
 }
 html:root body .app-provider .calendar-view .calendar-day.muted:not(.selected) { background: color-mix(in srgb, var(--ws-muted-surface) 65%, var(--ws-surface)); }
 html:root body .app-provider .calendar-view .calendar-day:is(.selected, :hover) { background: var(--ws-selected); }
 body .app-provider .tasks-view.calendar-mode .tasks-main { gap: var(--ws-queue-space); }
 body .app-provider .tasks-view .task-calendar-embedded { gap: 12px; background: transparent; }
 body .app-provider .tasks-view .task-calendar-embedded .calendar-main { padding: 0; }
-body .app-provider .tasks-view .task-calendar-embedded .calendar-board { border-radius: 16px; }
+body .app-provider .tasks-view .task-calendar-embedded .calendar-board { border-radius: 12px; }
 html:root body .app-provider .calendar-view .calendar-side:has(.calendar-agenda-stream) {
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
 }

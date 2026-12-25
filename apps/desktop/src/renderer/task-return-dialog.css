@@ -5,7 +5,7 @@
   padding: 26px;
   overflow: hidden;
   border: 1px solid var(--ws-line);
-  border-radius: 24px;
+  border-radius: 16px;
   background: var(--ws-surface);
   color: var(--ws-text);
   box-shadow: var(--ws-shadow-float);
@@ -22,9 +22,9 @@
 .task-return-dialog .fui-DialogTitle { grid-area: title; font-size: 24px; line-height: 1.25; padding-right: 36px; }
 .task-return-dialog .task-return-close { grid-area: title; justify-self: end; align-self: start; }
 .task-return-heading { display: flex; align-items: center; gap: 12px; overflow-wrap: anywhere; }
-.task-return-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 14px; color: var(--ws-link); background: var(--ws-muted-surface); }
+.task-return-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; border-radius: 12px; color: var(--ws-link); background: var(--ws-muted-surface); }
 .task-return-dialog .fui-DialogContent { grid-area: content; min-height: 0; display: grid; gap: 18px; overflow-y: auto; padding-right: 4px; }
-.task-return-context { display: grid; gap: 5px; padding: 14px 16px; border-radius: 14px; background: var(--ws-muted-surface); overflow-wrap: anywhere; }
+.task-return-context { display: grid; gap: 5px; padding: 14px 16px; border-radius: 12px; background: var(--ws-muted-surface); overflow-wrap: anywhere; }
 .task-return-context > span { font-size: 12px; color: var(--ws-muted); }
 .task-return-context > strong { font-size: 14px; line-height: 1.5; }
 .task-return-description { margin: 0; font-size: 14px; line-height: 1.6; color: var(--ws-muted); }
@@ -35,7 +35,7 @@
 .task-return-dialog .fui-DialogActions > .fui-Button { min-height: 44px; white-space: normal; }
 @media (max-width: 540px) {
   .fui-DialogSurface.task-return-dialog { padding: 20px 16px; }
-  .task-return-dialog .fui-DialogTitle { font-size: 21px; }
+  .task-return-dialog .fui-DialogTitle { font-size: 20px; }
   .task-return-icon { width: 36px; height: 36px; }
   .task-return-dialog .fui-DialogActions > .fui-Button { flex: 1 1 100%; }
 }

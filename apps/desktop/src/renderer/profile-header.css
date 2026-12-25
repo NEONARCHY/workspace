@@ -19,12 +19,12 @@
   min-height: 144px;
   padding: 20px 24px;
   border: 1px solid color-mix(in srgb, var(--ws-navy) 20%, var(--ws-surface));
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ws-turquoise) 20%, var(--ws-surface)), color-mix(in srgb, var(--ws-turquoise) 8%, var(--ws-surface)) 55%, color-mix(in srgb, var(--ws-navy) 7%, var(--ws-surface)));
-  box-shadow: 0 4px 16px rgb(41 58 85 / 6%);
+  background: color-mix(in srgb, var(--ws-turquoise) 20%, var(--ws-surface));
+  box-shadow: var(--ws-shadow-card);
 }
 .employee-profile-dialog .employee-profile-identity { min-width: 0; }
 .employee-profile-dialog .employee-profile-hero .fui-Avatar__initials {
-  font-size: 36px;
+  font-size: 32px;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -36,7 +36,7 @@
 }
 .employee-profile-dialog .employee-profile-hero h2 {
   margin: 6px 0;
-  font-size: 26px;
+  font-size: 24px;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
@@ -59,13 +59,13 @@
   padding: 16px;
   gap: 4px;
   border: 1px solid color-mix(in srgb, var(--ws-turquoise) 22%, var(--ws-surface));
-  border-radius: 16px;
-  background: linear-gradient(110deg, var(--ws-selected), color-mix(in srgb, var(--ws-navy) 8%, var(--ws-surface)));
+  border-radius: 12px;
+  background: var(--ws-selected);
   box-shadow: none;
 }
 .employee-profile-dialog .employee-profile-hero-stat strong {
   color: var(--ws-text);
-  font-size: 30px;
+  font-size: 24px;
   line-height: 1.1;
 }
 .employee-profile-dialog .employee-profile-hero-stat span,
@@ -88,8 +88,8 @@
   --profile-card-accent: var(--ws-turquoise);
   background: linear-gradient(90deg, color-mix(in srgb, var(--profile-card-accent) 18%, transparent), color-mix(in srgb, var(--profile-card-accent) 7%, transparent) 48%, transparent 100%) var(--ws-surface);
 }
-.employee-profile-dialog .employee-profile-overview > article:nth-of-type(1) { --profile-card-accent: var(--ws-accent-neutral, #8ca5b7); }
-.employee-profile-dialog .employee-profile-overview > article:nth-of-type(3) { --profile-card-accent: var(--ws-accent-violet, #a292c9); }
+.employee-profile-dialog .employee-profile-overview > article:nth-of-type(1) { --profile-card-accent: var(--ws-accent-neutral, #8496a6); }
+.employee-profile-dialog .employee-profile-overview > article:nth-of-type(3) { --profile-card-accent: var(--ws-accent-violet, #8496a6); }
 .employee-profile-dialog .reward-heading-actions > .fui-Button {
   border-color: color-mix(in srgb, var(--ws-turquoise) 25%, var(--ws-surface));
   background: var(--ws-selected);
@@ -118,7 +118,7 @@
     border-top: 0;
     border-left: 1px solid color-mix(in srgb, var(--ws-navy) 16%, transparent);
   }
-  .employee-profile-dialog .employee-profile-hero h2 { font-size: 22px; }
+  .employee-profile-dialog .employee-profile-hero h2 { font-size: 20px; }
 }
 @container employee-profile (max-width: 400px) {
   .employee-profile-dialog .employee-profile-hero { gap: 12px; padding: 12px; }

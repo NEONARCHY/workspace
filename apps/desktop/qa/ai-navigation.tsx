@@ -38,7 +38,7 @@ const items = groupAiNavigation([
 function Preview() {
   const params = new URLSearchParams(window.location.search);
   const overflow = params.has("overflow");
-  const [sidebarTheme, setSidebarTheme] = useState<SidebarTheme>(params.get("theme") === "navy" ? "navy" : params.get("theme") === "light" ? "light" : defaultSidebarTheme);
+  const [sidebarTheme, setSidebarTheme] = useState<SidebarTheme>(params.get("theme") === "dark" ? "dark" : defaultSidebarTheme);
   const [active, setActive] = useState<NavigationKey>("ai_referent");
   const collapsed = params.has("collapsed");
   const badges: Partial<Record<NavigationKey, number>> = { tasks: 3, payment_requests: 4, notifications: 2 };
@@ -57,7 +57,7 @@ function Preview() {
         <div className="rail-bottom"><button type="button" className="rail-profile"><span className="fui-Avatar">П</span><span>Профиль</span></button></div>
       </aside>
       <div className="app-stage"><header className="global-bar" /><main className="app-content"><section className="workspace-view" style={{ padding: 28 }}><h1>Предпросмотр навигации</h1><p>Тестовые значения, без запросов и записи рабочих данных.</p><p>Активный раздел: {active}</p>
-        <div role="group" aria-label="Тестовая палитра">{(["blue-teal", "navy", "light"] as const).map(theme => <button key={theme} type="button" aria-pressed={sidebarTheme === theme} onClick={() => setSidebarTheme(theme)}>{theme}</button>)}</div>
+        <div role="group" aria-label="Тестовая палитра">{(["light", "dark"] as const).map(theme => <button key={theme} type="button" aria-pressed={sidebarTheme === theme} onClick={() => setSidebarTheme(theme)}>{theme}</button>)}</div>
       </section></main></div>
     </div>
   </FluentProvider>;

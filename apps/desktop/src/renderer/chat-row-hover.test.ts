@@ -7,6 +7,6 @@ it("keeps the hover border inside the rounded swipe mask without breaking reveal
   expect(hover).toContain("border-color:");
   expect(hover).toContain("background:");
   const swipe = readFileSync("src/renderer/swipe-row.css", "utf8");
-  expect(swipe).toContain(".chat-list-item .swipe-row { --swipe-row-radius: 17px;");
+  expect(swipe).toContain(".chat-list-item .swipe-row { --swipe-row-radius: 12px;");
   expect(swipe).toContain("overflow: clip");
 });

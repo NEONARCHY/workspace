@@ -392,7 +392,7 @@ export function ProjectHubView({ mode, token, people, departments, currentUserId
   const projectPage = hub.pagination ?? {offset: projectOffset, limit: 15, total: visibleProjects.length, hasMore: projectOffset + 15 < visibleProjects.length};
   const pageProjects = hub.pagination ? visibleProjects : visibleProjects.slice(projectOffset, projectOffset + 15);
   const projectCount = hub.portfolio?.counts.all ?? hub.projects.length;
-  if (loadError && !hub.projects.length && !requests.length) return <section className="workspace-view workspace-queue project-hub-view"><h1>{mode === "projects" ? "Проекты" : "Проектные заявки"}</h1><WorkspaceNotice tone="error" role="alert">{loadError}</WorkspaceNotice><Button onClick={() => void reload()}>Повторить</Button></section>;
+  if (loadError && !hub.projects.length && !requests.length) return <section className="workspace-view workspace-queue project-hub-view"><h1>{mode === "projects" ? "Проекты" : "Проектные заявки"}</h1><WorkspaceNotice tone="error" role="alert">{loadError}</WorkspaceNotice><Button className="project-hub-retry" onClick={() => void reload()}>Повторить</Button></section>;
 
   return <section className={`project-hub-view project-hub-refined workspace-view workspace-queue is-${mode}`} aria-label={mode === "projects" ? "Проекты" : "Проектные заявки"}>
     <WorkspaceSectionHeader motif="tasks" className="project-hub-header">

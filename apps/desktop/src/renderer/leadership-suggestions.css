@@ -26,7 +26,7 @@
   min-width: 0;
   padding: 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--ws-theme-surface-soft);
   color: var(--ws-text);
   text-align: left;
@@ -39,4 +39,4 @@
 .suggestion-body, .suggestion-preview { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .suggestion-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .suggestions-people { display: grid; gap: 4px; max-height: 275px; overflow-y: auto; }
-.suggestions-people .fui-Checkbox { padding: 6px 8px; border-radius: 10px; background: var(--ws-theme-surface-soft); }
+.suggestions-people .fui-Checkbox { padding: 6px 8px; border-radius: 8px; background: var(--ws-theme-surface-soft); }

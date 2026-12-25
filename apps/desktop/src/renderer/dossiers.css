@@ -3,7 +3,7 @@
 .dossiers-workspace .record-table-scroll { flex: 0 1 auto; min-height: 120px; max-height: 480px; }
 .dossier-workspace-heading, .dossier-filters, .dossier-actions, .dossier-identity, .dossier-rule-checks { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .dossier-workspace-heading { justify-content: space-between; }
-.dossier-workspace-heading h2, .dossier-identity h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.3; }
+.dossier-workspace-heading h2, .dossier-identity h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.3; }
 .dossier-workspace-heading p, .dossier-identity p { margin: 0; color: var(--ws-muted); }
 .dossier-filters > :first-child { flex: 1 1 260px; }
 .dossier-filters > :nth-child(2) { flex: 0 1 320px; }
@@ -14,7 +14,7 @@
 .dossier-photo-table th:nth-child(4) { width: 120px; }
 .dossier-person { display: flex; align-items: center; gap: 12px; min-width: 250px; }
 .dossier-person strong { white-space: normal; overflow-wrap: anywhere; }
-.photo-roster-exports { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--ws-line); border-radius: 16px; background: var(--ws-surface); min-width: 0; }
+.photo-roster-exports { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-surface); min-width: 0; }
 .photo-roster-export-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
 .photo-roster-export-row > :first-child { flex: 1 1 320px; min-width: 0; }
 .photo-roster-exports h3 { margin: 0 0 6px; font-size: 16px; }
@@ -28,25 +28,25 @@
 .dossier-action-group { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .dossier-action-group:last-child:not(:first-child) { margin-inline-start: auto; justify-content: flex-end; }
 .dossier-dialog .fui-Input, .dossier-dialog .fui-Textarea, .dossier-dialog .fui-Select { width: 100%; box-sizing: border-box; }
-.dossier-identity { align-items: flex-start; padding: 16px; background: var(--ws-surface); border-radius: 16px; }
+.dossier-identity { align-items: flex-start; padding: 16px; background: var(--ws-surface); border-radius: 12px; }
 .dossier-identity-copy { flex: 1 1 260px; min-width: 0; }
 .dossier-identity-copy h2 { overflow-wrap: anywhere; }
 .dossier-identity .fui-Badge { flex: none; align-self: flex-start; }
 .dossier-identity small { display: block; margin-top: 8px; color: var(--ws-muted); line-height: 1.5; }
 .dossier-privacy, .dossier-next-stage { color: var(--ws-muted); font-size: 12px; line-height: 1.6; }
 .dossier-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; border: 0; padding: 0; margin: 0 0 16px; }
-.dossier-section { background: var(--ws-surface); border-radius: 16px; padding: 18px; margin: 0 0 14px; }
+.dossier-section { background: var(--ws-surface); border-radius: 12px; padding: 18px; margin: 0 0 14px; }
 .dossier-form .dossier-section { margin: 0; }
 .dossier-section h3 { margin: 0 0 14px; font-size: 16px; }
 .dossier-section h4 { margin: 0 0 12px; font-size: 14px; }
 .dossier-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
-.dossier-entry { padding: 14px; margin-bottom: 14px; border-radius: 12px; background: var(--ws-muted-surface); }
+.dossier-entry { padding: 14px; margin-bottom: 14px; border-radius: 8px; background: var(--ws-muted-surface); }
 .hr-view .dossier-hidden { display: none; }
 .dossier-history { display: grid; gap: 12px; padding-left: 20px; }
 .dossier-history li > span, .dossier-history li > small { display: block; margin-top: 4px; color: var(--ws-muted); }
 .dossier-feedback { display: grid; gap: 8px; max-height: 28dvh; overflow: auto; scrollbar-width: thin; }
 .dossier-feedback:empty { display: none; }
-.dossier-feedback:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; border-radius: 10px; }
+.dossier-feedback:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; border-radius: 8px; }
 .dossier-import p, .dossier-import li { line-height: 1.55; }
 .dossier-import-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; }
 .dossier-import-heading h3 { margin-bottom: 4px; }

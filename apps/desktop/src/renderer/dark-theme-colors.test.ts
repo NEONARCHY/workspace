@@ -51,7 +51,7 @@ it("uses ordered graphite surfaces with aligned Fluent and pre-paint colours", (
   expect(readFileSync("public/color-theme-bootstrap.js", "utf8")).toContain(canvas);
   expect(readFileSync("src/renderer/color-theme.ts", "utf8")).toContain(canvas);
   expect(workspaceTheme.colorNeutralForeground1).toBe("#293A55");
-  expect(workspaceTheme.colorBrandBackground).toBe("#293A55");
+  expect(workspaceTheme.colorBrandBackground).toBe("#006779");
 });
 it("keeps hexadecimal and RGB semantic roles identical for gradients and borders", () => {
   for (const [role, hex] of Object.entries(palette)) {

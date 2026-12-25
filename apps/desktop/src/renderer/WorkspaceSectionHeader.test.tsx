@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sectionHeaderMotifs, WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
+import { WorkspaceSectionHeader } from "./WorkspaceSectionHeader";
 
 afterEach(cleanup);
 
@@ -15,18 +15,13 @@ describe("WorkspaceSectionHeader", () => {
     fireEvent.click(screen.getByRole("button", { name: "Новая задача" }));
     expect(create).toHaveBeenCalledOnce();
     expect(container.querySelector("header")).toHaveAttribute("aria-labelledby", "title");
-    expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-    expect(container.querySelector("svg")).toHaveAttribute("focusable", "false");
+    expect(container.querySelector("header")).toHaveAttribute("data-header-motif", "tasks");
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it("gives each module a distinct, static drawing without interactive decorations", () => {
-    const motifs = Object.entries(sectionHeaderMotifs);
-    expect(new Set(motifs.map(([, path]) => path)).size).toBe(motifs.length);
-    const { container } = render(<>{motifs.map(([motif]) => <WorkspaceSectionHeader
-      key={motif} motif={motif as keyof typeof sectionHeaderMotifs}><h1>{motif}</h1></WorkspaceSectionHeader>)}</>);
-    expect(container.querySelectorAll("header")).toHaveLength(motifs.length);
-    expect(container.querySelectorAll("svg[aria-hidden='true']")).toHaveLength(motifs.length);
-    expect(container.querySelectorAll("button, animate, animateTransform")).toHaveLength(0);
+  it("renders only its own content, without decorative artwork", () => {
+    const { container } = render(<WorkspaceSectionHeader motif="calendar"><h1>Календарь</h1></WorkspaceSectionHeader>);
+    expect(container.querySelector("svg")).toBeNull();
+    expect(container.querySelector("header")?.children).toHaveLength(1);
   });
 });
