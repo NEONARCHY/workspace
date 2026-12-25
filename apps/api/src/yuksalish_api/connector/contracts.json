@@ -295,6 +295,7 @@
         "workspace.payments.read",
         "workspace.projects.read",
         "workspace.referent.read",
+        "workspace.referent.signatures.read",
         "workspace.messenger.read",
         "workspace.trips.read",
         "workspace.leaves.read",
