@@ -83,7 +83,6 @@ body .app-provider .workspace-queue.messenger-view .conversation-header { paddin
 .workspace-queue.messenger-view .conversation-header h2 { font-size: 20px; font-weight: 600; }
 .workspace-queue.messenger-view .conversation-search { margin: 0; padding: 0 16px 12px; }
 .workspace-queue.messenger-view .conversation-search > .workspace-search { --search-height: 44px; margin: 0; }
-body .app-provider .workspace-queue.messenger-view .composer { margin: 12px; }
 @media (max-width: 1120px) {
   body .app-provider .workspace-queue.ai-referent-view .ai-referent-register-tabs { display: none; }
   .ai-referent-register-select { display: block; flex: 1; min-width: 0; margin: 0; }
@@ -97,7 +96,6 @@ body .app-provider .workspace-queue.messenger-view .composer { margin: 12px; }
   body .app-provider .workspace-queue.messenger-view { gap: 0; }
   body .app-provider .workspace-queue.messenger-view .conversation-header { padding: 12px; gap: 8px; }
   .workspace-queue.messenger-view .conversation-search { padding: 0 12px 8px; }
-  body .app-provider .workspace-queue.messenger-view .composer { margin: 8px; }
 }
 @media (forced-colors: active) {
   .ai-referent-register-select select { outline: 1px solid CanvasText; outline-offset: -1px; }

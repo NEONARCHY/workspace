@@ -8,6 +8,9 @@ Replaces the gradient palettes of 2026-10-07 described further below.
   stored as `pastel`), white and dark. A stored `light`
   was the earlier default and opens as pastel; `navy` or `blue-teal` opens as dark.
   With the dark colour theme the rail is always dark.
+- The rail tone `#37667b` is also `--ws-panel-teal`: the start-of-work button, unread
+  counters and the chosen notification card share it. Counters are 999 px pills;
+  the current row and the white and dark rails have their own contrasting pair.
 - Rows are 36 px with 20 px icons; one quiet surface marks the current section.
 - The untouched default order is shown in groups: daily work without a heading,
   then Процессы, Общение, Команда, Прочее. `navigation-groups.ts` owns the map.

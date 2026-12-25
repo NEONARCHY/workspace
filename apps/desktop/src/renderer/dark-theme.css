@@ -91,7 +91,8 @@ html[data-color-theme="dark"] .sidebar-palette[data-sidebar-theme] {
   --ws-rail-selected: #30313b;
   --ws-rail-selected-ink: #f0f0f4; --ws-rail-selected-icon: #d8d2ef;
   --ws-rail-count: #30313d; --ws-rail-count-ink: #d9dbe4;
-  --ws-rail-badge: #3b2c32; --ws-rail-badge-ink: #f3b4c1;
+  --ws-rail-badge: #3f7186; --ws-rail-badge-ink: #ffffff;
+  --ws-rail-badge-active: #3f7186; --ws-rail-badge-active-ink: #ffffff;
 }
 html[data-color-theme="dark"] .app-provider :is(.fui-MenuPopover, .fui-PopoverSurface, .fui-Listbox, .fui-Tooltip) {
   background: var(--ws-popup-surface);

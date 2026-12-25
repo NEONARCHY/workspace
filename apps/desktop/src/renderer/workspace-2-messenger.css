@@ -252,14 +252,31 @@
 .conversation-identity p { color: var(--messenger-muted); }
 
 .conversation-header-actions { display: flex; align-items: center; gap: 8px; }
-.conversation-header-actions > .fui-Button {
-  border-color: var(--messenger-line);
+.conversation-header-actions { flex: none; }
+.app-provider .conversation-header-actions > .fui-Button {
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px 0 12px;
+  border: 0;
   border-radius: var(--ws-control-radius, 12px);
-  background: var(--ws-theme-surface, #f1f5f7);
-}
-.conversation-header-actions > .conversation-calendar-action {
-  color: var(--ws-link);
+  color: var(--ws-text);
+  background: var(--ws-muted-surface);
+  font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+}
+.app-provider .conversation-header-actions > .fui-Button > .fui-Button__icon { width: 20px; height: 20px; margin: 0; font-size: 20px; }
+.app-provider .conversation-header-actions > .fui-Button > .fui-Button__icon > svg { width: 20px; height: 20px; }
+
+.messenger-view .chat-unread-count {
+  flex: none; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
+  color: var(--ws-count-ink); background: var(--ws-count-fill);
+  font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+@media (forced-colors: active) {
+  .messenger-view .chat-unread-count { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  .app-provider .conversation-header-actions > .fui-Button { border: 1px solid ButtonText; }
 }
 
 .messenger-view .conversation-search {
@@ -297,7 +314,7 @@
 .messenger-view .message-jump-unread {
   position: absolute; top: -10px; left: 50%; transform: translateX(-50%);
   min-width: 20px; padding: 1px 5px; border: 2px solid var(--ws-surface); border-radius: 999px;
-  color: var(--ws-surface); background: var(--ws-link); font-size: 12px; font-weight: 600; line-height: 16px;
+  color: var(--ws-count-ink); background: var(--ws-count-fill); font-size: 12px; font-weight: 600; line-height: 16px;
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce), (forced-colors: active) {
@@ -572,12 +589,13 @@ html:not([data-popup-input="pointer"]) body .message-context-menu .fui-Button.me
 
 .messenger-view .composer,
 .messenger-view .voice-recorder {
-  margin: 10px 14px 14px;
-  padding: 9px 10px;
-  border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 40 75 88) / 0.09);
-  border-radius: 16px;
-  background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.96);
-  box-shadow: var(--ws-shadow-lift);
+  /* The bottom of the conversation itself, not a card lying on another white strip. */
+  margin: 0;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ws-surface);
+  box-shadow: none;
 }
 .messenger-view .composer { position: relative; }
 
@@ -800,8 +818,7 @@ html body .app-provider .messenger-view .composer-textarea:focus-visible { outli
 @media (max-width: 1100px) {
   .messenger-view { grid-template-columns: 290px minmax(0, 1fr); }
   .messenger-view .conversation-header { padding-inline: 14px; }
-  .conversation-header-actions > .fui-Button:not(.conversation-calendar-action) { font-size: 0; min-width: 38px; }
-  .conversation-header-actions > .conversation-calendar-action { font-size: 12px; min-width: auto; }
+  .app-provider .conversation-header-actions > .fui-Button { gap: 0; width: 38px; padding: 0; font-size: 0; }
   .messenger-view .voice-recorder { grid-template-columns: 1fr auto; }
   .messenger-view .voice-preview { grid-column: 1 / -1; }
   .messenger-view .voice-recorder-recording .voice-recorder-live-waveform { grid-column: 1 / -1; grid-row: 2; }

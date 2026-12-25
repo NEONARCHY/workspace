@@ -53,7 +53,7 @@
   border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.76);
   border-radius: 16px;
   color: var(--notification-ink);
-  background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.78);
+  background: var(--ws-surface);
   box-shadow: var(--ws-shadow-lift);
 }
 
@@ -73,7 +73,7 @@
 .notifications-view .notification-metrics small,
 .notification-progress-card small { color: var(--notification-muted); font-size: 12px; }
 
-.notification-progress-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; border-color: rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.13); background: var(--ws-theme-surface, #f7f9fa); }
+.notification-progress-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; border-color: rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.13); }
 .notification-progress-card b, .notification-progress-card strong { color: var(--ws-theme-ink, #1b2940); }
 .notification-progress-card small { color: var(--ws-theme-muted, #53677b); }
 .notification-progress-card strong { font-size: 20px; }
@@ -116,7 +116,7 @@
 .notification-open-label { max-height: 0; overflow: hidden; color: var(--ws-link); font-size: 12px; font-weight: 600; opacity: 0; transform: translateY(2px); transition: max-height 160ms ease, opacity 160ms ease, transform 160ms ease; }
 .notification-row:hover .notification-open-label, .notification-open:focus-visible .notification-open-label { max-height: 18px; opacity: 1; transform: none; }
 .notifications-view .notification-row-meta strong { font-size: 12px; }
-.notifications-view .notification-row-meta em { border-radius: 8px; font-size: 12px; }
+.notifications-view .notification-row-meta em { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 .notifications-view .notification-row-tail { min-width: 82px; gap: 9px; }
 .notifications-view .notification-row-tail > .fui-Button { min-width: 0; min-height: 28px; padding: 3px 7px; border-radius: var(--ws-control-radius, 12px); }
 

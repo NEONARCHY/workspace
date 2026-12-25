@@ -28,8 +28,10 @@
 .release-timeline .release-timeline-body li { display: flex; align-items: flex-start; gap: 10px; font-size: 14px; line-height: 1.55; color: var(--ws-text); }
 .release-timeline-body li svg { flex-shrink: 0; margin-top: 2px; color: var(--ws-link); }
 .release-timeline-dialog .release-history-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; align-self: stretch; padding-top: 12px; border-top: 1px solid var(--ws-line); }
-.release-read-check-error { position: fixed; bottom: 24px; right: 24px; z-index: 25; width: min(440px, calc(100vw - 32px)); }
+/* Above the composer and the floating messenger button, never over them. */
+.release-read-check-error { position: fixed; bottom: 96px; right: 24px; z-index: 25; width: min(400px, calc(100vw - 32px)); }
 @media (max-width: 600px) {
+  .release-read-check-error { bottom: 148px; right: 16px; }
   .release-timeline-dialog.fui-DialogSurface { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); padding: 16px; }
   .release-timeline-dialog .fui-DialogBody { max-height: calc(100dvh - 48px); gap: 12px; }
   .release-timeline-scroll .release-timeline-entry { grid-template-columns: 12px minmax(0, 1fr); column-gap: 10px; }

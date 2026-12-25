@@ -18,8 +18,8 @@ body:has([role="dialog"][aria-modal="true"]:not([aria-hidden="true"])) :is(.floa
 .floating-messenger-launcher[data-unread="true"]:not([data-dragging]) .floating-messenger-icon { animation: notification-bell-nudge 8s ease-in-out infinite; }
 .floating-messenger-badge {
   position: absolute; top: -5px; right: -5px; min-width: 19px; padding: 2px 5px;
-  border: 2px solid var(--ws-surface); border-radius: 8px; color: white; background: var(--ws-danger, #c8485b);
-  font-size: 12px; font-weight: 700; line-height: 14px; font-variant-numeric: tabular-nums; pointer-events: none;
+  border: 2px solid var(--ws-surface); border-radius: 999px; color: var(--ws-count-ink); background: var(--ws-count-fill);
+  font-size: 12px; font-weight: 600; line-height: 14px; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none;
 }
 /* Shadow is computed after the child's reveal mask, so it follows every frame.
    Only the bounded window is filtered; blur strength is static, not animated. */
