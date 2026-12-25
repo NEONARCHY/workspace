@@ -953,6 +953,7 @@ async def act_on_letter(
     payload: AIReferentActionRequest,
     *,
     workspace: bool = True,
+    allow_signature_approval: bool = True,
 ) -> AIReferentLetterResponse:
     await connection.execute(select(ai_referent_configuration).with_for_update())
     scope = f"action:{letter_id}"
@@ -1068,6 +1069,8 @@ async def act_on_letter(
             if current_status != "pending_review" or not is_reviewer:
                 raise AIReferentServiceError(403, "Подписать может только выбранный согласующий.")
             await _validate_reviewer(connection, current_user.id)
+            if not allow_signature_approval:
+                raise AIReferentServiceError(403, "Подтвердите подпись лично в карточке Workspace.")
             if not await connection.scalar(
                 select(ai_referent_configuration.c.execution_agent_id)
             ):
@@ -1223,6 +1226,10 @@ async def act_on_letter(
                 values.update(reviewer_user_id=final_id, reviewer_key=final_key)
                 next_status = "pending_review"
             else:
+                if not allow_signature_approval:
+                    raise AIReferentServiceError(
+                        403, "Подтвердите подпись лично в карточке Workspace.",
+                    )
                 if row.get("outgoing_number") is None:
                     ready = await connection.scalar(
                         select(ai_referent_configuration.c.execution_agent_id)

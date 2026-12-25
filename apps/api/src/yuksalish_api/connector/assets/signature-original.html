@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Оригинал письма</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; color: CanvasText; background: Canvas; }
+  header, nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  header { justify-content: space-between; margin-bottom: 12px; }
+  header div { min-width: 0; overflow-wrap: anywhere; }
+  h1 { margin: 0 0 2px; font-size: 1rem; }
+  #file { color: GrayText; }
+  button, a { font: inherit; padding: 6px 10px; border-radius: 8px; }
+  button { color: ButtonText; background: ButtonFace; border: 1px solid ButtonBorder; }
+  button:disabled { color: GrayText; }
+  a { color: LinkText; }
+  :focus-visible { outline: 2px solid Highlight; outline-offset: 3px; }
+  nav { margin-bottom: 10px; }
+  #position { min-width: 8ch; text-align: center; font-variant-numeric: tabular-nums; }
+  #viewport { margin: 0; max-height: 560px; overflow: auto; background: ButtonFace; border-radius: 8px; }
+  img { display: block; width: 100%; height: auto; max-width: 840px; margin: auto; }
+  details { margin-top: 10px; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+  [hidden] { display: none !important; }
+</style>
+<header hidden>
+  <div><h1 id="subject"></h1><span id="file"></span></div>
+  <a id="review" target="_blank" rel="noopener noreferrer">Открыть для одобрения в Workspace</a>
+</header>
+<nav aria-label="Страницы письма" hidden>
+  <button id="previous" type="button">Назад</button>
+  <span id="position" aria-live="polite"></span>
+  <button id="next" type="button">Вперёд</button>
+</nav>
+<p id="status" role="status">Открываем оригинал…</p>
+<figure id="viewport" tabindex="0" aria-label="Изображение страницы письма" hidden>
+  <img id="page-image" alt="">
+</figure>
+<details hidden>
+  <summary>Текст страницы</summary>
+  <pre id="page-text"></pre>
+</details>
+<script>
+  const get = id => document.getElementById(id);
+  const header = document.querySelector("header");
+  const navigation = document.querySelector("nav");
+  const details = document.querySelector("details");
+  const address = get("review");
+  const previous = get("previous");
+  const next = get("next");
+  const requests = new Map();
+  let sequence = 0;
+  let ready = false;
+  let current;
+  let loading = false;
+  let height = 0;
+
+  function notify(method, params = {}) {
+    window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+  }
+
+  function call(method, params) {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        requests.delete(id);
+        reject(new Error("Request timed out"));
+      }, 30000);
+      requests.set(id, { resolve, reject, timeout });
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+    });
+  }
+
+  function showStatus(message) {
+    const status = get("status");
+    status.hidden = !message;
+    status.textContent = message;
+  }
+
+  function updateNavigation() {
+    previous.disabled = loading || !current || current.page <= 1;
+    next.disabled = loading || !current || current.page >= current.pageCount;
+    navigation.setAttribute("aria-busy", String(loading));
+  }
+
+  function render(result) {
+    const page = result?.structuredContent;
+    if (result?.isError || !Number.isInteger(page?.page) || !Number.isInteger(page?.pageCount)) {
+      showStatus("Оригинал недоступен. Обновите очередь писем и откройте письмо снова.");
+      return;
+    }
+    current = page;
+    header.hidden = false;
+    navigation.hidden = page.pageCount <= 1;
+    get("subject").textContent = page.subject;
+    get("file").textContent = page.fileName;
+    get("position").textContent = page.page + " из " + page.pageCount;
+    address.hidden = true;
+    if (typeof page.reviewUrl === "string" && /^https:\/\//i.test(page.reviewUrl)) {
+      address.href = page.reviewUrl;
+      address.hidden = false;
+    }
+    const jpeg = result._meta?.pageJpeg;
+    const viewport = get("viewport");
+    viewport.hidden = typeof jpeg !== "string" || !jpeg;
+    if (!viewport.hidden) {
+      const image = get("page-image");
+      image.alt = "Страница " + page.page + " из " + page.pageCount;
+      image.src = "data:image/jpeg;base64," + jpeg;
+      viewport.scrollTop = 0;
+    }
+    details.hidden = !page.text;
+    if (viewport.hidden) details.open = true;
+    get("page-text").textContent = (page.text || "") +
+      (page.textTruncated ? "\n\nПолная страница показана на изображении." : "");
+    showStatus(viewport.hidden && details.hidden ? "Просмотр недоступен. Откройте письмо в Workspace." : "");
+    updateNavigation();
+  }
+
+  async function openPage(page) {
+    if (!current || loading) return;
+    loading = true;
+    updateNavigation();
+    showStatus("Открываем страницу…");
+    try {
+      render(await call("tools/call", {
+        name: "open_referent_signature_original",
+        arguments: { letterId: current.letterId, expectedRevision: current.revision, page },
+      }));
+    } catch {
+      showStatus("Страница не открылась. Повторите попытку.");
+    } finally {
+      loading = false;
+      updateNavigation();
+    }
+  }
+
+  previous.addEventListener("click", () => openPage(current.page - 1));
+  next.addEventListener("click", () => openPage(current.page + 1));
+  address.addEventListener("click", event => {
+    if (!ready) return;
+    event.preventDefault();
+    call("ui/open-link", { url: address.href }).catch(() => showStatus(
+      "Ссылка не открылась. Откройте карточку письма из ответа Claude.",
+    ));
+  });
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== window.parent || data?.jsonrpc !== "2.0") return;
+    if (data.id !== undefined && requests.has(data.id) && !data.method) {
+      const request = requests.get(data.id);
+      requests.delete(data.id);
+      clearTimeout(request.timeout);
+      if (data.error) request.reject(data.error);
+      else request.resolve(data.result);
+    } else if (data.method === "ui/notifications/tool-result") {
+      render(data.params);
+    } else if (data.method === "ui/resource-teardown" && data.id !== undefined) {
+      window.parent.postMessage({ jsonrpc: "2.0", id: data.id, result: {} }, "*");
+    }
+  });
+  new ResizeObserver(() => {
+    const measured = Math.ceil(document.body.getBoundingClientRect().height);
+    if (ready && measured !== height) {
+      height = measured;
+      notify("ui/notifications/size-changed", { height });
+    }
+  }).observe(document.body);
+  call("ui/initialize", {
+    appInfo: { name: "Yuksalish Signature Original", version: "1.0.0" },
+    appCapabilities: {},
+    protocolVersion: "2026-01-26",
+  }).then(() => {
+    ready = true;
+    notify("ui/notifications/initialized");
+    height = Math.ceil(document.body.getBoundingClientRect().height);
+    notify("ui/notifications/size-changed", { height });
+  }).catch(() => showStatus("Просмотр в этом клиенте недоступен."));
+</script>
+</html>
