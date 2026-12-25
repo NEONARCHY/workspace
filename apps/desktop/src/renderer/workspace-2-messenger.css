@@ -355,7 +355,6 @@ html:not([data-color-theme="dark"]) :is(.message-scroll[data-chat-background="ni
   --chat-base-top: #293a55; --chat-base-bottom: #1b2940; --chat-tone-strength: 18%; --chat-tone-strength-bottom: 12%;
 }
 .messenger-view .message-scroll[data-chat-background="night"] { --chat-system-ink: #f3fafc; --chat-system-muted: #d2e4eb; --chat-system-surface: rgb(17 18 23 / 0.45); --chat-system-line: transparent; }
-.chat-background-preview { background: var(--chat-wash); }
 .messenger-view .message-scroll { --chat-system-ink: var(--ws-theme-ink, #293a55); --chat-system-muted: var(--ws-theme-muted, #53677b); --chat-system-surface: rgb(var(--ws-theme-surface-rgb, 244 249 249) / 0.94); --chat-system-line: rgb(var(--ws-theme-line-teal-rgb, 60 110 125) / 0.12); }
 .messenger-view .message-scroll > .empty-compact { color: var(--chat-system-ink); }
 .messenger-view .message-scroll .date-separator,
@@ -391,7 +390,7 @@ html:not([data-color-theme="dark"]) :is(.message-scroll[data-chat-background="ni
 .chat-background-options > button > span:last-child { display: grid; gap: 2px; }
 .chat-background-options strong { font-size: 12px; }
 .chat-background-options small { color: var(--ws-muted); font-size: 12px; }
-.chat-background-preview { display: block; box-sizing: border-box; width: 48px; height: 40px; flex: none; overflow: hidden; border: 0; border-radius: 8px; box-shadow: none; }
+.chat-background-preview { display: block; box-sizing: border-box; width: 48px; height: 40px; flex: none; overflow: hidden; border: 0; border-radius: 8px; box-shadow: none; background: var(--chat-wash); }
 .message-context-reactions { position: relative; }
 .message-context-reactions > .fui-Button { width: 100%; justify-content: flex-start; }
 .message-reaction-submenu { position: absolute; top: 0; width: min(260px, calc(100vw - 24px)); max-height: 300px; overflow-y: auto; padding: 8px; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-float); }
