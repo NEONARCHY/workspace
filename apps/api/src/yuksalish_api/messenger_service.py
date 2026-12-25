@@ -817,7 +817,7 @@ async def remove_chat_member(
             change_reason="system",
             created_at=occurred_at,
         ))
-        await connection.execute(insert(message_receipts), [
+        receipts = [
             {
                 "message_id": event_id,
                 "user_id": recipient,
@@ -826,7 +826,10 @@ async def remove_chat_member(
             }
             for recipient in recipients
             if target_user_id is None or recipient == target_user_id
-        ])
+        ]
+        # An admin may remove the last person from the chat of a task or project.
+        if receipts:
+            await connection.execute(insert(message_receipts), receipts)
     await connection.execute(
         update(chats).where(chats.c.id == chat_id).values(updated_at=datetime.now(UTC))
     )
@@ -1336,18 +1339,19 @@ async def send_chat_message(
         .scalars()
         .all()
     )
-    await connection.execute(
-        insert(message_receipts),
-        [
-            {
-                "message_id": row["id"],
-                "user_id": recipient,
-                "delivered_at": now,
-                "read_at": now if recipient == user.id else None,
-            }
-            for recipient in recipients
-        ],
-    )
+    if recipients:
+        await connection.execute(
+            insert(message_receipts),
+            [
+                {
+                    "message_id": row["id"],
+                    "user_id": recipient,
+                    "delivered_at": now,
+                    "read_at": now if recipient == user.id else None,
+                }
+                for recipient in recipients
+            ],
+        )
     await connection.execute(update(chats).where(chats.c.id == chat_id).values(updated_at=now))
     if chat["kind"] == "direct" and chat["context_type"] is None:
         await connection.execute(delete(chat_dismissals).where(

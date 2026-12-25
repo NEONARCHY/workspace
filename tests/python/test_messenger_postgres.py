@@ -1104,6 +1104,9 @@ async def exercise_object_chat_members(url: str) -> None:
                     assert hidden.value.status_code == 404
                 await rename("Renamed again")
                 assert await member_ids() == set()
+                await service.send_chat_message(
+                    connection, admin, chat_id, SendMessageRequest(body="Nobody is here"),
+                )
                 await service.add_chat_members(connection, admin, chat_id, invite)
                 await service.add_chat_members(
                     connection, admin, chat_id, AddChatMembersRequest(member_ids=[creator.id]),
