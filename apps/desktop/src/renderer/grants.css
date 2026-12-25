@@ -5,10 +5,10 @@
 .grants-view input, .grants-view select, .grants-view textarea,
 .grants-dialog input:not([type="checkbox"]), .grants-dialog select, .grants-dialog textarea {
   font: inherit; color: var(--ws-text); background: var(--ws-surface); border: 1px solid var(--ws-line);
-  border-radius: 12px; padding: 10px 12px; min-width: 0; width: 100%; box-sizing: border-box;
+  border-radius: 8px; padding: 10px 12px; min-width: 0; width: 100%; box-sizing: border-box;
 }
 .grants-dialog textarea { resize: vertical; }
-.grants-records { background: var(--ws-surface); border-radius: 20px; overflow: auto; min-height: 160px; }
+.grants-records { background: var(--ws-surface); border-radius: 16px; overflow: auto; min-height: 160px; }
 .grants-records table { width: 100%; border-collapse: collapse; text-align: left; }
 .grants-records th, .grants-records td { padding: 16px; border-bottom: 1px solid var(--ws-line); vertical-align: top; }
 .grants-records th { font-size: 12px; color: var(--ws-muted); }
@@ -36,7 +36,7 @@
 .grants-dialog-footer { flex: none; padding: 16px 24px; border-top: 1px solid var(--ws-line); display: grid; gap: 12px; max-height: 40dvh; overflow: auto; }
 .grants-dialog-footer:empty { display: none; }
 .grants-route { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 0; padding: 0; }
-.grants-route li { border: 1px solid var(--ws-line); border-radius: 12px; padding: 12px; display: grid; align-content: start; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.grants-route li { border: 1px solid var(--ws-line); border-radius: 8px; padding: 12px; display: grid; align-content: start; gap: 6px; font-size: 12px; overflow-wrap: anywhere; }
 .grants-route li[aria-current="step"] { border-color: var(--ws-link); background: var(--ws-surface-recessed, var(--ws-muted-surface)); }
 .grants-metadata, .grants-form-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 0; }
 .grants-metadata dt { color: var(--ws-muted); font-size: 12px; margin-bottom: 6px; }
@@ -48,7 +48,7 @@
 .grants-result, .grants-comment, .grants-return { display: grid; justify-items: start; gap: 12px; width: 100%; margin-top: 12px; }
 .grants-result label, .grants-comment label, .grants-return label { width: 100%; }
 .grants-history { list-style: none; display: grid; gap: 16px; padding: 0; margin: 20px 0 0; }
-.grants-history li { padding: 12px 16px; border-inline-start: 2px solid var(--ws-line); background: var(--ws-surface-recessed, var(--ws-muted-surface)); border-radius: 0 12px 12px 0; display: grid; gap: 6px; }
+.grants-history li { padding: 12px 16px; border-inline-start: 2px solid var(--ws-line); background: var(--ws-surface-recessed, var(--ws-muted-surface)); border-radius: 0 8px 8px 0; display: grid; gap: 6px; }
 .grants-files { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .grants-files li { display: flex; justify-content: space-between; gap: 8px; }
 .grants-files li > :first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -71,7 +71,7 @@
 .grant-participant small, .grant-pending-owner small { color: var(--ws-muted); font-size: 12px; font-weight: 400; }
 .grant-participant strong { font-size: 14px; font-weight: 600; }
 .grant-primary-people { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.grant-primary-people > * { padding: 14px; border: 1px solid var(--ws-line); border-radius: 14px; background: var(--ws-canvas); }
+.grant-primary-people > * { padding: 14px; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-canvas); }
 .grant-pending-owner { display: grid; gap: 6px; align-content: center; }
 .grant-team-roster { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 20px; }
 .grants-route-person { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -79,7 +79,7 @@
 .grant-composer .record-field-grid > label > :is(.person-picker-trigger, .ws-date-time-trigger, .fui-Input) { width: 100%; min-height: 40px; }
 .grant-composer-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-bottom: 16px; }
 .grant-composer-add-row > .person-picker-trigger { width: 100%; }
-.grant-composer-person-chip { display: inline-flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--ws-line); border-radius: 14px; }
+.grant-composer-person-chip { display: inline-flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--ws-line); border-radius: 12px; }
 .grant-composer-preview { display: grid; gap: 16px; }
 .grant-composer-preview > strong { font-size: 20px; overflow-wrap: anywhere; }
 .grant-composer-preview > p { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -96,14 +96,14 @@
 .grant-record-table th:nth-child(5) { width: 16%; }
 .grant-record-owners { display: grid; gap: 12px; }
 .grant-record-decision { display: block; margin-top: 8px; color: var(--ws-link); font-size: 12px; }
-.grant-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; background: linear-gradient(112deg, var(--ws-surface) 0%, var(--ws-canvas) 100%); }
+.grant-card-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; background: var(--ws-surface); }
 .grant-card-heading { min-width: 0; }
 .grant-card-heading .eyebrow { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--ws-muted); }
 .grant-card-heading .eyebrow > span { padding: 5px 9px; border-radius: 8px; background: var(--ws-selected); color: var(--ws-link); font-weight: 600; }
-.grant-card-header h2 { font-size: 28px; line-height: 1.2; margin: 10px 0 12px; }
+.grant-card-header h2 { font-size: 24px; line-height: 1.2; margin: 10px 0 12px; }
 .grant-card-close { width: 36px; height: 36px; min-width: 36px; padding: 0; border: 1px solid var(--ws-line); background: var(--ws-surface); }
 .grant-card-meta { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-.grant-card-meta > * { min-width: 0; padding: 14px; border: 1px solid var(--ws-line); border-radius: 14px; background: var(--ws-surface); }
+.grant-card-meta > * { min-width: 0; padding: 14px; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-surface); }
 .grant-card-deadline { display: flex; align-items: center; gap: 12px; }
 .grant-card-deadline > svg { flex: none; color: var(--ws-muted); }
 .grant-card-deadline > span { display: grid; gap: 6px; overflow-wrap: anywhere; }
@@ -113,7 +113,7 @@
 .grant-card-initiator > small { font-size: 12px; color: var(--ws-muted); }
 .grant-card-co-assignees { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .grant-card-co-assignees > span, .grant-card-co-assignees small { color: var(--ws-muted); font-size: 12px; }
-.grant-section { padding: 20px; border: 1px solid var(--ws-line); border-radius: 18px; background: var(--ws-surface); }
+.grant-section { padding: 20px; border: 1px solid var(--ws-line); border-radius: 16px; background: var(--ws-surface); }
 .grant-result-section { border-color: var(--ws-control-line); background: var(--ws-canvas); }
 .grants-detail-dialog .grants-dialog-body { gap: 14px; background: var(--ws-canvas); }
 .grants-detail-dialog .grants-route li { position: relative; border: 0; padding: 8px 4px; justify-items: center; text-align: center; background: transparent; gap: 7px; }
@@ -122,7 +122,7 @@
 .grants-route li[aria-current="step"] .grant-route-step { border-color: var(--ws-link); color: var(--ws-link); background: var(--ws-selected); }
 .grants-route li small { font-size: 12px; color: var(--ws-muted); }
 .grant-source-file-list { display: grid; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
-.grant-source-file-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 12px; }
+.grant-source-file-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 8px; }
 .grant-source-file-list li > span { display: grid; gap: 4px; overflow-wrap: anywhere; min-width: 0; }
 .grant-source-file-list strong { font-size: 14px; font-weight: 500; }
 .grant-source-file-list small { color: var(--ws-muted); font-size: 12px; }
@@ -154,7 +154,7 @@
 .grant-deadline-request > p { margin-top: 8px; }
 .grant-deadline-request > .grants-actions { margin-top: 12px; }
 .grant-record-deadline-request { display: block; margin-top: 4px; color: var(--ws-link); font-size: 12px; }
-.grant-deadline-panel .grant-deadline-request { margin-top: 14px; padding: 16px; border: 1px solid var(--ws-line); border-radius: 16px; background: var(--ws-surface-recessed, var(--ws-muted-surface)); }
+.grant-deadline-panel .grant-deadline-request { margin-top: 14px; padding: 16px; border: 1px solid var(--ws-line); border-radius: 12px; background: var(--ws-surface-recessed, var(--ws-muted-surface)); }
 .grant-deadline-dates { justify-content: flex-start; gap: 16px 32px; margin: 14px 0; }
 .grant-deadline-dates dt, .grant-deadline-form small { color: var(--ws-muted); font-size: 12px; }
 .grant-deadline-dates dd { margin: 4px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }

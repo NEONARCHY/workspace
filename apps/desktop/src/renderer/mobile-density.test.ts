@@ -35,9 +35,9 @@ describe("compact browser density", () => {
   });
   it("overrides the desktop banner height lock without shrinking touch targets", () => {
     expect(css).toContain("html.web-platform:root body .app-provider :is(.workspace-view, .team-dashboard, .telegram-access-view) .ws-section-header");
-    expect(css).toContain("min-height: 0; height: auto; margin-bottom: 8px; padding: 10px 12px");
+    expect(css).toContain("min-height: auto; height: auto; margin-bottom: 8px; padding: 4px;");
     expect(css).toContain(".ws-section-header :is(button, .telegram-access-secondary) { min-width: 44px; min-height: 44px");
-    expect(css).toContain(".ws-section-header-art, .ws-illustrated-header-art) { display: none; }");
+    expect(css).toContain(".ws-illustrated-header-art) { display: none; }");
     expect(css).toContain(":is(.edo-incoming-header, .survey-heading) h1");
     expect(css).toContain(".hisobot-help-button { position: static; flex: none; align-self: center;");
   });

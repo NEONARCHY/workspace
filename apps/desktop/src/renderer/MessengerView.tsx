@@ -1205,7 +1205,7 @@ function Conversation({
           >
             Мероприятие
           </Button> : null}
-          <Button {...restoreFocusTarget} onClick={onManage}>
+          <Button {...restoreFocusTarget} icon={<PeopleTeam24Regular />} onClick={onManage}>
             {chat.kind === "group" ? "Участники и права" : "Участники"}
           </Button>
           </> : null}

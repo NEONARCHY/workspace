@@ -39,7 +39,7 @@
   min-height: 36px;
   padding: 8px 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--ws-theme-surface, var(--colorNeutralBackground2));
   color: var(--colorNeutralForeground2);
   font: inherit;
@@ -137,6 +137,6 @@ body .app-provider .windowed-archive-scroll :is(.process-record-row, .trip-list-
   .windowed-archive-scroll .process-record-arrow { display: none; }
   .windowed-archive-scroll .process-record-person,
   .windowed-archive-scroll .process-record-fact { min-width: 0; }
-  body .app-provider .windowed-archive-scroll .trip-list-item { padding: 12px; border-radius: 12px; background: var(--ws-theme-surface, var(--colorNeutralBackground2)); }
+  body .app-provider .windowed-archive-scroll .trip-list-item { padding: 12px; border-radius: 8px; background: var(--ws-theme-surface, var(--colorNeutralBackground2)); }
   .windowed-archive-scroll .trip-list-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 }

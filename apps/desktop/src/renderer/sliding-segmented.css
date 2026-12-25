@@ -13,9 +13,9 @@
   z-index: 0;
   top: 0;
   left: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--sliding-indicator-background, var(--ws-theme-surface, #fff));
-  box-shadow: 0 4px 12px rgb(31 62 72 / 10%);
+  box-shadow: var(--ws-shadow-card);
   opacity: 0;
   pointer-events: none;
   transition: transform 260ms var(--ws-ease-physical, cubic-bezier(.2, 0, 0, 1)),
@@ -39,8 +39,8 @@
 }
 .sliding-segmented.notification-kind-filters {
   --sliding-indicator-background: var(--ws-theme-surface, #fff);
-  border-radius: 15px;
-  background: var(--ws-theme-surface-soft, #eaf1f1);
+  border-radius: 12px;
+  background: var(--ws-theme-surface-soft, #e6ecf0);
 }
 .sliding-segmented.notification-kind-filters > button:first-child {
   position: relative;
@@ -53,20 +53,20 @@
   display: inline-flex;
   gap: 3px;
   padding: 3px;
-  border-radius: 11px;
-  background: var(--ws-theme-surface-soft, #eaf1f1);
+  border-radius: 8px;
+  background: var(--ws-theme-surface-soft, #e6ecf0);
 }
 .sliding-segmented.approval-detail-tabs {
-  --sliding-indicator-background: var(--ws-theme-surface-soft, #e1f0ed);
+  --sliding-indicator-background: var(--ws-theme-surface-soft, #e0f2f5);
 }
 .sliding-segmented.task-team-modes {
   display: inline-flex;
   gap: 3px;
   width: fit-content;
   padding: 4px;
-  border: 1px solid var(--ws-theme-line, #d9e4e7);
-  border-radius: 11px;
-  background: var(--ws-theme-surface-soft, #edf4f3);
+  border: 1px solid var(--ws-theme-line, #d5dee5);
+  border-radius: 8px;
+  background: var(--ws-theme-surface-soft, #f1f5f7);
 }
 .sliding-segmented.task-team-modes > button {
   min-height: 34px;
@@ -79,8 +79,8 @@
   --sliding-indicator-background: var(--ws-theme-surface, #fff);
   width: fit-content;
   padding: 3px;
-  border-radius: 11px;
-  background: var(--ws-theme-surface-soft, #edf4f3);
+  border-radius: 8px;
+  background: var(--ws-theme-surface-soft, #f1f5f7);
 }
 .sliding-segmented.task-team-scopes > button[aria-pressed="true"] { color: var(--ws-text); }
 .sliding-segmented.task-filter-tabs {

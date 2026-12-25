@@ -1,13 +1,14 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-export type SidebarTheme = "blue-teal" | "navy" | "light";
-export const defaultSidebarTheme: SidebarTheme = "blue-teal";
+export type SidebarTheme = "light" | "dark";
+export const defaultSidebarTheme: SidebarTheme = "light";
 const prefix = "yuksalish:sidebar-theme:";
 const listeners = new Set<() => void>();
 // Storage can be unavailable in private/restricted profiles. Keep the live choice.
 const sessionChoices = new Map<string, SidebarTheme>();
-const isTheme = (value: string | null): value is SidebarTheme =>
-  value === "blue-teal" || value === "navy" || value === "light";
+/** Both earlier dark palettes became the single dark one; an explicit choice stays dark. */
+const parseTheme = (value: string | null): SidebarTheme =>
+  value === "dark" || value === "navy" || value === "blue-teal" ? "dark" : value === "light" ? "light" : defaultSidebarTheme;
 
 function readTheme(userId: string | undefined): SidebarTheme {
   if (!userId) return defaultSidebarTheme;
@@ -15,8 +16,7 @@ function readTheme(userId: string | undefined): SidebarTheme {
   const temporary = sessionChoices.get(key);
   if (temporary) return temporary;
   try {
-    const value = localStorage.getItem(key);
-    return isTheme(value) ? value : defaultSidebarTheme;
+    return parseTheme(localStorage.getItem(key));
   } catch { return defaultSidebarTheme; }
 }
 

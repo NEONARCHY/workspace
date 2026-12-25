@@ -8,5 +8,5 @@ it("keeps decision and workload dialogs opaque when light-theme surface tokens a
 
   expect(dialog).toContain("background: var(--ws-theme-surface, #fff)");
   expect(header).toContain("background: var(--ws-theme-surface, #fff)");
-  expect(css).toContain("background: var(--ws-theme-surface-soft, #f1f6f8)");
+  expect(css).toContain("background: var(--ws-theme-surface-soft, #f1f5f7)");
 });

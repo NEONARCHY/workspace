@@ -5,7 +5,7 @@
 
 .fui-DialogSurface.employee-profile-dialog.employee-profile-dialog { width: min(1220px, calc(100vw - 48px)); max-width: none; height: min(860px, calc(100vh - 40px)); max-height: none; overflow: hidden; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.72); border-radius: 26px; background: linear-gradient(145deg, rgb(var(--ws-theme-surface-rgb, 251 254 254) / 0.99), rgb(var(--ws-theme-surface-soft-rgb, 234 245 248) / 0.99)); box-shadow: 0 30px 80px rgb(27 46 66 / 28%); }
 .employee-profile-dialog .fui-DialogBody { height: 100%; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
-.employee-profile-dialog .fui-DialogTitle { padding: 2px 6px 10px; color: var(--ws-text); font-size: 18px; font-weight: 600; }
+.employee-profile-dialog .fui-DialogTitle { padding: 2px 6px 10px; color: var(--ws-text); font-size: 20px; font-weight: 600; }
 /* Expand the scroll viewport into the dialog's existing inset, preserving
    the content alignment while giving tilted cards and shadows room to paint. */
 .employee-profile-dialog .fui-DialogContent { min-height: 0; overflow-y: auto; margin-inline: -24px; padding: 0 30px 40px; scroll-padding-top: 222px; scrollbar-width: thin; }
@@ -16,14 +16,14 @@
 .employee-profile-hero { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; min-height: 116px; padding: 14px 20px; overflow: hidden; border: 0; border-radius: 20px; background: radial-gradient(ellipse at 84% 6%, rgb(var(--ws-theme-wash-teal-rgb, 122 226 224) / 0.24), transparent 62%), linear-gradient(180deg, rgb(var(--ws-theme-surface-rgb, 248 255 255) / 0.88), rgb(var(--ws-theme-surface-soft-rgb, 234 247 249) / 0.46) 68%, transparent); }
 .employee-profile-hero > * { position: relative; z-index: 1; }
 .employee-profile-hero .fui-Avatar { border: 4px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.76); box-shadow: 0 10px 24px rgb(41 58 85 / 16%); }
-.employee-profile-hero span { color: var(--ws-link); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.employee-profile-hero span { color: var(--ws-link); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .employee-profile-hero h2 { margin: 3px 0 2px; color: var(--ws-text); font-size: 24px; line-height: 1.08; }
 .employee-profile-hero p, .employee-profile-hero small { margin: 0; color: var(--ws-muted); font-size: 12px; }
 .employee-profile-hero-stat { display: grid; min-width: 102px; padding: 10px 13px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.76); border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.62); box-shadow: inset 0 1px 0 var(--ws-theme-highlight, #fff), 0 8px 20px rgb(41 58 85 / 8%); text-align: center; }
-.employee-profile-hero-stat strong { color: var(--ws-text); font-size: 22px; font-variant-numeric: tabular-nums; }
-.employee-profile-hero-stat span { font-size: 10px; }
-.employee-profile-hero-stat small { margin-top: 3px; font-size: 10px; text-transform: none; letter-spacing: 0; }
-.employee-profile-chat-action.fui-Button { width: fit-content; min-height: 32px; margin-top: 10px; padding-inline: 12px; border: 1px solid var(--ws-theme-line, #b9d9dc); border-radius: 10px; color: var(--ws-theme-ink-teal, #075e70); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.88); font-size: 12px; font-weight: 650; box-shadow: 0 4px 12px rgb(31 62 78 / 7%); }
+.employee-profile-hero-stat strong { color: var(--ws-text); font-size: 20px; font-variant-numeric: tabular-nums; }
+.employee-profile-hero-stat span { font-size: 12px; }
+.employee-profile-hero-stat small { margin-top: 3px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.employee-profile-chat-action.fui-Button { width: fit-content; min-height: 32px; margin-top: 10px; padding-inline: 12px; border: 1px solid var(--ws-theme-line, #b9d9dc); border-radius: 10px; color: var(--ws-theme-ink-teal, #075e70); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.88); font-size: 12px; font-weight: 600; box-shadow: 0 4px 12px rgb(31 62 78 / 7%); }
 .employee-profile-chat-action.fui-Button:hover { border-color: var(--ws-theme-line-teal, #83bbc1); background: var(--ws-theme-surface, #fff); }
 .employee-profile-chat-action.fui-Button span { color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: normal; text-transform: none; }
 .employee-profile-chat-action.fui-Button:focus-visible { outline: 2px solid var(--ws-theme-line-teal, #006779); outline-offset: 2px; }
@@ -33,7 +33,7 @@
 .employee-profile-overview { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .employee-profile-overview > article { display: grid; min-height: 88px; align-content: start; gap: 5px; padding: 14px 16px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.08); border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.72); box-shadow: inset 0 1px 0 var(--ws-theme-highlight, #fff); }
 .employee-profile-overview > article span, .employee-profile-overview > article small { color: var(--ws-muted); font-size: 12px; }
-.employee-profile-overview > article strong { color: var(--ws-text); font-size: 15px; line-height: 1.25; }
+.employee-profile-overview > article strong { color: var(--ws-text); font-size: 14px; line-height: 1.25; }
 .employee-profile-highlight { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 88px; padding: 14px 18px; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.13); border-radius: 18px; background: linear-gradient(115deg, rgb(var(--ws-theme-wash-teal-rgb, 228 247 246) / 0.88), rgb(var(--ws-theme-surface-soft-rgb, 237 239 252) / 0.88)); }
 .employee-profile-highlight h3, .employee-achievements-section h3, .employee-rewards-section h3 { margin: 0 0 4px; color: var(--ws-text); }
 .employee-profile-highlight p, .employee-achievements-section header p, .employee-rewards-section header p { margin: 0; color: var(--ws-muted); font-size: 12px; }
@@ -108,8 +108,8 @@
 }
 .achievement-card h3, .employee-reward-card h3 { margin: 2px 0 4px; color: var(--ws-text); font-size: 14px; }
 .achievement-card p, .employee-reward-card p { margin: 0 0 8px; color: var(--ws-muted); font-size: 12px; line-height: 1.35; }
-.achievement-card small, .employee-reward-card small { color: var(--tier-accent); font-size: 11px; font-weight: 600; }
-.achievement-tier { color: var(--tier-accent); font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.achievement-card small, .employee-reward-card small { color: var(--tier-accent); font-size: 12px; font-weight: 600; }
+.achievement-tier { color: var(--tier-accent); font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
 .achievement-progress { height: 4px; margin: 6px 0 0; overflow: hidden; border-radius: 999px; background: rgb(41 58 85 / 9%); }
 .achievement-progress i { display: block; height: 100%; border-radius: inherit; background: var(--tier-accent); }
 .recognition-emblem { --tier-accent: #087f91; --recognition-icon-shadow: rgb(16 62 82 / 28%); position: relative; display: grid; width: 82px; height: 82px; flex: none; overflow: visible; place-items: center; transform: translateZ(10px); }
@@ -139,7 +139,7 @@
 .reward-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .reward-history-tooltip { display: grid; gap: 7px; max-width: 300px; padding: 3px 4px; font-size: 12px; line-height: 1.35; }
 .reward-history-tooltip > span { display: grid; gap: 2px; padding-top: 6px; border-top: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.2); }
-.reward-history-tooltip small, .reward-history-tooltip em { opacity: .83; font-size: 11px; font-style: normal; }
+.reward-history-tooltip small, .reward-history-tooltip em { opacity: .83; font-size: 12px; font-style: normal; }
 .reward-composer { display: grid; gap: 12px; padding: 16px; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.14); border-radius: 20px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.72); }
 .fui-DialogSurface.reward-issue-dialog { width: min(860px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: min(780px, calc(100dvh - 32px)); overflow: hidden; border-radius: 24px; background: var(--ws-theme-surface, #f6fbfc); }
 .reward-issue-dialog .fui-DialogContent { min-height: 0; overflow-y: auto; }
@@ -152,7 +152,7 @@
 .reward-icon-picker button:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 .reward-icon-picker button strong, .reward-icon-picker button small { display: block; }
 .reward-icon-picker button strong { color: var(--ws-text); font-size: 12px; }
-.reward-icon-picker button small { margin-top: 2px; color: var(--ws-muted); font-size: 10px; line-height: 1.2; }
+.reward-icon-picker button small { margin-top: 2px; color: var(--ws-muted); font-size: 12px; line-height: 1.2; }
 .reward-composer input, .reward-composer textarea { box-sizing: border-box; width: 100%; min-height: 38px; padding: 9px 11px; border: 1px solid var(--ws-line); border-radius: 10px; color: var(--ws-text); background: var(--ws-theme-surface, #fff); font: inherit; }
 .reward-composer textarea { min-height: 76px; }
 .reward-composer input:focus, .reward-composer textarea:focus { border-color: var(--ws-turquoise); outline: 2px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.12); }
@@ -171,7 +171,7 @@
 .reward-history-content { display: grid; gap: 16px; }
 .reward-history-content > header { display: flex; align-items: center; gap: 15px; padding: 16px; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.14); border-radius: 18px; background: linear-gradient(120deg, var(--ws-theme-surface-soft, #eaf8f7), var(--ws-theme-surface, #f5f8ff)); }
 .reward-history-content > header img { width: 76px; height: 76px; object-fit: contain; }
-.reward-history-content > header span, .recognition-guide-section-title > span, .recognition-guide-hero > span { color: var(--ws-link); font-size: 10px; font-weight: 700; letter-spacing: .1em; }
+.reward-history-content > header span, .recognition-guide-section-title > span, .recognition-guide-hero > span { color: var(--ws-link); font-size: 12px; font-weight: 700; letter-spacing: .1em; }
 .reward-history-content h2 { margin: 4px 0; color: var(--ws-text); }
 .reward-history-content p { margin: 0; color: var(--ws-muted); font-size: 12px; line-height: 1.45; }
 .reward-history-content > header strong { display: inline-block; margin-top: 8px; color: var(--ws-link); font-size: 12px; }
@@ -182,19 +182,19 @@
 .reward-history-content li p { margin-top: 6px; }
 .recognition-guide-content { display: grid; gap: 20px; padding-bottom: 10px; color: var(--ws-text); }
 .recognition-guide-hero { position: relative; overflow: hidden; padding: 24px; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.13); border-radius: 20px; background: radial-gradient(circle at 88% 5%, rgb(var(--ws-theme-wash-teal-rgb, 123 225 222) / 0.38), transparent 35%), linear-gradient(135deg, var(--ws-theme-surface, #f9ffff), var(--ws-theme-surface-soft, #e9f5f6) 64%, var(--ws-theme-wash-blue, #e8effa)); }
-.recognition-guide-hero h2 { margin: 10px 0 8px; color: var(--ws-text); font-size: clamp(22px, 3vw, 28px); line-height: 1.13; }
+.recognition-guide-hero h2 { margin: 10px 0 8px; color: var(--ws-text); font-size: clamp(20px, 3vw, 24px); line-height: 1.13; }
 .recognition-guide-hero p { max-width: 620px; margin: 0; color: var(--ws-muted); font-size: 13px; line-height: 1.5; }
 .recognition-guide-hero-stats { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.recognition-guide-hero-stats strong { display: flex; align-items: baseline; gap: 7px; padding: 7px 11px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.78); border-radius: 11px; color: var(--ws-text); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.7); font-size: 18px; font-variant-numeric: tabular-nums; }
-.recognition-guide-hero-stats small { color: var(--ws-muted); font-size: 11px; font-weight: 500; }
+.recognition-guide-hero-stats strong { display: flex; align-items: baseline; gap: 7px; padding: 7px 11px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.78); border-radius: 11px; color: var(--ws-text); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.7); font-size: 20px; font-variant-numeric: tabular-nums; }
+.recognition-guide-hero-stats small { color: var(--ws-muted); font-size: 12px; font-weight: 500; }
 .recognition-guide-section { display: grid; gap: 12px; }
-.recognition-guide-section-title h3 { margin: 4px 0; color: var(--ws-text); font-size: 19px; }
+.recognition-guide-section-title h3 { margin: 4px 0; color: var(--ws-text); font-size: 20px; }
 .recognition-guide-section-title p { margin: 0; color: var(--ws-muted); font-size: 12px; line-height: 1.5; }
 .recognition-guide-reward-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .recognition-guide-reward-grid article { display: flex; align-items: center; gap: 9px; min-height: 82px; padding: 10px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.08); border-radius: 14px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.82); }
 .recognition-guide-reward-grid img { width: 52px; height: 52px; flex: none; object-fit: contain; }
 .recognition-guide-reward-grid strong, .recognition-guide-ladder-head strong { color: var(--ws-text); font-size: 12px; }
-.recognition-guide-reward-grid p, .recognition-guide-ladder-head p { margin: 3px 0 0; color: var(--ws-muted); font-size: 11px; line-height: 1.3; }
+.recognition-guide-reward-grid p, .recognition-guide-ladder-head p { margin: 3px 0 0; color: var(--ws-muted); font-size: 12px; line-height: 1.3; }
 .recognition-guide-rules { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .recognition-guide-rules span { padding: 12px; border: 1px solid rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.11); border-radius: 13px; color: var(--ws-text); background: rgb(var(--ws-theme-surface-soft-rgb, 232 248 247) / 0.62); font-size: 12px; line-height: 1.4; }
 .recognition-guide-ladder-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -202,9 +202,9 @@
 .recognition-guide-ladder-head { display: flex; align-items: center; gap: 9px; }
 .recognition-guide-ladder-head img { width: 48px; height: 48px; flex: none; object-fit: contain; }
 .recognition-guide-levels { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 10px; }
-.recognition-guide-levels span { display: inline-flex; align-items: baseline; gap: 3px; padding: 4px 6px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 8px; color: var(--ws-muted); background: var(--ws-theme-surface, #f5f8f9); font-size: 10px; }
+.recognition-guide-levels span { display: inline-flex; align-items: baseline; gap: 3px; padding: 4px 6px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 8px; color: var(--ws-muted); background: var(--ws-theme-surface, #f5f8f9); font-size: 12px; }
 .recognition-guide-levels span.is-earned { border-color: rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.22); color: var(--ws-link); background: var(--ws-theme-surface-soft, #e7f7f6); }
-.recognition-guide-levels small { font-size: 9px; }
+.recognition-guide-levels small { font-size: 12px; }
 .recognition-guide-fairness { display: grid; gap: 7px; padding: 16px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 17px; background: linear-gradient(115deg, var(--ws-theme-surface, #fff), var(--ws-theme-surface, #f0f7fa)); }
 .recognition-guide-fairness strong { color: var(--ws-text); }
 .recognition-guide-fairness p { margin: 0; color: var(--ws-muted); font-size: 12px; line-height: 1.5; }
@@ -260,7 +260,7 @@
 .reward-history-preview-entry { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 3px 7px; padding-top: 7px; border-top: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); }
 .reward-history-preview-entry > span, .reward-history-preview-entry > time { color: var(--ws-muted); }
 .reward-history-preview-entry > time, .reward-history-preview-entry > small { grid-column: 2; }
-.reward-history-tooltip small, .reward-history-tooltip em { color: var(--ws-muted); font-size: 11px; font-style: normal; }
+.reward-history-tooltip small, .reward-history-tooltip em { color: var(--ws-muted); font-size: 12px; font-style: normal; }
 .reward-issuer-link { display: inline-flex; min-width: 0; align-items: center; gap: 8px; padding: 0; border: 0; color: var(--ws-text); background: transparent; font: inherit; text-align: left; cursor: pointer; }
 .reward-issuer-link strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reward-issuer-link:hover { color: var(--ws-text); background: transparent; }

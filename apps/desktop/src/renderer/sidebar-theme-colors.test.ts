@@ -20,14 +20,13 @@ const contrast = (front: string, back: number[]) => {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 };
 
-it.each(["blue-teal", "navy", "light"])("keeps small navigation text and icons AA-readable for %s", theme => {
+it.each(["light", "dark"])("keeps small navigation text and icons AA-readable for %s", theme => {
   const palette = { ...base, ...tokens('.sidebar-palette[data-sidebar-theme="' + theme + '"] {') };
-  // Check both gradient endpoints and the strongest hover/profile tint.
+  // Check the flat fill and its hover/profile tint.
   const ends = palette.bg!.match(/#[0-9a-f]{6}/g)!;
   for (const endpoint of ends) {
     const rgb = color(endpoint);
-    const hover = theme === "light" ? color("#eaf2f3")
-      : rgb.map((channel, index) => channel * 0.88 + [225, 242, 249][index]! * 0.12);
+    const hover = color(palette.hover!);
     for (const background of [rgb, hover]) {
       expect(contrast(palette.text!, background)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(palette.icon!, background)).toBeGreaterThanOrEqual(3);
@@ -60,6 +59,6 @@ it("provides system-colour selection and visible keyboard focus", () => {
 });
 
 it.each(["uz_cyrl", "uz_latn"] as const)("translates the appearance choices in %s", locale => {
-  for (const label of ["Оформление", "Цвет бокового меню", "Сине-бирюзовый", "Тёмно-синий", "Светлый", "По умолчанию"])
+  for (const label of ["Оформление", "Цвет бокового меню", "Тёмный", "Светлый", "По умолчанию"])
     expect(translateText(label, locale)).not.toBe(label);
 });

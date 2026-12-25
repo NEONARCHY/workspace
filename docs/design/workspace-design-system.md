@@ -132,13 +132,13 @@ navigation to the real available width, including CSS zoom. See
 [account-settings-redesign.md](account-settings-redesign.md).
 
 - Palette: navy ink, cool neutral canvas, white surfaces, turquoise accent. Solid surfaces; no expensive backdrop filters over work areas.
-- Typography: **Inter** 4.1, explicitly requested by the owner on 2026-10-06, replacing the original Gilroy UI policy. Unmodified local variable WOFF2 normal/italic, weights 100–900; Segoe UI is a loading fallback. 14 px body, 12 px supporting text, 24–28 px screen titles; tabular digits for money, dates and counters. Wordmark artwork remains unchanged. [Official release](https://rsms.me/inter/download/), [OFL](https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt); the license ships in `public/licenses/Inter-OFL.txt`. No external font requests at runtime.
+- Typography: **Inter** 4.1, explicitly requested by the owner on 2026-10-06, replacing the original Gilroy UI policy. Unmodified local variable WOFF2 normal/italic, weights 100–900; Segoe UI is a loading fallback. 14 px body, 12 px supporting text, 24 px screen titles; tabular digits for money, dates and counters. Wordmark artwork remains unchanged. [Official release](https://rsms.me/inter/download/), [OFL](https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt); the license ships in `public/licenses/Inter-OFL.txt`. No external font requests at runtime.
 - Spacing: 4/8/12/16/24/32 px; desktop section gutters 24 px, compact 12-16 px.
-- Shape: 8 px small controls, 12 px inputs/buttons and rows, 16 px cards, 20 px major surfaces. Pills reserved for compact statuses.
+- Shape: 4 px details, 8 px controls and rows, 12 px cards and popups, 16 px major surfaces. 999 px capsules are reserved for compact statuses. See [Shared scale](#shared-scale--2026-12-25).
 - Elevation: restrained navy-tinted shadow for raised cards/dialogs; bounded context glow only on meaningful hover, focus and changed amount.
-- Structure: blue/teal navigation rail by default (owner refinement, 2026-10-07), status header, inset work surface; section titles and actions consistently aligned. Personal navy/light alternatives live in Settings → Appearance; see [sidebar-appearance.md](sidebar-appearance.md). List/detail split only when content width permits; narrow layouts keep existing explicit back buttons and draft-preserving component identity.
+- Structure: flat grouped navigation rail (light by default since 2026-12-25), status header, inset work surface; section titles and actions consistently aligned. The light/dark rail choice lives in Settings → Appearance; see [sidebar-appearance.md](sidebar-appearance.md). List/detail split only when content width permits; narrow layouts keep existing explicit back buttons and draft-preserving component identity.
 - Decorative module headers: use `ws-illustrated-header` on the direct header child of `workspace-view`, `ws-illustrated-header-copy` for its title and `ws-illustrated-header-art` for `aria-hidden` artwork. The shared CSS keeps the header below every following section and the artwork below its title, even when illustrations extend beyond the header at narrow widths. Artwork must use `pointer-events: none`; never give the art a page-level `z-index` above tabs, buttons, alerts or content.
-- Primary actions use official navy **#293A55** with white text; official turquoise **#0091A8** provides accents. Small links use an accessible darker derivative **#006779**, because white small text on the official turquoise is below AA contrast. Destructive actions stay red. Selection uses tint plus border/inset marker, not colour alone.
+- Primary actions use **#006779** with white text in every section (one action colour since 2026-12-25; previously navy or teal depending on the screen). Official navy **#293A55** is the ink; official turquoise **#0091A8** provides accents. Small links use the same accessible derivative **#006779**, because white small text on the official turquoise is below AA contrast. Destructive actions stay red. Selection uses tint plus border/inset marker, not colour alone.
 - Motion: 140-180 ms feedback, exact 260 ms existing amount counter. Respect reduced motion and Windows forced colours. No animated shadows, backdrop blur loops, pointer tracking or React state updated per frame.
 
 ## Accessibility and verification
@@ -194,7 +194,36 @@ API and PostgreSQL remain at 0.14.0 / migration 0017. No backend rewrite, produc
 
 Installer: `apps/desktop/release/Yuksalish-Workspace-Setup-0.15.0.exe`, **145,046,301 bytes**. SHA-256: `84EC1F60B1B28CA878CD30FACF609C23861C6030D9A024E6FB24EE5D08280C02`. Build via `pnpm --filter @yuksalish/desktop dist:win`; packaged Electron reports 0.15.0. Authenticode: **NotSigned**, internal alpha. The existing executable icon was not replaced. Non-blocking build warning: the renderer bundle is about 986 kB minified (281 kB gzip); route-level code splitting is a separate performance follow-up, not a claim of a fully rearchitected backend or bundle.
 
-## Section identity banners — 2026-10-07
+## Shared scale — 2026-12-25
+
+The owner asked to remove the accumulated visual noise. The renderer had grown
+dozens of near-identical sizes, radii, shadows and colours; it now has one scale:
+
+| Property | Allowed values |
+| --- | --- |
+| Text | 12, 13, 14, 16, 20, 24, 32 px; weights 400, 500, 600, 700 |
+| Corners | 4, 8, 12, 16 px; 999 px for capsules |
+| Drop shadows | `--ws-shadow-card`, `--ws-shadow-lift`, `--ws-shadow-float` |
+| Colours | `--ws-*` roles and the existing palette; pale status tints keep their hue |
+
+`design-scale.test.ts` checks text sizes, corners and the number of distinct
+colours. Artwork (recognition, reactions, sign-in waves) keeps its own geometry.
+Every control — button, select, search field, segmented track — has the same
+8 px corner; a segment inside its track uses the concentric 4 px corner
+(`control-shape.css`). Round icon buttons and status capsules stay round.
+
+Working rows are dense with a mouse: 40 px controls and 8 px between rows.
+Touch keeps 44 px targets. Tasks show the view switch, search and actions on one
+line and the filters on the next. The former desktop summary cards repeated the
+filter counts and are shown only on phones, where filters are collapsed.
+
+Cards, metrics and rows are flat surfaces: no decorative gradients. The dark
+theme separates layers by surface tone: recessed board lanes, raised cards.
+
+## Section identity banners — 2026-10-07 (replaced 2026-12-25)
+
+The banners described here are historical: headings are now compact text on the
+canvas, see [section-gradient-headers.md](section-gradient-headers.md).
 
 At the owner's explicit request, main section headings now share the Projects
 blue/teal banner family with distinct restrained motifs. Working controls keep

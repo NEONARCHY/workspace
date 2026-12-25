@@ -21,7 +21,7 @@
     color: var(--chat-outgoing-ink);
     border-color: transparent;
     box-shadow: none;
-    border-radius: 17px 17px 5px 17px;
+    border-radius: 12px 12px 4px 12px;
   }
   html body .messenger-view .message-row.is-group-first .message.own .message-body { border-bottom-right-radius: 4px; }
   html body .messenger-view .message-row.is-group-middle .message.own .message-body { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
@@ -35,8 +35,8 @@
     box-shadow: none;
   }
   /* A taller curved tail overlaps the rounded corner, never a detached triangle. */
-  html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message.own .message-body { border-bottom-right-radius: 5px; }
-  html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message:not(.own) .message-body { border-bottom-left-radius: 5px; }
+  html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message.own .message-body { border-bottom-right-radius: 4px; }
+  html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message:not(.own) .message-body { border-bottom-left-radius: 4px; }
   html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message-body::before {
     content: "";
     position: absolute;
@@ -66,17 +66,17 @@ html[data-color-theme] body .messenger-view .message .message-body:is(.is-media-
   border: 0;
   background: transparent;
   box-shadow: none;
-  border-radius: 17px;
+  border-radius: 12px;
 }
 html body .messenger-view .message-row:not(.is-group-first):not(.is-group-middle) .message .message-body:is(.is-media-message, .is-conference-message)::before { content: none; }
 .messenger-view .is-media-message > .employee-profile-link,
 .messenger-view .is-conference-message > .employee-profile-link { display: block; padding: 7px 11px 0; }
 .messenger-view .is-media-message .attachment-chips.is-message-media { margin-top: 0; }
-.messenger-view .is-message-media .attachment-media-preview { gap: 0; border: 0; border-radius: 14px; background: transparent; }
+.messenger-view .is-message-media .attachment-media-preview { gap: 0; border: 0; border-radius: 12px; background: transparent; }
 .messenger-view .is-message-media .attachment-image-thumb { margin: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; }
 html[data-color-theme] body .messenger-view .message .is-media-message.has-media-caption { background: var(--chat-incoming-fill); }
 html[data-color-theme] body .messenger-view .message.own .is-media-message.has-media-caption { background: var(--chat-outgoing-fill); }
-.messenger-view .is-media-message > .employee-profile-link { background: var(--chat-incoming-fill); border-radius: 14px 14px 0 0; }
+.messenger-view .is-media-message > .employee-profile-link { background: var(--chat-incoming-fill); border-radius: 12px 12px 0 0; }
 .messenger-view .is-media-message > .employee-profile-link > strong { margin-bottom: 0; }
 .messenger-view .is-media-message:has(> .employee-profile-link) :is(.attachment-media-preview, .attachment-image-album):first-child { border-top-left-radius: 0; border-top-right-radius: 0; }
 .messenger-view .message-body > .message-media-caption { display: block; padding: 7px 11px 0; }

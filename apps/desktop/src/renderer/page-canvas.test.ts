@@ -45,7 +45,7 @@ describe("Scoped work-panel surfaces", () => {
     expect(root).not.toContain("border-radius");
     expect(root).toContain("padding: 0");
     expect(panel).not.toMatch(/margin|padding/);
-    expect(panel).toContain("border-radius: var(--ws-radius, 22px)");
+    expect(panel).toContain("border-radius: var(--ws-radius, 16px)");
     expect(panel).toContain("background: var(--ws-page-panel)");
     expect(css).not.toMatch(/notification-(?:header|metrics)\s*\{/);
     expect(css).toContain("grid-template-rows: minmax(0, 1fr)");
@@ -55,8 +55,8 @@ describe("Scoped work-panel surfaces", () => {
     expect(css).not.toContain("border-radius: 0");
     expect(css).not.toMatch(/^\.calendar-(?:main|side|board|day-summary|detail)/m);
     expect(read("workspace-calendar.css")).toContain("background: var(--ws-theme-surface, #fff)");
-    expect(read("ai-referent-workspace.css")).toContain("border-radius: var(--ws-radius, 22px)");
-    expect(read("ai-hisobot.css")).toContain("border-radius: var(--ws-radius, 22px)");
+    expect(read("ai-referent-workspace.css")).toContain("border-radius: var(--ws-radius, 16px)");
+    expect(read("ai-hisobot.css")).toContain("border-radius: var(--ws-radius, 16px)");
   });
   it("makes delivery settings white without changing their geometry or controls", () => {
     const panel = read("page-canvas.css").match(/^\.notifications-view > \.notification-layout > \.notification-settings \{([^}]+)\}/m)?.[1];
@@ -95,7 +95,7 @@ describe("Scoped work-panel surfaces", () => {
       expect(rule).toContain("min-height: 240px");
     }
   });
-  it("keeps the subtly darkened shell behind white pages and their transparent gutter", () => {
+  it("keeps the flat, slightly darker shell behind white pages and their transparent gutter", () => {
     const css = read("page-canvas.css");
     const shell = css.match(/^\.app-shell \{([^}]+)\}/m)?.[1];
     const content = css.match(/^\.app-shell \.app-content \{([^}]+)\}/m)?.[1];
@@ -103,9 +103,9 @@ describe("Scoped work-panel surfaces", () => {
     expect(content).toBeDefined();
     expect(shell).not.toMatch(/background(?:-color|-image)?\s*:/);
     expect(content).not.toMatch(/background(?:-color|-image)?\s*:/);
-    expect(read("spatial-workspace.css")).toContain("--ws-canvas: var(--ws-theme-surface-soft, #eaf0ef)");
-    expect(read("spatial-workspace.css")).toContain("background: radial-gradient(ellipse at 84% 0%, var(--ws-theme-surface-soft, #dbe9e6) 0, transparent 48%), var(--ws-canvas)");
-    expect(read("spatial-workspace.css")).toContain("--ws-surface: var(--ws-theme-surface, #fcfdfd)");
+    expect(read("spatial-workspace.css")).toContain("--ws-canvas: var(--ws-theme-surface-soft, #f1f5f7)");
+    expect(read("spatial-workspace.css")).toContain("background: var(--ws-canvas)");
+    expect(read("spatial-workspace.css")).toContain("--ws-surface: var(--ws-theme-surface, #fff)");
     expect(read("dark-theme.css")).toContain("--ws-canvas: #101115");
   });
   it("lets the shell show through page-local washes without repainting work panels", () => {

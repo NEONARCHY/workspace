@@ -3,7 +3,7 @@ html body .task-composer .record-section,
 html body .task-composer .record-section:first-child {
   border: 1px solid var(--ws-line);
   background-color: var(--ws-surface);
-  border-radius: 18px;
+  border-radius: 16px;
   box-shadow: none;
 }
 html[data-color-theme="dark"] body .task-composer .record-section {
@@ -12,7 +12,7 @@ html[data-color-theme="dark"] body .task-composer .record-section {
 }
 html body .task-composer .record-disclosure[open] > summary {
   border-bottom: 1px solid var(--ws-line);
-  border-radius: 17px 17px 0 0;
+  border-radius: 12px 12px 0 0;
   margin-bottom: 20px;
 }
 html body .task-composer .dependency-add-row {
@@ -26,7 +26,7 @@ html body .task-composer .dependency-add-row > :is(.workspace-select, .fui-Butto
   height: 52px;
   min-height: 52px;
   justify-self: stretch;
-  border-radius: 12px;
+  border-radius: 8px;
 }
 html body .task-composer .dependency-add-row .fui-Dropdown__button {
   height: 100%;

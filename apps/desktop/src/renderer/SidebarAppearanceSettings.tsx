@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { useSidebarTheme, type SidebarTheme } from "./sidebar-theme";
+import { defaultSidebarTheme, useSidebarTheme, type SidebarTheme } from "./sidebar-theme";
 
 const choices: readonly { readonly value: SidebarTheme; readonly label: string }[] = [
-  { value: "blue-teal", label: "Сине-бирюзовый" },
-  { value: "navy", label: "Тёмно-синий" },
   { value: "light", label: "Светлый" },
+  { value: "dark", label: "Тёмный" },
 ];
 
 export function SidebarAppearanceSettings({ userId }: { readonly userId: string }) {
@@ -22,7 +21,7 @@ export function SidebarAppearanceSettings({ userId }: { readonly userId: string 
         <span className="sidebar-theme-swatch sidebar-palette" data-sidebar-theme={choice.value} aria-hidden="true">
           <i /><i /><i />
         </span>
-        <span>{choice.label}{choice.value === "blue-teal" && <small> По умолчанию</small>}</span>
+        <span>{choice.label}{choice.value === defaultSidebarTheme && <small> По умолчанию</small>}</span>
       </button>)}
     </div>
     {notice && <p role="status">{notice}</p>}

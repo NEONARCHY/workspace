@@ -15,7 +15,7 @@
 .notification-volume-heading { font-size: 13px; }
 .notification-volume-value { padding: 4px 9px; border-radius: 8px; background: var(--ws-muted-surface); font-weight: 600; font-variant-numeric: tabular-nums; }
 .notification-settings .notification-volume input[type="range"] {
-  --volume-track: linear-gradient(to right, transparent var(--notification-volume), var(--ws-muted-surface) var(--notification-volume)), linear-gradient(90deg, #c96970, #c4a457 48%, #399b7c);
+  --volume-track: linear-gradient(to right, transparent var(--notification-volume), var(--ws-muted-surface) var(--notification-volume)), linear-gradient(90deg, #c8485b, #c98a2b 48%, #3f9a6c);
   appearance: none;
   width: 100%;
   min-width: 0;
@@ -35,10 +35,10 @@
   border: 3px solid var(--ws-surface);
   border-radius: 50%;
   background: var(--ws-link);
-  box-shadow: 0 2px 6px rgb(41 58 85 / 20%);
+  box-shadow: var(--ws-shadow-card);
   transition: transform 160ms cubic-bezier(.2, 0, 0, 1);
 }
-.notification-volume input::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid var(--ws-surface); border-radius: 50%; background: var(--ws-link); box-shadow: 0 2px 6px rgb(41 58 85 / 20%); transition: transform 160ms cubic-bezier(.2, 0, 0, 1); }
+.notification-volume input::-moz-range-thumb { width: 16px; height: 16px; border: 3px solid var(--ws-surface); border-radius: 50%; background: var(--ws-link); box-shadow: var(--ws-shadow-card); transition: transform 160ms cubic-bezier(.2, 0, 0, 1); }
 .notification-volume input:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.1); }
 .notification-volume input:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.25); }
 .notification-volume input:hover:not(:disabled)::-moz-range-thumb { transform: scale(1.1); }

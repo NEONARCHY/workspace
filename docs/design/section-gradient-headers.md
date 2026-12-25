@@ -1,5 +1,15 @@
 # Section gradient headers — 2026-10-07
 
+## Replaced by compact headings — 2026-12-25
+
+At the owner's request the gradient banners and their artwork are removed.
+A section heading is a 24 px title directly on the canvas with its actions on the
+same line: 56 px minimum height, 40 px in work queues with a mouse (48 px on touch).
+Tasks hide the visible title because the tab above already names the section. One primary
+action is filled with `#006779`; the others use the button surface. Both themes
+share the geometry. The `motif` prop still names the section but draws nothing.
+Everything below documents the earlier banners and is kept as history.
+
 ## Compact work queues — 2026-11-03
 
 Tasks and payments reserve more height for records. Their headers use an 88 px

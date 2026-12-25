@@ -1,6 +1,6 @@
 .task-record-dialog .task-deadline-decision h3 { margin: 0; }
 .task-deadline-decision-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
-.task-deadline-decision-dates dt { color: var(--ws-theme-muted, #65758b); font-size: 12px; }
+.task-deadline-decision-dates dt { color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .task-deadline-decision-dates dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .task-deadline-decision-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-secondary-settings { margin-top: 16px; }

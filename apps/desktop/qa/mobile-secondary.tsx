@@ -344,7 +344,7 @@ function Fixture() {
   return <FluentProvider theme={workspaceTheme} className="app-provider"><WorkingUserIdsContext.Provider value={avatarRingsQa ? people.map(person => person.id) : []}><EmployeeProfileProvider onOpenProfile={() => setPerson(true)}>
     <div className={`app-shell${!shell || compact ? " browser-compact" : ""}`}>
       {shell && <BrowserNavigation compact={compact} open={menuOpen} returnFocusRef={menuTrigger} onOpenChange={setMenuOpen}>
-        <aside className="app-rail sidebar-palette" data-sidebar-theme="blue-teal" aria-label="Основная навигация">
+        <aside className="app-rail sidebar-palette" data-sidebar-theme="light" aria-label="Основная навигация">
           <div className="workspace-logo"><button className="rail-toggle" aria-label="Закрыть меню" onClick={() => setMenuOpen(false)}><Navigation24Regular /></button><CompanyLogo tone="white" className="rail-brand" /></div>
           <div className="rail-customize"><span>Меню</span></div>
           <AdaptiveNavigation items={navigation} scrollable={compact} renderItem={(item, _overflow, closeOverflow) => <div className="rail-slot" key={item.key}><button className={`rail-action${section === sectionKey(item.key) ? " active" : ""}`} aria-current={section === sectionKey(item.key) ? "page" : undefined} onClick={() => { navigate(item.key); closeOverflow(); }}><span className="rail-icon">{item.icon}</span><span className="rail-label">{item.label}</span></button></div>} />

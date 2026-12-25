@@ -1,10 +1,10 @@
 .workspace-runtime-gate { min-height: 100dvh; display: grid; align-content: center; padding: 24px; max-width: 720px; margin: auto; }
 .workspace-feedback-stack { display: grid; gap: 8px; align-content: start; min-width: 0; min-height: 0; max-height: min(160px, 30dvh); overflow: auto; }
-.company-logo-name { display: block; color: inherit; font-size: 18px; font-weight: 650; line-height: 1.2; overflow-wrap: anywhere; }
+.company-logo-name { display: block; color: inherit; font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .organization-branding-settings { display: grid; gap: 16px; }
 .organization-branding-settings h3, .organization-branding-settings p { margin: 0; }
 .organization-branding-settings form { display: grid; gap: 12px; justify-items: start; }
 .organization-branding-settings form > :first-child { width: 100%; }
-.organization-branding-preview { max-width: 240px; padding: 16px; background: var(--ws-surface-raised, var(--ws-panel)); border-radius: 12px; }
+.organization-branding-preview { max-width: 240px; padding: 16px; background: var(--ws-surface-raised, var(--ws-panel)); border-radius: 8px; }
 .organization-branding-preview .company-logo { max-width: 100%; max-height: 100px; object-fit: contain; }
 .organization-branding-actions { display: flex; gap: 8px; flex-wrap: wrap; }

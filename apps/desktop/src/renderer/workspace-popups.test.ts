@@ -5,7 +5,7 @@ const css = read("workspace-popups.css");
 
 it("shares the message-menu surface with Fluent and custom contextual windows", () => {
   for (const selector of [".fui-PopoverSurface", ".fui-MenuPopover", ".fui-Listbox", ".identity-popover", ".assistant-context-menu", ".assistant-chat-options", ".rail-ai-popover", ".task-participant-popover", ".media-volume-popover"]) expect(css).toContain(selector);
-  expect(css).toContain("--ws-popup-radius: 17px");
+  expect(css).toContain("--ws-popup-radius: 12px");
   expect(css).toContain("0 18px 44px");
   expect(css).not.toContain(".fui-DialogSurface");
   const main = read("main.tsx");

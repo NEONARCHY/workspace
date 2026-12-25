@@ -1,9 +1,11 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Portal } from "@fluentui/react-components";
 import { MoreHorizontal24Regular } from "@fluentui/react-icons";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { defaultSidebarTheme, type SidebarTheme } from "./sidebar-theme";
+
+const noHeadings: ReadonlyMap<string, string> = new Map();
 
 export interface AdaptiveNavigationItem {
   readonly key: string;
@@ -17,6 +19,7 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
   activeKey,
   sidebarTheme = defaultSidebarTheme,
   scrollable = false,
+  headings = noHeadings,
 }: {
   readonly items: readonly T[];
   readonly renderItem: (item: T, inOverflow: boolean, closeOverflow: () => void) => ReactNode;
@@ -24,6 +27,8 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
   readonly activeKey?: string;
   readonly sidebarTheme?: SidebarTheme;
   readonly scrollable?: boolean;
+  /** Group label shown above the item with this key. */
+  readonly headings?: ReadonlyMap<string, string>;
 }) {
   const interfaceMessage = useInterfaceMessages();
   const containerRef = useRef<HTMLElement>(null);
@@ -34,11 +39,13 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
   const reducedMotion = useReducedMotion();
   // Labels, badges and parent polling do not change row capacity.
   const itemKeys = JSON.stringify(items.map(item => item.key));
+  const headingKeys = JSON.stringify([...headings.keys()]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container || scrollable) return;
     const keys: readonly string[] = JSON.parse(itemKeys);
+    const labelled = new Set<string>(JSON.parse(headingKeys));
     const update = () => {
       // Fit the actual hit target and gap, without overflowing into the profile.
       const action = container.querySelector<HTMLElement>(":scope > .rail-slot > .rail-action, :scope > .rail-action");
@@ -49,7 +56,8 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
         setVisibleCount(keys.length);
         return;
       }
-      const heights = keys.map(key => slotHeight + (key === expandedItem?.key ? expandedItem.height : 0));
+      const labelHeight = (container.querySelector<HTMLElement>(":scope > .rail-group-label")?.offsetHeight || 28) + gap;
+      const heights = keys.map(key => slotHeight + (labelled.has(key) ? labelHeight : 0) + (key === expandedItem?.key ? expandedItem.height : 0));
       if (heights.reduce((total, height) => total + height, 0) - gap <= container.clientHeight) {
         setVisibleCount(keys.length);
         return;
@@ -67,7 +75,7 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
     const observer = new ResizeObserver(update);
     observer.observe(container);
     return () => observer.disconnect();
-  }, [itemKeys, expandedItem?.key, expandedItem?.height, scrollable]);
+  }, [itemKeys, headingKeys, expandedItem?.key, expandedItem?.height, scrollable]);
 
   useEffect(() => {
     if (!open) return;
@@ -128,7 +136,13 @@ export function AdaptiveNavigation<T extends AdaptiveNavigationItem>({
         setOpen(false);
       }
     }}>
-    {visible.map((item) => renderItem(item, false, () => setOpen(false)))}
+    {visible.map((item) => {
+      const heading = headings.get(item.key);
+      return <Fragment key={item.key}>
+        {heading ? <div className="rail-group-label"><span>{heading}</span></div> : null}
+        {renderItem(item, false, () => setOpen(false))}
+      </Fragment>;
+    })}
     {overflow.length ? <div className="rail-slot rail-more-slot">
       <button ref={moreRef} type="button" className={`rail-action rail-more-action ${drawerOpen ? "active" : ""}${activeOverflow ? " has-active-section" : ""}`}
         aria-label={interfaceMessage("Ещё, {0} разделов", [overflow.length])} aria-description={activeOverflow ? interfaceMessage("Текущий раздел: {0}", [activeOverflow.label]) : undefined} aria-expanded={drawerOpen} aria-controls="rail-more-drawer" onClick={() => setOpen((current) => !current)}>

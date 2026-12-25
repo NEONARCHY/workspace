@@ -31,7 +31,7 @@
 .project-import-grid .wide { grid-column: 1 / -1; }
 .project-import-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
 .project-import-block, .project-import-work {
-  padding: 16px; border: 1px solid var(--ws-line); border-radius: 12px; margin: 12px 0;
+  padding: 16px; border: 1px solid var(--ws-line); border-radius: 8px; margin: 12px 0;
 }
 .project-import-block > * + *, .project-import-work > * + * { margin-top: 12px; }
 .project-import-scroll .project-import-check { display: flex; align-items: start; gap: 10px; }

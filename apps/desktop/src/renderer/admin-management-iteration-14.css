@@ -54,7 +54,7 @@ html:not([data-workspace-tab-focus]):root body .app-provider :is(.module-access-
 html[data-workspace-tab-focus]:root body .app-provider .directory-management-dialog:has(> :is(.module-access-management, .department-management)) > .record-dialog-close .fui-Button:focus-visible { outline: 2px solid var(--ws-link); outline-offset: -2px; }
 .app-provider .module-access-management .assistant-regional-access {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 12px 16px; border: 0; border-radius: 12px; background: var(--ws-muted-surface); box-shadow: none;
+  padding: 12px 16px; border: 0; border-radius: 8px; background: var(--ws-muted-surface); box-shadow: none;
 }
 .app-provider .module-access-management .assistant-regional-access > span { display: grid; gap: 4px; min-inline-size: 0; }
 .app-provider .module-access-management .assistant-regional-access small { color: var(--ws-muted); line-height: 1.4; }
@@ -66,7 +66,7 @@ html[data-workspace-tab-focus]:root body .app-provider .directory-management-dia
 .app-provider .module-access-management .access-matrix { min-inline-size: 0; overflow: visible; border: 0; background: transparent; }
 .app-provider .module-access-management .access-matrix-row {
   display: grid; grid-template-columns: minmax(170px, 1.6fr) repeat(5, minmax(72px, .65fr)) minmax(120px, 1fr);
-  min-inline-size: 0; align-items: center; gap: 4px; padding: 4px 12px; border: 0; border-radius: 10px;
+  min-inline-size: 0; align-items: center; gap: 4px; padding: 4px 12px; border: 0; border-radius: 8px;
 }
 .app-provider .module-access-management .access-matrix-row:not(.access-matrix-head):nth-child(even) { background: var(--ws-muted-surface); }
 .app-provider .module-access-management .access-matrix-head { min-block-size: 40px; color: var(--ws-muted); font-size: 12px; }
@@ -87,7 +87,7 @@ html[data-workspace-tab-focus]:root body .app-provider .directory-management-dia
   flex: none; min-block-size: 0; min-height: 0; gap: 16px; border: 0; overflow: visible; background: transparent;
 }
 .app-provider .department-management :is(.department-tree, .department-editor, .department-create-card) {
-  min-inline-size: 0; border: 0; padding: 16px; gap: 12px; border-radius: 14px; box-shadow: none; background: var(--ws-muted-surface);
+  min-inline-size: 0; border: 0; padding: 16px; gap: 12px; border-radius: 12px; box-shadow: none; background: var(--ws-muted-surface);
 }
 .app-provider .department-management .department-tree { max-height: none; align-self: start; }
 .app-provider .department-management .department-tree-list { max-block-size: 540px; padding: 0; }
@@ -151,7 +151,7 @@ html[data-workspace-tab-focus] .app-provider :is(.module-access-management, .dep
 
 @media (max-width: 1000px) {
   .app-provider .module-access-management .access-matrix-row { grid-template-columns: minmax(140px, 1.5fr) repeat(5, minmax(60px, .65fr)) 110px; padding-inline: 8px; }
-  .app-provider .module-access-management .access-matrix-head { font-size: 11px; }
+  .app-provider .module-access-management .access-matrix-head { font-size: 12px; }
   .app-provider .department-management .department-editor-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 760px) {

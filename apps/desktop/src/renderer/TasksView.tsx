@@ -878,6 +878,8 @@ function TaskWorkspaceView(props: TasksViewProps) {
   const [calendarToolbarTarget, setCalendarToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [mobileSortTarget, setMobileSortTarget] = useState<HTMLDivElement | null>(null);
 
+  const recordMode = !(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode);
+  const taskSearch = <Input className="task-search" aria-label="Поиск задач" contentBefore={<Search20Regular />} placeholder="Название, проект, исполнитель" value={query} onChange={(_, data) => setQuery(data.value)} />;
   return (
     <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
 {!dialogOnly && <>
@@ -899,17 +901,19 @@ function TaskWorkspaceView(props: TasksViewProps) {
           </div>
           <div className="task-view-navigation">
             {!phoneLayout && taskViewSwitch}
+            {!phoneLayout && recordMode && taskSearch}
             <div className="task-calendar-navigation-slot" ref={setCalendarToolbarTarget} />
           </div>
         </WorkspaceSectionHeader>
 
-        {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-workbench-summary" aria-label="Сводка задач">
+        {/* The desktop filters below already carry these exact counts. */}
+        {phoneLayout && recordMode ? <div className="task-workbench-summary" aria-label="Сводка задач">
           <div className="task-focus-object review"><span>Ждут решения</span><strong>{taskCounts.review}</strong><small>результатов на проверке</small></div>
           <div className="task-focus-object mine"><span>Моя работа</span><strong>{taskCounts.mine}</strong><small>незавершённых задач с вашим участием</small></div>
           <div className="task-focus-object overdue"><span>Риск срока</span><strong>{taskCounts.overdue}</strong><small>{taskCounts.overdue ? "нужно обратить внимание" : "всё идёт по плану"}</small></div>
         </div> : null}
 
-        {!(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode) ? <div className="task-filters workspace-queue-toolbar">
+        {recordMode ? <div className="task-filters workspace-queue-toolbar">
           <div className="workspace-queue-controls">
           {phoneLayout && <WorkspaceSelect className="mobile-queue-select" aria-label="Статус задач" value={filter} onChange={event => { const next = (Object.keys(taskFilterLabels) as TaskFilter[]).find(key => key === event.target.value); if (next) setFilter(next); }}>
             {(Object.keys(taskFilterLabels) as TaskFilter[]).map(key => <option key={key} value={key}>{taskFilterLabels[key]} · {taskCounts[key]}</option>)}
@@ -925,7 +929,7 @@ function TaskWorkspaceView(props: TasksViewProps) {
           </SlidingSegmented>}
           {phoneLayout && mode === "list" && <div className="mobile-queue-sort-slot" ref={setMobileSortTarget} />}
           </div>
-          <Input className="task-search" aria-label="Поиск задач" contentBefore={<Search20Regular />} placeholder="Название, проект, исполнитель" value={query} onChange={(_, data) => setQuery(data.value)} />
+          {phoneLayout && taskSearch}
           {phoneLayout && <Button className="task-mobile-filter-toggle" icon={<Filter20Regular />} aria-label="Фильтры задач" title="Роль и план" aria-expanded={mobileFiltersOpen} aria-controls={mobileFiltersId} data-active={roleFilter !== "all" || Boolean(planFilter) || undefined} onClick={() => setMobileFiltersOpen(open => !open)} />}
         </div> : null}
 

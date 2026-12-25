@@ -57,7 +57,7 @@ exports.check = async (page, { output, phase, width, height, theme }) => {
   // the active class. A settled screenshot cannot catch a pale-on-pale flash.
   if (after && width === 1440) {
     await page.setViewportSize({ width, height: 1400 }); await settle();
-    for (const palette of ['blue-teal', 'navy', 'light']) {
+    for (const palette of ['light', 'dark']) {
       await rail.evaluate((node, value) => { node.dataset.sidebarTheme = value; }, palette);
       for (const label of ['Задачи', 'Мессенджер']) {
         const target = rail.getByRole('button', { name: label, exact: true });
@@ -85,7 +85,7 @@ exports.check = async (page, { output, phase, width, height, theme }) => {
         assert(frames.length > 1 && frames.every(frame => frame.label === frame.ink && frame.icon === frame.selectedIcon), `${theme}/${palette}/${label}: selected foreground must be correct on every frame: ${JSON.stringify(frames.slice(0, 3))}`);
       }
     }
-    await rail.evaluate(node => { node.dataset.sidebarTheme = 'blue-teal'; });
+    await rail.evaluate(node => { node.dataset.sidebarTheme = 'light'; });
     await page.setViewportSize({ width, height }); await settle();
   }
   await rail.getByRole('button', { name: 'Задачи', exact: true }).click();

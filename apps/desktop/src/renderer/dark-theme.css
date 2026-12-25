@@ -38,7 +38,6 @@ html[data-color-theme="dark"] {
   --ws-button-hover: #414551;
   --ws-button-pressed: #2d303a;
   --ws-segment-selected: #414551;
-  --ws-header-surface: radial-gradient(ellipse at 88% 0%, rgb(116 102 162 / 9%), transparent 65%), linear-gradient(115deg, #25252f, #1b1c22 72%);
   color: var(--ws-theme-ink);
   background: #101115;
   color-scheme: dark;
@@ -61,7 +60,7 @@ html[data-color-theme="dark"], html[data-color-theme="dark"] .app-provider {
   --context-warning: #edd097; --context-danger: #f3a4ac; --context-secondary: #c5b3eb;
 }
 html[data-color-theme="dark"] .app-shell {
-  background: radial-gradient(ellipse 540px 360px at 0 0, rgb(114 102 162 / 9%), transparent 75%), var(--ws-canvas);
+  background: var(--ws-canvas);
 }
 html[data-color-theme="dark"] ::selection { color: #f0f0f4; background: #45425e; }
 html[data-color-theme="dark"] .app-provider .fui-DialogTitle { color: var(--ws-text); }
@@ -84,7 +83,7 @@ html[data-color-theme="dark"] .app-provider :is(.fui-DialogSurface, .fui-MenuPop
   border-color: var(--ws-control-line);
   box-shadow: var(--ws-shadow-float);
 }
-html[data-color-theme="dark"] .sidebar-palette {
+html[data-color-theme="dark"] .sidebar-palette[data-sidebar-theme] {
   --ws-rail-bg: #191a21;
   --ws-rail-text: #dadbe3; --ws-rail-muted: #aeb0bf; --ws-rail-icon: #aeb0bf;
   --ws-rail-line: #3c3e4b; --ws-rail-hover: rgb(255 255 255 / 5%);
@@ -93,12 +92,6 @@ html[data-color-theme="dark"] .sidebar-palette {
   --ws-rail-selected-ink: #f0f0f4; --ws-rail-selected-icon: #d8d2ef;
   --ws-rail-count: #30313d; --ws-rail-count-ink: #d9dbe4;
   --ws-rail-badge: #3b2c32; --ws-rail-badge-ink: #f3b4c1;
-}
-html[data-color-theme="dark"] .sidebar-palette[data-sidebar-theme="navy"] {
-  --ws-rail-bg: #1b1d24;
-}
-html[data-color-theme="dark"] .sidebar-palette[data-sidebar-theme="light"] {
-  --ws-rail-bg: #23242b;
 }
 html[data-color-theme="dark"] .app-provider :is(.fui-MenuPopover, .fui-PopoverSurface, .fui-Listbox, .fui-Tooltip) {
   background: var(--ws-popup-surface);
@@ -116,13 +109,6 @@ html[data-color-theme="dark"] .sidebar-palette .rail-action.active::before {
 html[data-color-theme="dark"] body .app-provider :is(.workspace-view, .team-dashboard, .telegram-access-view) .ws-section-header {
   --ws-header-ink: var(--ws-text);
   --ws-header-muted: var(--ws-muted);
-  border-color: var(--ws-line);
-  background: var(--ws-header-surface);
-  box-shadow: inset 0 1px var(--ws-edge-light);
-}
-html[data-color-theme="dark"] .ws-section-header > :is(.ws-section-header-art, .ws-illustrated-header-art) {
-  color: #bbb4d7;
-  opacity: .3;
 }
 html[data-color-theme="dark"] :is(.workspace-view, .team-dashboard, .telegram-access-view) .ws-section-header :is(.view-kicker, .record-kicker, .hr-kicker, .notification-kicker, .telegram-access-eyebrow, .calendar-title > span, .team-dash-hero-copy > span, .messenger-eyebrow) {
   color: var(--ws-muted);
@@ -151,13 +137,6 @@ html[data-color-theme="dark"] .ws-section-header .fui-Button:disabled {
   background: #202128;
   border-color: transparent;
 }
-html[data-color-theme="dark"] .project-hub-view > .project-hub-header {
-  color: var(--ws-text);
-  background: var(--ws-header-surface);
-  border-color: var(--ws-line);
-  box-shadow: inset 0 1px var(--ws-edge-light);
-}
-html[data-color-theme="dark"] .project-hub-header::after { opacity: .18; }
 html[data-color-theme="dark"] .project-hub-header :is(p, .view-kicker),
 html[data-color-theme="dark"] .project-hub-hero-summary span { color: var(--ws-muted); }
 html[data-color-theme="dark"] .project-hub-hero-summary { background: var(--ws-surface-raised); border-color: var(--ws-line); }
@@ -205,7 +184,7 @@ html[data-color-theme="dark"] .messenger-view .message-scroll[data-chat-backgrou
   --chat-wash: radial-gradient(ellipse at 85% 8%, rgb(116 102 162 / 12%), transparent 50%), #111217;
 }
 html[data-color-theme="dark"] :is(.account-panel, .employee-profile-dialog, .record-composer-panel) {
-  background: linear-gradient(145deg, var(--ws-surface-raised), var(--ws-surface));
+  background: var(--ws-surface-raised);
 }
 html[data-color-theme="dark"] .app-provider .fui-Avatar__initials { color: var(--ws-text); }
 html[data-color-theme="dark"] :is(input, textarea, select) { caret-color: var(--ws-text); }
@@ -326,14 +305,18 @@ html[data-color-theme="dark"] :is(.employee-reward-card, .reward-catalog-option)
     box-shadow: none;
   }
   html[data-color-theme="dark"] .task-focus-object { background: var(--ws-theme-surface-soft); }
+  /* Boards read from back to front: recessed lane, raised card. */
+  html[data-color-theme="dark"] body .app-provider :is(.tasks-view .kanban-column, .projects-view .project-column) { background: var(--ws-surface-recessed); box-shadow: none; }
+  html[data-color-theme="dark"] body .app-provider .approvals-view .approval-column { background: color-mix(in srgb, var(--approval-stage-color) 6%, var(--ws-surface-recessed)); box-shadow: none; }
+  html[data-color-theme="dark"] body .app-provider :is(.kanban-card, .project-card, .approval-board-card) { background: var(--ws-surface-raised); }
   html[data-color-theme="dark"] .home-row {
     border-color: transparent;
-    background: linear-gradient(100deg, color-mix(in srgb, var(--home-accent) 14%, var(--ws-surface-raised)), var(--ws-surface-raised));
+    background: color-mix(in srgb, var(--home-accent) 8%, var(--ws-surface-raised));
     box-shadow: none;
   }
   html[data-color-theme="dark"] .home-row:hover {
     border-color: transparent;
-    background: linear-gradient(100deg, color-mix(in srgb, var(--home-accent) 24%, var(--ws-button-pressed)), var(--ws-button-pressed));
+    background: color-mix(in srgb, var(--home-accent) 14%, var(--ws-button-pressed));
   }
   html[data-color-theme="dark"] .tasks-view .task-filters { border-color: transparent; background: transparent; box-shadow: none; }
   html[data-color-theme="dark"] .app-provider .record-status-badge[data-status] { border-color: transparent; }
@@ -351,23 +334,23 @@ html body .app-provider .global-bar .color-theme-toggle:hover { background: var(
 @media (forced-colors: active) {
   html body .app-provider .global-bar .color-theme-toggle { background: ButtonFace; }
 }
-.color-theme-save-notice { position: absolute; z-index: 90; top: calc(100% + 8px); right: 0; width: min(280px, 70vw); padding: 12px; border: 1px solid var(--ws-control-line); border-radius: 12px; color: var(--ws-text); background: var(--ws-surface); box-shadow: var(--ws-shadow-float); font-size: 12px; }
-.color-theme-choice { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--ws-control-line); border-radius: 16px; background: var(--ws-surface); color: var(--ws-text); text-align: left; cursor: pointer; }
+.color-theme-save-notice { position: absolute; z-index: 90; top: calc(100% + 8px); right: 0; width: min(280px, 70vw); padding: 12px; border: 1px solid var(--ws-control-line); border-radius: 8px; color: var(--ws-text); background: var(--ws-surface); box-shadow: var(--ws-shadow-float); font-size: 12px; }
+.color-theme-choice { display: grid; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--ws-control-line); border-radius: 12px; background: var(--ws-surface); color: var(--ws-text); text-align: left; cursor: pointer; }
 .color-theme-choice[aria-pressed="true"] { border-color: var(--ws-link); background: var(--ws-selected); box-shadow: inset 0 0 0 1px var(--ws-link); }
 .color-theme-choice:focus-visible { outline: 2px solid var(--ws-focus-line, var(--ws-link)); outline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) { .color-theme-choice:not([aria-pressed="true"]):hover { border-color: var(--ws-link); background: var(--ws-selected); } }
-.color-theme-choice-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
+.color-theme-choice-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .color-theme-choice small { color: var(--ws-muted); font-size: 12px; line-height: 1.5; }
-.color-theme-preview { display: grid; grid-template-columns: 20% 1fr 1fr; grid-template-rows: 18px 32px; gap: 5px; padding: 8px; border-radius: 10px; background: #e9f1f1; }
+.color-theme-preview { display: grid; grid-template-columns: 20% 1fr 1fr; grid-template-rows: 18px 32px; gap: 5px; padding: 8px; border-radius: 8px; background: #e6ecf0; }
 .color-theme-preview i { border-radius: 4px; background: #fff; }
-.color-theme-preview i:first-child { grid-row: 1 / -1; background: #205968; }
-.color-theme-preview i:nth-child(2) { grid-column: 2 / -1; background: linear-gradient(110deg, #173f5f, #0091a8); }
-.color-theme-preview[data-preview="dark"] { background: #101115; }
-.color-theme-preview[data-preview="dark"] i { background: #262730; }
-.color-theme-preview[data-preview="dark"] i:first-child { background: #16171d; }
-.color-theme-preview[data-preview="dark"] i:nth-child(2) { background: linear-gradient(112deg, #34333f, #1b1c22); }
-.color-theme-preview[data-preview="system"] { background: linear-gradient(90deg, #e9f1f1 50%, #101115 50%); }
-.color-theme-preview[data-preview="system"] i:last-child { background: #262730; }
+.color-theme-preview i:first-child { grid-row: 1 / -1; background: #006779; }
+.color-theme-preview i:nth-child(2) { grid-column: 2 / -1; background: linear-gradient(110deg, #293a55, #0091a8); }
+.color-theme-preview[data-preview="dark"] { background: #1b2940; }
+.color-theme-preview[data-preview="dark"] i { background: #1b2940; }
+.color-theme-preview[data-preview="dark"] i:first-child { background: #1b2940; }
+.color-theme-preview[data-preview="dark"] i:nth-child(2) { background: linear-gradient(112deg, #293a55, #1b2940); }
+.color-theme-preview[data-preview="system"] { background: linear-gradient(90deg, #e6ecf0 50%, #1b2940 50%); }
+.color-theme-preview[data-preview="system"] i:last-child { background: #1b2940; }
 @media (max-width: 600px) { .color-theme-choices { grid-template-columns: 1fr; } .color-theme-preview { display: none; } .color-theme-choice { min-height: 72px; } }
 @media (forced-colors: active) {
   html[data-color-theme="dark"], html[data-color-theme="dark"] .app-provider {
@@ -380,7 +363,6 @@ html body .app-provider .global-bar .color-theme-toggle:hover { background: var(
     --ws-theme-ink: CanvasText; --ws-theme-muted: CanvasText;
     --ws-edge-light: transparent; --ws-surface-recessed: Canvas;
     --ws-surface-raised: Canvas; --ws-surface-selected: Highlight;
-    --ws-header-surface: Canvas;
     --ws-popup-surface: Canvas; --ws-focus-line: Highlight; --ws-focus-ring: transparent;
   }
   html[data-color-theme="dark"] .sidebar-palette {

@@ -58,7 +58,6 @@
       var(--ws-satin-sheen) top center / 80% 1px no-repeat border-box, var(--ws-satin-edge) border-box;
   }
   html[data-color-theme="dark"] body :is(
-    .workspace-view .ws-section-header, .team-dashboard .ws-section-header, .telegram-access-view .ws-section-header,
     .project-hub-header, .home-panel, .home-overview article, .kanban-card, .project-card,
     .approval-board-card, .feed-card, .team-dash-metric, .team-dash-panel,
     .notification-progress-card, .calendar-board, .calendar-side, .record-table-frame, .task-proposals,
@@ -89,9 +88,6 @@
     background-attachment: scroll;
   }
   /* Preserve the established raised/recessed and selected surface fills. */
-  html[data-color-theme="dark"] body :is(.ws-section-header, .project-hub-header) {
-    --ws-satin-fill: linear-gradient(115deg, #25252f, #1b1c22 72%);
-  }
   html[data-color-theme="dark"] body :is(.fui-MenuPopover, .fui-PopoverSurface, .fui-Listbox) {
     --ws-satin-fill: linear-gradient(var(--ws-popup-surface), var(--ws-popup-surface));
   }

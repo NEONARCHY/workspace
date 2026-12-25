@@ -137,11 +137,11 @@ it("offers appearance settings to ordinary employees and persists their sidebar 
   const navigation = screen.getByRole("navigation", { name: "Разделы настроек" });
   fireEvent.click(within(navigation).getByRole("button", { name: "Оформление" }));
   expect(document.getElementById("account-page-appearance")).not.toHaveAttribute("hidden");
-  fireEvent.click(screen.getByRole("button", { name: "Светлый" }));
+  fireEvent.click(screen.getByRole("button", { name: "Светлый По умолчанию" }));
   expect(localStorage.getItem("yuksalish:sidebar-theme:appearance-employee")).toBe("light");
   fireEvent.click(within(navigation).getByRole("button", { name: "Личные данные" }));
   fireEvent.click(within(navigation).getByRole("button", { name: "Оформление" }));
-  expect(screen.getByRole("button", { name: "Светлый" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Светлый По умолчанию" })).toHaveAttribute("aria-pressed", "true");
   localStorage.removeItem("yuksalish:sidebar-theme:appearance-employee");
 });
 

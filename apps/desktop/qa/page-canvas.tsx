@@ -307,7 +307,7 @@ function Preview() {
   return <FluentProvider theme={workspaceTheme} className="app-provider">
     <UndoActionsProvider>
       <div className={`app-shell${compact ? " browser-compact" : ""}`}>
-        <aside className="app-rail sidebar-palette" data-sidebar-theme="gradient" style={compact ? { display: "none" } : undefined}>
+        <aside className="app-rail sidebar-palette" data-sidebar-theme="light" style={compact ? { display: "none" } : undefined}>
           <div className="workspace-logo"><strong>YUKSALISH</strong></div>
           <div className="rail-customize">Тестовый стенд</div>
           <nav className="rail-nav" aria-label="Разделы стенда">{nav.map(item => <button key={item.id} aria-label={item.label} className={`rail-action ${section === item.id ? "active" : ""}`} onClick={() => setSection(item.id)}><span className="rail-icon">{item.icon}</span><span className="rail-label">{item.label}</span></button>)}</nav>
