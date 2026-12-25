@@ -8,6 +8,7 @@ WORKDIR /workspace
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     tesseract-ocr tesseract-ocr-eng tesseract-ocr-rus tesseract-ocr-uzb tesseract-ocr-uzb-cyrl \
+    poppler-utils \
     && apt-get clean
 
 RUN groupadd --system yuksalish \

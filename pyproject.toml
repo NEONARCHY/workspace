@@ -72,7 +72,7 @@ where = [
 hisobot_import = ["spec/*.json"]
 yuksalish_api = ["organization_knowledge.json", "hr_assets/*.ttf", "hr_assets/*.md", "hr_assets/*.json", "hr_assets/*.pdf", "hr_assets/*.docx", "trip_assets/*.png"]
 
-"yuksalish_api.connector" = ["contracts.json", "assets/*.woff2", "assets/*.txt"]
+"yuksalish_api.connector" = ["contracts.json", "assets/*.woff2", "assets/*.txt", "assets/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
