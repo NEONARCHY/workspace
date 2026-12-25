@@ -19,11 +19,12 @@ it("uses separate Telegram-inspired dark and softened light outgoing palettes", 
   expect(css).toContain("@media (forced-colors: none)");
 });
 it("joins mirrored curved tails to the final rounded corner without dark satin edges", () => {
-  expect(css).toContain("height: 20px");
-  expect(css).toContain("left: -8px");
-  expect(css).toContain("right: -8px");
-  expect(css).toContain('path("M 12 0 C 12 10 9 16 0 19 C 4 20 9 20 12 18 Z")');
-  expect(css).toContain('path("M 0 0 C 0 10 3 16 12 19 C 8 20 3 20 0 18 Z")');
+  expect(css).toContain("height: 18px");
+  expect(css).toContain("left: -9px");
+  expect(css).toContain("right: -9px");
+  // The flat lower edge runs under the bubble corner: no notch between them.
+  expect(css).toContain('path("M 12 0 H 8 C 8 7.5 5.8 12.6 1.1 16.2 C 0.2 16.9 0.6 18 1.7 18 H 12 Z")');
+  expect(css).toContain('path("M 0 0 H 4 C 4 7.5 6.2 12.6 10.9 16.2 C 11.8 16.9 11.4 18 10.3 18 H 0 Z")');
   expect(css).toMatch(/html\[data-color-theme="dark"\] body \.messenger-view \.message \.message-body\s*\{\s*border-color: transparent;\s*box-shadow: none;/);
 });
 it("shares the file-size line with wrapping time and adds caption clearance", () => {

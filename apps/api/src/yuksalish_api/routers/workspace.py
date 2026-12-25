@@ -15,6 +15,7 @@ from defusedxml.common import DefusedXmlException
 from defusedxml.ElementTree import ParseError
 from fastapi import (
     APIRouter,
+    BackgroundTasks,
     Depends,
     HTTPException,
     Query,
@@ -419,6 +420,7 @@ async def post_message(
     chat_id: UUID,
     payload: SendMessageRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[AuthenticatedUser, Depends(require_user)],
     connection: Annotated[AsyncConnection, Depends(get_connection)],
 ) -> ChatMessageResponse:
@@ -427,7 +429,9 @@ async def post_message(
     except WorkspaceRepositoryError as error:
         raise _translate(error) from error
     await connection.commit()
-    await _event_bus(request).publish({"type": "message.created", "entityId": result.id})
+    background_tasks.add_task(
+        _event_bus(request).publish, {"type": "message.created", "entityId": result.id}
+    )
     return result
 
 

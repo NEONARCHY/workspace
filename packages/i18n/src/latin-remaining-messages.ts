@@ -2259,6 +2259,7 @@ export const latinRemainingMessages: Readonly<Record<string, string>> = {
   "Сократите ответ: вместе с цитатой он должен быть не длиннее 4000 символов.": "Javobni qisqartiring: iqtibos bilan birga u 4000 belgilaridan oshmasligi kerak.",
   "Сообщение больше недоступно": "Xabar endi mavjud emas",
   "Сообщение отправлено": "Xabar yuborildi",
+  "Сообщение отправляется": "Xabar yuborilmoqda",
   "Сообщение прочитано": "Xabar o‘qildi",
   "Сообщение с вложениями": "Qo‘shimchalar bilan xabar",
   "Сообщение слишком короткое. Запишите хотя бы полсекунды.": "Xabar juda qisqa. Kamida yarim soniyani yozing.",

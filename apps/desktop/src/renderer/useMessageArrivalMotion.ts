@@ -25,7 +25,7 @@ export function firstUnreadMessageId(messages: readonly ChatMessage[], unread: n
   return incoming[Math.max(0, incoming.length - unread)]?.id;
 }
 
-export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest: followLatestRef, currentUserId, active = true, opened = true, ready = true, unread = 0, movingWindow = false, hasNewer = false, unreadAnchorId }: {
+export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest: followLatestRef, currentUserId, active = true, opened = true, ready = true, unread = 0, movingWindow = false, hasNewer = false, unreadAnchorId, settledIds }: {
   readonly paneRef: RefObject<HTMLDivElement | null>;
   readonly messages: readonly ChatMessage[];
   readonly scope: string;
@@ -38,6 +38,8 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
   readonly movingWindow?: boolean;
   readonly hasNewer?: boolean;
   readonly unreadAnchorId?: string;
+  /** Confirmed sends replace a bubble that is already on screen: no second entrance. */
+  readonly settledIds?: ReadonlySet<string>;
 }) {
   const [disabled, setDisabled] = useState(() => document.hidden || Boolean(window.matchMedia?.(preferences).matches));
   const [arrivingIds, setArrivingIds] = useState<ReadonlySet<string>>(new Set());
@@ -98,7 +100,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
     const ids = messages.map(message => message.id);
     const prior = previous.current;
     const sameScope = prior?.scope === scope;
-    const additions = sameScope && !movingWindow && !hasNewer ? appendedMessageIds(prior.ids, ids) : [];
+    const additions = sameScope && !movingWindow && !hasNewer ? appendedMessageIds(prior.ids, ids).filter(id => !settledIds?.has(id)) : [];
     const rows = [...pane.querySelectorAll<HTMLElement>("[data-message-row-id]")];
     for (const [row, animation] of animations.current) {
       if (!pane.contains(row)) { animation.cancel(); animations.current.delete(row); }
@@ -122,7 +124,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
         : pane.scrollHeight;
       followLatestRef.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
       entry.current.positioned = true;
-    } else if (!movingWindow && !hasNewer && changedTail && (following || latest?.authorId === currentUserId)) {
+    } else if (!movingWindow && !hasNewer && changedTail && following) {
       // Move the logical viewport before paint, then compensate with FLIP.
       // No native smooth-scroll events can accidentally disable followLatest.
       pane.scrollTop = pane.scrollHeight;
@@ -161,7 +163,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
       if (retained.length === current.size && !canAnimate) return current;
       return new Set(canAnimate ? [...retained, ...additions] : retained);
     });
-  }, [messages, scope, paneRef, followLatestRef, currentUserId, active, opened, ready, unread, unreadMessageId, layoutRevision, disabled, cancel, movingWindow, hasNewer, unreadAnchorId]);
+  }, [messages, scope, paneRef, followLatestRef, currentUserId, active, opened, ready, unread, unreadMessageId, layoutRevision, disabled, cancel, movingWindow, hasNewer, unreadAnchorId, settledIds]);
   const revealMessage = useCallback((id: string) => {
     const pane = paneRef.current;
     const target = pane?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);

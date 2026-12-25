@@ -62,7 +62,7 @@ describe("Message arrival motion", () => {
     view.rerender(<Harness messages={[...messages, message("incoming")]} />);
     expect(screen.getByTestId("pane").scrollTop).toBe(400);
     view.rerender(<Harness messages={[...messages, message("incoming"), message("sent", "me")]} />);
-    expect(screen.getByTestId("pane").scrollTop).toBe(800);
+    expect(screen.getByTestId("pane").scrollTop).toBe(400);
   });
   it("captures unread before an early read response while waiting for history", () => {
     geometry();
@@ -147,12 +147,12 @@ describe("Message arrival motion", () => {
     view.unmount();
     expect(animate.mock.results.at(-1)!.value.cancel).toHaveBeenCalled();
   });
-  it("does not pull a history reader to the bottom for incoming messages", () => {
+  it.each(["other", "me"])("does not pull a history reader to the bottom for a message from %s", (author) => {
     geometry();
     const view = render(<Harness messages={[message("a"), message("b"), message("c")]} />);
     screen.getByTestId("pane").scrollTop = 0;
     fireEvent.scroll(screen.getByTestId("pane"));
-    view.rerender(<Harness messages={[message("a"), message("b"), message("c"), message("d")]} />);
+    view.rerender(<Harness messages={[message("a"), message("b"), message("c"), message("d", author)]} />);
     expect(screen.getByTestId("pane").scrollTop).toBe(0);
   });
   it("skips decoration for reduced motion and a chat switch", () => {
