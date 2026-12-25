@@ -881,7 +881,7 @@ function TaskWorkspaceView(props: TasksViewProps) {
   const recordMode = !(["calendar", "efficiency", "plans"] as TaskMode[]).includes(mode);
   const taskSearch = <Input className="task-search" aria-label="Поиск задач" contentBefore={<Search20Regular />} placeholder="Название, проект, исполнитель" value={query} onChange={(_, data) => setQuery(data.value)} />;
   return (
-    <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
+    <section data-dialog-only={dialogOnly || undefined} className={`workspace-view workspace-queue tasks-view bp5-tasks ${mode === "list" ? "list-mode" : ""} ${mode === "calendar" ? "calendar-mode" : ""} ${mode === "efficiency" ? "efficiency-mode" : ""} ${detailOpen && selectedTask && mode !== "efficiency" && mode !== "plans" ? "detail-open" : ""}`} aria-label="Задачи">
 {!dialogOnly && <>
       <div className="tasks-main">
         <WorkspaceSectionHeader motif="tasks" className="section-toolbar task-section-header">

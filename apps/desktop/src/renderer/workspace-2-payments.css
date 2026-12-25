@@ -376,7 +376,7 @@
 }
 
 /* The request stays in the same visual workspace: the board remains behind a bounded inspector. */
-.approvals-view .approval-detail-overlay { position: fixed; z-index: var(--ws-layer-overlay); inset: 0; display: grid; place-items: center; padding: 14px; overflow: hidden; background: rgb(29 49 62 / 16%); backdrop-filter: blur(2px); animation: ws2-detail-backdrop var(--ws-motion-micro) var(--ws-ease) both; }
+.approvals-view .approval-detail-overlay { position: fixed; z-index: var(--ws-layer-overlay); inset: 0; display: grid; place-items: center; padding: 14px; overflow: hidden; background: rgb(29 49 62 / 16%); animation: ws2-detail-backdrop var(--ws-motion-micro) var(--ws-ease) both; }
 .approvals-view .approval-detail-panel { width: min(1000px, 100%); height: calc(100dvh - 28px); max-height: calc(100dvh - 28px); margin: 0; grid-template-rows: auto auto minmax(0, 1fr); border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.92); border-radius: 16px; background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); }
 .approvals-view .approval-detail-header { min-height: 88px; padding: 16px 24px; border-bottom: 1px solid var(--ws-theme-line, #e6ecf0); background: var(--ws-theme-surface, #fff); }
 .approvals-view .approval-detail-header > div:first-child > span { color: var(--ws-theme-ink-teal, #53677b); font-size: 12px; letter-spacing: .025em; }
@@ -428,7 +428,6 @@
   justify-content: flex-end;
   padding: 10px;
   background: rgb(24 44 57 / 12%);
-  backdrop-filter: blur(1px);
 }
 .approvals-view .approval-detail-panel {
   display: flex;

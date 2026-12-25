@@ -29,7 +29,8 @@ html:root body .app-provider .calendar-view .calendar-side:has(.calendar-agenda-
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
 }
 .calendar-day-panel:has(.calendar-agenda-stream) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.calendar-day-panel:has(.calendar-agenda-stream) > :not(.calendar-agenda-stream) { flex: none; }
+/* No :has() before a universal child: it re-styled the whole page on every popup. */
+.calendar-day-panel > :not(.calendar-agenda-stream) { flex: none; }
 .calendar-agenda-drawer .calendar-agenda-drawer-body:has(.calendar-agenda-stream) { display: flex; flex-direction: column; overflow: hidden; }
 .calendar-agenda-stream { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-gutter: stable; }
 .calendar-agenda-load-more { display: grid; justify-items: center; gap: 8px; padding: 16px 0 4px; color: var(--ws-muted); font-size: 12px; }

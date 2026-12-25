@@ -3,7 +3,7 @@
 :root {
   --ws-popup-radius: 12px;
   --ws-popup-row-height: 34px;
-  --ws-popup-menu-fill: rgb(var(--ws-theme-surface-rgb, 255 255 255) / .97);
+  --ws-popup-menu-fill: var(--ws-theme-surface, #fff);
   --ws-popup-menu-shadow: 0 18px 44px rgb(41 58 85 / 18%);
   --ws-popup-menu-hover: var(--ws-selected);
   --ws-popup-separator: rgb(75 112 128 / .14);
@@ -26,7 +26,6 @@ html body :is(
   background: var(--ws-popup-menu-fill);
   color: var(--ws-text);
   box-shadow: var(--ws-popup-menu-shadow);
-  backdrop-filter: blur(16px);
 }
 /* Keep dark satin in the actual border, never as a foreground sprite. */
 @media (forced-colors: none) {

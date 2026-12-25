@@ -2,9 +2,11 @@
    The thumb is a flat colour: scroll-driven styling restyles the whole scrolled subtree. */
 html { --ws-scrollbar-thumb-rgb: 141 164 170; }
 html[data-color-theme="dark"] { --ws-scrollbar-thumb-rgb: 100 128 150; }
-html body :is(.app-provider, .fui-FluentProvider) * {
-  scrollbar-width: thin;
-  scrollbar-color: rgb(var(--ws-scrollbar-thumb-rgb)) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  html body :is(.app-provider, .fui-FluentProvider) * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ws-scrollbar-thumb-rgb)) transparent;
+  }
 }
 
 @supports selector(::-webkit-scrollbar) {
