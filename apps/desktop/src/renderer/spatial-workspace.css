@@ -70,7 +70,7 @@ body { background: var(--ws-canvas); }
 .connection-popover .fui-Button { justify-content: flex-start; margin: 4px -8px -8px; }
 .release-history-dialog { width: min(680px, calc(100vw - 32px)); max-height: min(760px, calc(100vh - 32px)); border-radius: 16px; }
 .release-history-content { display: grid; gap: 14px; padding-right: 6px; overflow-y: auto; scrollbar-gutter: stable; }
-.release-version-picker { position: sticky; z-index: 2; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 360px); align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 12px; color: var(--ws-text); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.94); box-shadow: var(--ws-shadow-lift); backdrop-filter: blur(12px); }
+.release-version-picker { position: sticky; z-index: 2; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 360px); align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 12px; color: var(--ws-text); background: var(--ws-theme-surface, #ffffff); box-shadow: var(--ws-shadow-lift); }
 .release-version-picker > span { font-size: 13px; font-weight: 600; }
 .app-provider .release-version-picker .workspace-select.workspace-select { width: 100%; min-height: 38px; border-radius: var(--ws-control-radius, 12px); cursor: pointer; }
 .release-version-picker .fui-Dropdown__button { white-space: nowrap; }
@@ -260,7 +260,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .empty-column, .approval-column-empty { border: 1px dashed var(--ws-theme-line, #d5dee5); border-radius: 12px; margin: 2px; color: var(--ws-muted); background: transparent; }
 
 /* A bounded composer and contextual layer keep the workspace recognisable. */
-.record-composer-backdrop { place-items: center; padding: 24px; background: rgb(36 53 69 / 22%); backdrop-filter: blur(5px); }
+.record-composer-backdrop { place-items: center; padding: 24px; background: rgb(36 53 69 / 22%); }
 .record-composer-backdrop > .record-composer, .fui-DialogSurface.record-composer-dialog { width: min(1120px,calc(100vw - 48px)); height: min(900px,calc(100dvh - 48px)); max-height: calc(100dvh - 48px); border: 1px solid var(--ws-theme-line, #fff); border-radius: 16px; box-shadow: var(--ws-shadow-float); }
 .fui-DialogSurface.task-composer-dialog { width: min(960px,calc(100vw - 48px)); height: min(820px,calc(100dvh - 48px)); }
 .record-composer { background: var(--ws-theme-surface, #f1f5f7); border-radius: 16px; }
@@ -291,7 +291,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .record-stages > span { position: relative; border-top-width: 2px; border-radius: 8px; min-height: 46px; background: var(--ws-theme-surface-soft, #e6ecf0); }
 .record-stages > span[aria-current=step] { color: var(--ws-theme-ink-teal, #006779); background: var(--ws-theme-wash-teal, #e0f2f5); }
 .fui-DialogSurface { border-radius: 16px; border-color: var(--ws-theme-line, #fff); box-shadow: var(--ws-shadow-float); }
-.fui-DialogSurface__backdrop { background: rgb(36 53 69 / 20%); backdrop-filter: blur(4px); }
+.fui-DialogSurface__backdrop { background: rgb(36 53 69 / 20%); }
 .approval-detail-panel, .task-record-dialog, .employee-card-dialog, .account-panel { border-radius: 16px; border: 1px solid var(--ws-theme-line, #fff); box-shadow: var(--ws-shadow-float); }
 .approval-stage-ribbon { border-radius: 12px; overflow: hidden; }
 .fui-DialogSurface.directory-management-dialog { width: min(1080px,calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 32px); padding: 0; overflow: hidden; }
@@ -356,7 +356,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .auth-screen { padding: 24px; gap: 0; background: var(--ws-canvas); }
 .auth-intro { border-radius: 16px 0 0 16px; background: #293a55; }
 .auth-card { border-radius: 0 16px 16px 0; background: var(--ws-theme-surface, #fff); }
-.account-scrim { padding: 18px; background: rgb(42 60 72 / 22%); backdrop-filter: blur(4px); }
+.account-scrim { padding: 18px; background: rgb(42 60 72 / 22%); }
 .account-panel { width: min(600px,100%); height: 100%; border: 1px solid var(--ws-theme-line, #fff); border-radius: 16px; background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); }
 .account-panel > header { margin-bottom: 0; min-height: 86px; border: 0; background: var(--ws-theme-surface, #f7f9fa); }
 .account-panel > header h2 { font-size: 24px; font-weight: 600; }
@@ -626,7 +626,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .absence-presence-row small { grid-column: 2; color: var(--ws-muted); }
 .absence-presence-dot { grid-row: 1 / 3; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: #3f9a6c; }
 .absence-presence-dot:not(.is-working) { background: #c98a2b; }
-.absence-drawer-scrim { position: fixed; z-index: 55; inset: 0; display: flex; justify-content: flex-end; padding: 14px; background: rgb(27 44 57 / 18%); backdrop-filter: blur(3px); }
+.absence-drawer-scrim { position: fixed; z-index: 55; inset: 0; display: flex; justify-content: flex-end; padding: 14px; background: rgb(27 44 57 / 18%); }
 .absence-drawer { display: flex; width: min(480px, 100%); height: 100%; flex-direction: column; padding: 22px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.85); border-radius: 16px; background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); animation: absence-drawer-enter 260ms var(--ws-ease-physical) both; }
 .absence-drawer > header { display: flex; align-items: flex-start; justify-content: space-between; }
 .absence-drawer > header span { color: var(--ws-link); font-size: 12px; font-weight: 700; text-transform: uppercase; }

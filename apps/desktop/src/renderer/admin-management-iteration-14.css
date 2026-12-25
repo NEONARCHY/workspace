@@ -141,7 +141,7 @@ html:root body .app-provider .sidebar-visibility-dialog > .sidebar-visibility-ma
 /* Ring opt-in follows Tab/Shift+Tab, never a modifier or pointer click.
    Pseudo-element ring also survives the legacy light-theme focus suppression. */
 html:not([data-workspace-tab-focus]) .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :is(:focus, :focus-visible),
-html:not([data-workspace-tab-focus]) .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :has(> input:focus-visible) { outline: none; }
+html:not([data-workspace-tab-focus]) .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :where(.fui-Checkbox, .fui-Input, label):has(> input:focus-visible) { outline: none; }
 html:not([data-workspace-tab-focus]) .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :is(.fui-Button, .fui-Checkbox__indicator, .workspace-select, .fui-Input)::after { outline: none; }
 html[data-workspace-tab-focus] .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :is(button, a):focus-visible { position: relative; }
 html[data-workspace-tab-focus] .app-provider :is(.module-access-management, .department-management, .sidebar-visibility-management) :is(button, a):focus-visible::after {

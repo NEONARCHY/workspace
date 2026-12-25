@@ -236,8 +236,7 @@
   min-height: 0;
   padding: 12px 20px 4px;
   border: 0;
-  background: rgb(var(--ws-theme-surface-rgb, 251 253 252) / 0.92);
-  backdrop-filter: blur(16px);
+  background: var(--ws-theme-surface, #fbfdfc);
 }
 
 .conversation-identity {
@@ -504,7 +503,7 @@ html body .messenger-view .message-actions .reaction-picker-trigger::before,
 html body .messenger-view .message-actions .reaction-picker-trigger::after { content: none; }
 html body .messenger-view .message-actions .reaction-picker-trigger:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 3px; }
 .messenger-view .message-actions .reaction-picker-trigger .fui-Button__icon { width: 18px; height: 18px; font-size: 20px; color: inherit; }
-.message-context-menu { position: fixed; z-index: 10000; display: grid; width: 190px; padding: 7px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 12px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.97); box-shadow: var(--ws-shadow-float); backdrop-filter: blur(16px); }
+.message-context-menu { position: fixed; z-index: 10000; display: grid; width: 190px; padding: 7px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 12px; background: var(--ws-theme-surface, #ffffff); box-shadow: var(--ws-shadow-float); }
 .message-context-menu[role="dialog"] { overflow-y: auto; }
 .message-context-menu { gap: 0; width: 210px; padding: 0; border: 0; overflow: hidden; }
 html body .message-context-menu .fui-Button { justify-content: flex-start; width: 100%; min-height: 34px; padding: 6px 16px; border: 0; border-radius: 0; line-height: 20px; font-size: 13px; font-weight: 400; text-align: left; background: transparent; box-shadow: none; gap: 14px; }
@@ -518,7 +517,7 @@ html:not([data-popup-input="pointer"]) body .message-context-menu .fui-Button.me
   background-color: transparent;
   background-image: linear-gradient(90deg, rgb(243 164 172 / var(--message-delete-hover-opacity, .42)), rgb(243 164 172 / 10%) 65%, transparent 100%);
 }
-.message-forward-overlay { position: absolute; z-index: 18; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(31 48 62 / 20%); backdrop-filter: blur(3px); }
+.message-forward-overlay { position: absolute; z-index: 18; inset: 0; display: grid; place-items: center; padding: 24px; background: rgb(31 48 62 / 20%); }
 .message-forward-drawer { display: grid; width: min(420px, 100%); max-height: min(560px, calc(100% - 20px)); overflow: hidden; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.72); border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 250 253 252) / 0.98); box-shadow: var(--ws-shadow-float); }
 .message-forward-drawer > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 18px 12px; }
 .message-forward-drawer > header > div { display: grid; gap: 2px; }
@@ -531,7 +530,7 @@ html:not([data-popup-input="pointer"]) body .message-context-menu .fui-Button.me
 .message-forward-list > button > span { display: grid; }
 .message-forward-list strong { font-size: 12px; }
 .message-forward-list small { color: var(--ws-muted); font-size: 12px; }
-.message-reaction-popover.fui-MenuPopover { width: 304px; padding: 9px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 16px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.97); box-shadow: var(--ws-shadow-float); backdrop-filter: blur(16px); }
+.message-reaction-popover.fui-MenuPopover { width: 304px; padding: 9px; border: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.09); border-radius: 16px; background: var(--ws-theme-surface, #ffffff); box-shadow: var(--ws-shadow-float); }
 .message-reaction-grid { display: grid; grid-template-columns: repeat(7, 38px); gap: 3px; }
 .message-reaction-grid .fui-MenuItem { display: grid; place-items: center; min-width: 38px; min-height: 38px; padding: 0; border-radius: 8px; font-size: 24px; line-height: 1; }
 .messenger-undo { position: absolute; z-index: 20; right: 22px; bottom: 78px; display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 12px; color: var(--ws-text); background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-float); }

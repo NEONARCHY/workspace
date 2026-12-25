@@ -530,7 +530,7 @@
   box-shadow: var(--ws-shadow-float);
 }
 .trip-dialog:not(.record-composer-dialog) .trip-detail { max-height: min(760px, calc(100dvh - 80px)); padding: 0 24px 34px; overflow-y: auto; background: transparent; }
-.trip-dialog:not(.record-composer-dialog) .trip-detail > header { position: sticky; z-index: 2; top: 0; min-height: 105px; margin: 0 -24px 14px; padding: 20px 24px 16px; border-color: var(--ws-theme-line, #e6ecf0); background: rgb(var(--ws-theme-surface-rgb, 250 252 251) / 0.94); backdrop-filter: blur(8px); }
+.trip-dialog:not(.record-composer-dialog) .trip-detail > header { position: sticky; z-index: 2; top: 0; min-height: 105px; margin: 0 -24px 14px; padding: 20px 24px 16px; border-color: var(--ws-theme-line, #e6ecf0); background: var(--ws-theme-surface, #fafcfb); }
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header span { color: var(--ws-theme-ink-teal, #53677b); font-size: 12px; letter-spacing: .02em; }
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header h2 { margin-top: 4px; font-size: 24px; font-weight: 600; }
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header p { margin: 5px 0 0; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
@@ -583,9 +583,8 @@
   margin: 0 -28px 14px;
   padding: 20px 28px 16px;
   border-bottom: 1px solid var(--ws-theme-line, #e6ecf0);
-  background: rgb(var(--ws-theme-surface-rgb, 250 252 251) / 0.96);
+  background: var(--ws-theme-surface, #fafcfb);
   box-shadow: var(--ws-shadow-lift);
-  backdrop-filter: blur(8px);
 }
 .project-dialog.context-record-dialog .project-detail > header h2,
 .trip-dialog.context-record-dialog .trip-detail > header h2 { margin-top: 4px; font-size: 24px; font-weight: 600; }

@@ -1,9 +1,9 @@
 /**
  * Chromium indexes a rule by the class in its last compound selector. A rule
  * ending in `:is(.a, .b)` has no single class there, so it is tried against
- * every element on each style recalculation. Expanding the simple alternatives
- * into an ordinary selector list restores the index without changing which
- * elements match or how specific the rule is.
+ * every element on each style recalculation. Expanding the alternatives into an
+ * ordinary selector list restores the index without changing which elements
+ * match or how specific the rule is.
  */
 type Specificity = readonly [number, number, number];
 
@@ -71,47 +71,71 @@ function argument(value: string): { inside: string; length: number } {
 const compare = (left: Specificity, right: Specificity) => left[0] - right[0] || left[1] - right[1] || left[2] - right[2];
 const highestOf = (values: readonly Specificity[]) => values.reduce((best, value) => compare(value, best) > 0 ? value : best);
 
+/** Never present in markup: `:not(…)` with it adds weight and changes nothing else. */
+const absent = "ws-weight";
+const weigh = ([ids, classes, types]: Specificity) => ids + classes + types === 0 ? ""
+  : `:not(${[...Array<string>(types).fill(absent), `${`#${absent}`.repeat(ids)}${`.${absent}`.repeat(classes)}`].filter(Boolean).join(" ")})`;
+
+const lastCompound = (selector: string) => splitTopLevel(selector, /[\s>+~]/).parts.at(-1)!;
+
+/** A class, id, type or attribute the browser can look the rule up by. `[class…]` is on every element. */
+const indexed = (compound: string) => /^(?:[a-z][\w-]*|[.#][\w-]+|\[(?!class\b)[\w-]+)/i.test(compound);
+
+/** Inside `:where()` weight does not matter, so nested lists open up freely. */
+function alternatives(selector: string): string[] {
+  const last = lastCompound(selector), list = /^:(?:is|where)(?=\()/.exec(last)?.[0];
+  if (!list) return [selector];
+  const { inside, length } = argument(last.slice(list.length));
+  const rest = last.slice(list.length + length), prefix = selector.slice(0, selector.length - last.length);
+  if (length < 0 || /^[.#]/.test(rest)) return [selector];
+  return splitTopLevel(inside, /,/).parts.map((part) => part.trim()).filter(Boolean)
+    .flatMap((part) => alternatives(part).map((option) => `${prefix}${prefix || rest ? `:is(${option})` : option}${rest}`));
+}
+
+const lookedUp = (selector: string): boolean => {
+  const last = lastCompound(selector), wrapped = last.startsWith(":is(") ? argument(last.slice(3)).inside : undefined;
+  return wrapped === undefined ? indexed(last) : lookedUp(wrapped);
+};
+
 export function expandTrailingIs(selector: string): string[] {
   const trimmed = selector.trim();
   // Walk back to the beginning of the last compound.
-  const { parts } = splitTopLevel(trimmed, /[\s>+~]/);
-  const last = parts.at(-1)!;
-  if (!last.startsWith(":is(")) return [trimmed];
+  const last = lastCompound(trimmed), list = /^:(?:is|where)(?=\()/.exec(last)?.[0];
+  if (!list) return [trimmed];
   const prefix = trimmed.slice(0, trimmed.length - last.length);
-  const { inside, length } = argument(last.slice(3));
+  const { inside, length } = argument(last.slice(list.length));
   if (length < 0) return [trimmed];
-  const rest = last.slice(3 + length);
+  const rest = last.slice(list.length + length);
   // Another class in the same compound already gives the browser an index key.
-  if (rest.startsWith(".")) return [trimmed];
+  if (/^[.#]/.test(rest)) return [trimmed];
   const options = splitTopLevel(inside, /,/).parts.map((part) => part.trim());
   if (options.length < 2) return [trimmed];
   const measured = options.map(specificity);
   if (measured.some((value) => value === undefined)) return [trimmed];
-  const highest = highestOf(measured as Specificity[]);
-  const expanded: string[] = [], kept: string[] = [];
+  const highest: Specificity = list === ":where" ? [0, 0, 0] : highestOf(measured as Specificity[]);
+  const weight = weigh(highest), expanded: string[] = [], kept: string[] = [];
   options.forEach((option, index) => {
     const own = measured[index]!, key = /^(?:[a-z][\w-]*)?(\.[\w-]+)/i.exec(option)?.[1];
-    // A chain (`:is(.x .y)`) leaves the order of outer ancestors open, so only
-    // single compounds expand. `:is()` weighs as its most specific argument;
-    // repeating a class brings the lighter alternatives to the same weight.
-    const single = splitTopLevel(option, /[\s>+~]/).parts.length === 1;
-    if (single && key && own[0] === highest[0] && own[1] <= highest[1] && own[2] === highest[2]) {
+    // `:is()` weighs as its most specific argument; repeating a class brings the
+    // lighter alternatives to the same weight.
+    if (key && lastCompound(option) === option && own[0] === highest[0] && own[1] <= highest[1] && own[2] === highest[2]) {
       expanded.push(`${prefix}${option}${key.repeat(highest[1] - own[1])}${rest}`);
+      return;
     }
-    else kept.push(options[index]!);
+    // Chains and type selectors drop their own weight and take the list's.
+    // A chain stays wrapped: the order of its ancestors and the outer ones is open.
+    for (const choice of alternatives(option)) {
+      if (lookedUp(choice)) expanded.push(`${prefix}:where(${choice})${weight}${rest}`);
+      else kept.push(choice);
+    }
   });
   if (!expanded.length) return [trimmed];
-  if (kept.length) {
-    if (!kept.some((option) => compare(specificity(option)!, highest) === 0)) {
-      kept.push(options[measured.findIndex((value) => compare(value!, highest) === 0)]!);
-    }
-    expanded.push(`${prefix}:is(${kept.join(", ")})${rest}`);
-  }
+  if (kept.length) expanded.push(`${prefix}:where(${kept.join(", ")})${weight}${rest}`);
   return expanded;
 }
 
 export function expandSelectorList(selector: string): string {
-  if (!selector.includes(":is(")) return selector;
+  if (!/:(?:is|where)\(/.test(selector)) return selector;
   const list = splitTopLevel(selector, /,/).parts;
   const expanded = list.flatMap(expandTrailingIs);
   return expanded.length === list.length ? selector : expanded.join(",\n");

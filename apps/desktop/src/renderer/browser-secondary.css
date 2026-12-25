@@ -80,7 +80,7 @@
   .web-platform .members-regional-ranking { margin-inline: 0; padding: 16px; }
   .web-platform .members-controls { padding-inline: 0; }
   .web-platform :is(.employees-view, .tasks-view):has(.record-table-frame) { display: flex; flex-direction: column; overflow-y: auto; }
-  .web-platform :is(.employees-view, .tasks-view):has(.record-table-frame) > * { flex-shrink: 0; }
+  .web-platform :is(.employees-view, .tasks-view.list-mode) > * { flex-shrink: 0; }
   .web-platform :is(.employees-view, .tasks-view) .record-table-frame { flex: none; height: clamp(360px, 55dvh, 560px); }
   .web-platform .members-content { flex: none; display: flex; flex-direction: column; overflow: visible; }
   .web-platform .members-records { height: 500px; flex: none; }
