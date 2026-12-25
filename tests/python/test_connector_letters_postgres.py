@@ -4,11 +4,12 @@ import asyncio
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -17,6 +18,7 @@ from yuksalish_api.auth import AuthenticatedUser
 from yuksalish_api.connector import actions_letters as letters
 from yuksalish_api.connector import actions_mail as mail
 from yuksalish_api.connector.action_types import ActionContext
+from yuksalish_api.connector.config import ConnectorSettings
 from yuksalish_api.errors import WorkspaceRepositoryError
 from yuksalish_api.mail_tables import mail_accounts, mail_drafts
 from yuksalish_api.object_storage import InMemoryObjectStorage
@@ -195,6 +197,74 @@ def test_official_letter_replay_revision_visibility_and_document_requirements():
                     ),
                 ) == 0
                 await readonly.rollback()
+
+    asyncio.run(run())
+
+
+def test_signature_inbox_only_shares_the_current_reviewers_source_links():
+    async def run():
+        async with scenario() as (c, engine, settings, actors):
+            owner, reviewer, admin = actors
+            settings = ConnectorSettings(
+                database_url=settings.database_url, connector_issuer="https://workspace.example.test",
+            )
+            letter_id, file_id = uuid4(), uuid4()
+            now = datetime.now(UTC)
+            await c.execute(update(module_access_rules).where(
+                module_access_rules.c.module_key == "ai_referent",
+                module_access_rules.c.subject_key.in_([str(reviewer.id), str(admin.id)]),
+            ).values(permissions={"view": True, "approve": True}))
+            await c.execute(insert(ai_referent_letters).values(
+                id=letter_id, subject="Synthetic signature request", route="exat",
+                recipient_organization="", recipient_address="", note="",
+                status="pending_review", workflow_kind="sign_only", source="workspace",
+                created_by_user_id=owner.id, reviewer_user_id=reviewer.id,
+                revision=2, created_at=now, updated_at=now,
+            ))
+            await c.execute(insert(attachments).values(
+                id=file_id, owner_type="ai_referent_letter", owner_id=letter_id,
+                file_name="original.docx", content_type="application/octet-stream",
+                byte_size=100, sha256="a" * 64, storage_key="synthetic-private-object",
+                uploaded_by_user_id=owner.id, document_role="primary", created_at=now,
+            ))
+            await c.commit()
+            arguments = {"query": "Synthetic signature", "limit": 1}
+            tool_name = "list_my_referent_signatures"
+            spec = next(tool for tool in letters.TOOLS if tool.name == tool_name)
+            assert spec.read_only and spec.scope == "workspace.referent.signatures.read"
+            async with engine.connect() as readonly:
+                await readonly.execute(text("SET TRANSACTION READ ONLY"))
+                page = await spec.prepare(arguments).execute(
+                    make_context(readonly, settings, reviewer),
+                )
+                assert page["total"] == 1
+                [item] = page["items"]
+                assert item["letterId"] == str(letter_id)
+                assert item["revision"] == 2
+                assert item["status"] == "pending_review"
+                assert "approve" in item["availableActions"]
+                document = item["primaryDocument"]
+                assert document["fileName"] == "original.docx"
+                review_url = urlsplit(item["reviewUrl"])
+                open_url = urlsplit(document["openUrl"])
+                assert (open_url.scheme, open_url.netloc, open_url.path) == (
+                    "https", "workspace.example.test", "/",
+                )
+                assert parse_qs(review_url.query) == {
+                    "mobileEmbedded": ["1"], "mobileModule": ["ai_referent"],
+                    "mobileEntity": [str(letter_id)],
+                }
+                assert parse_qs(open_url.query) == {
+                    **parse_qs(review_url.query), "mobileAttachment": [str(file_id)],
+                }
+                for actor in (owner, admin):
+                    invisible = await spec.prepare(arguments).execute(
+                        make_context(readonly, settings, actor),
+                    )
+                    assert invisible["total"] == 0 and invisible["items"] == []
+            assert await c.scalar(select(ai_referent_letters.c.status).where(
+                ai_referent_letters.c.id == letter_id,
+            )) == "pending_review"
 
     asyncio.run(run())
 

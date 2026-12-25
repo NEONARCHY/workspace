@@ -570,7 +570,7 @@ export function App() {
   const [supportFocusRequestId, setSupportFocusRequestId] = useState<string>();
   const activeToken = useRef<string | undefined>(undefined);
   const [focusTarget, setFocusTarget] = useState<{
-    section: WorkspaceSection; entityId?: string; messageId?: string; incomingReferent?: boolean; revision: number;
+    section: WorkspaceSection; entityId?: string; messageId?: string; attachmentId?: string; incomingReferent?: boolean; revision: number;
   }>();
   const [teamDecision, setTeamDecision] = useState<{
     readonly section: "tasks" | "task_proposals" | "payment_requests" | "ai_referent" | "grants" | "trip_approvals" | "leave_approvals";
@@ -2765,6 +2765,7 @@ export function App() {
                 canAdmin={session.user.role === "admin" || session.user.role === "superadmin"}
                 focusRequestId={teamDecision?.section === "ai_referent" ? teamDecision.entityId : focusTarget?.section === "ai_referent" && !focusTarget.incomingReferent ? focusTarget.entityId : undefined}
                 focusIncomingId={focusTarget?.section === "ai_referent" && focusTarget.incomingReferent ? focusTarget.entityId : undefined}
+                focusAttachmentId={!teamDecision && focusTarget?.section === "ai_referent" ? focusTarget.attachmentId : undefined}
                 focusRevision={focusTarget?.section === "ai_referent" ? focusTarget.revision : undefined}
               /></TeamDecisionFrame>
             ) : null}
