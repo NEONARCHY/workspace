@@ -1180,6 +1180,24 @@ describe("AIReferentView", () => {
     expect(previewAIReferentPacketFile).toHaveBeenCalledWith("token", "outgoing", "letter-1", expect.objectContaining({ id: "original-1", source: "attachment" }), 0, 0, expect.any(AbortSignal));
   });
 
+  it("previews the linked original before the reviewer explicitly approves signing", async () => {
+    const attachment = { id: "original-1", ownerType: "ai_referent_letter" as const, ownerId: "letter-1", fileName: "original.docx", contentType: "application/docx", byteSize: 1024, sha256: "a".repeat(64), documentRole: "primary" as const, uploadedByUserId: "user-1", createdAt: "2026-09-22T08:00:00Z" };
+    const letter: AIReferentLetter = { ...registry.letters[0]!, workflowKind: "sign_only", attachments: [attachment] };
+    vi.mocked(loadAIReferentLetter).mockResolvedValue(letter);
+    vi.mocked(previewAIReferentPacketFile).mockResolvedValue(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+    vi.mocked(actOnAIReferentLetter).mockResolvedValue({ ...letter, status: "queued", revision: 3, availableActions: [] });
+    render(<FluentProvider theme={workspaceTheme}>
+      <AIReferentView token="token" people={[]} canCreate={false} focusRequestId={letter.id} focusAttachmentId={attachment.id} />
+    </FluentProvider>);
+    await screen.findByTestId("letter-preview-pdf");
+    expect(previewAIReferentPacketFile).toHaveBeenCalledWith("token", "outgoing", letter.id, expect.objectContaining({ id: attachment.id, source: "attachment" }), 0, 0, expect.any(AbortSignal));
+    expect(actOnAIReferentLetter).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Закрыть просмотрщик" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Одобрить подпись" }));
+    await waitFor(() => expect(actOnAIReferentLetter).toHaveBeenCalledExactlyOnceWith("token", letter, "approve", "", expect.any(String), undefined));
+    expect(screen.queryByTestId("letter-preview-pdf")).not.toBeInTheDocument();
+  });
+
   it("opens only the published final PDF and reports when it is not available", async () => {
     const pdf = { id: "signed-1", source: "packet" as const, name: "signed.pdf", byteSize: 1024, sha256: "a".repeat(64), createdAt: "2026-09-22T08:00:00Z" };
     vi.mocked(loadAIReferentLetter).mockResolvedValue({ ...registry.letters[0]!, finalPdfFileId: "signed-1" });

@@ -174,6 +174,7 @@ _SCOPE_TITLES = {
     "workspace.payments.read": "Оплаты",
     "workspace.projects.read": "Проекты",
     "workspace.referent.read": "AI Referent",
+    "workspace.referent.signatures.read": "Письма на подпись",
     "workspace.messenger.read": "Чаты и сообщения",
     "workspace.trips.read": "Командировки",
     "workspace.leaves.read": "Отпуска",

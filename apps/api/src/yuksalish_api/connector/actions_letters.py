@@ -3,6 +3,7 @@
 
 from contextlib import asynccontextmanager
 from typing import Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from pydantic import Field
@@ -33,6 +34,7 @@ from ..ai_referent_service import (
     _validate_reviewer,
     act_on_letter,
     create_letter,
+    load_letters,
     update_letter,
 )
 from ..tables import (
@@ -43,10 +45,12 @@ from ..tables import (
     users,
 )
 from .action_types import ActionContext, ActionInput, ToolInput, tool
+from .config import ConnectorSettings
 from .contracts import JsonDict, obj
 
 _REFERENT_WRITE = asynccontextmanager(workspace_write_guard)
 _SCOPE = "workspace.referent.write"
+_SIGNATURE_SCOPE = "workspace.referent.signatures.read"
 
 
 class RecipientInput(ToolInput):
@@ -89,6 +93,12 @@ class LetterAction(ActionInput):
 
 class LetterContextInput(ToolInput):
     letter_id: UUID
+
+
+class SignatureInboxInput(ToolInput):
+    query: str = Field(default="", max_length=200)
+    offset: int = Field(default=0, ge=0, le=10000)
+    limit: int = Field(default=20, ge=1, le=20)
 
 
 class RecipientSearch(ToolInput):
@@ -154,10 +164,44 @@ async def act(ctx: ActionContext, params: LetterAction) -> JsonDict:
     async with _REFERENT_WRITE(ctx.connection):
         result = await act_on_letter(ctx.connection, ctx.user, params.letter_id, payload)
     ctx.emit("ai_referent.updated", result.id)
+    if params.action == "approve" and result.workflow_kind == "sign_only":
+        return letter_receipt(result, "Подпись одобрена. Документ в очереди на подпись.")
     return letter_receipt(
         result,
         "Действие выполнено. Очередь подготовки или доставки не означает, что письмо отправлено.",
     )
+
+
+async def signature_inbox(ctx: ActionContext, params: SignatureInboxInput) -> JsonDict:
+    page = await load_letters(
+        ctx.connection, ctx.user, awaiting_my_signature=True,
+        query=params.query, offset=params.offset, limit=params.limit,
+    )
+    if not isinstance(ctx.settings, ConnectorSettings) or not ctx.settings.connector_issuer:
+        raise AIReferentServiceError(503, "Адрес Workspace для открытия писем не настроен.")
+
+    items: list[JsonDict] = []
+    for letter in page.letters:
+        link_params = {
+            "mobileEmbedded": "1", "mobileModule": "ai_referent", "mobileEntity": letter.id,
+        }
+        review_url = ctx.settings.oauth_issuer + "?" + urlencode(link_params)
+        primary = next(
+            (file for file in letter.attachments if file.document_role == "primary"), None,
+        )
+        document = None if primary is None else {
+            "fileName": primary.file_name,
+            "byteSize": primary.byte_size,
+            "openUrl": review_url + "&" + urlencode({"mobileAttachment": primary.id}),
+        }
+        items.append(obj({
+            "letterId": letter.id, "subject": letter.subject, "author": letter.created_by_name,
+            "workflowKind": letter.workflow_kind, "status": letter.status,
+            "revision": letter.revision,
+            "availableActions": letter.available_actions, "reviewUrl": review_url,
+            "primaryDocument": document,
+        }))
+    return obj({"items": items, "total": page.total_count, "offset": params.offset})
 
 
 async def recipients(ctx: ActionContext, params: RecipientSearch) -> JsonDict:
@@ -298,6 +342,14 @@ async def context(ctx: ActionContext, params: LetterContextInput) -> JsonDict:
 
 TOOLS = (
     tool(
+        "list_my_referent_signatures", _SIGNATURE_SCOPE, "ai_referent", SignatureInboxInput,
+        signature_inbox,
+        "Моя очередь писем на подпись. Покажите ссылку primaryDocument.openUrl, чтобы "
+        "согласующий открыл оригинал в Workspace до решения. reviewUrl открывает карточку "
+        "с доступными решениями. Сам вызов не одобряет и не подписывает письма.",
+        read_only=True,
+    ),
+    tool(
         "get_referent_write_options", _SCOPE, "ai_referent", LetterOptionsInput, options,
         "Согласующие и ограничения официальных писем. Не изменяет настройки и документы.",
         read_only=True,
@@ -325,7 +377,10 @@ TOOLS = (
     tool(
         "act_on_referent_letter", _SCOPE, "ai_referent", LetterAction, act,
         "Выполнить одно доступное действие письма на текущей ревизии. Не обходить согласующих, "
-        "проверку DOCX или подтверждение итогового PDF. send/release_delivery ставят задание в "
+        "проверку DOCX или подтверждение итогового PDF. Для approve по заявке на подпись "
+        "сначала покажите ссылку на оригинал и дождитесь явного одобрения согласующего "
+        "для этой ревизии. После approve подготовка подписи идёт в очереди. "
+        "send/release_delivery ставят задание в "
         "очередь; confirm/mark_sent допустимы только по явно сообщённой пользователем сверке. "
         "Для возврата/отказа/повтора нужна содержательная причина, требуемая системой.",
         destructive=True, open_world=True,

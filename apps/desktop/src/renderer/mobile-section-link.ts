@@ -4,7 +4,7 @@ import { moduleKeys } from "@yuksalish/contracts";
 const mobileAiSections = ["ai_referent", "ai_hisobot", "ai_monthly_reports"] as const;
 const embeddedSections = [...moduleKeys, "notifications", "settings", "support"] as const;
 const moduleParam = "mobileModule";
-const mobileRecordSections = ["tasks", "payment_requests", "messenger", "project_hub", "grants", "feed"] as const;
+const mobileRecordSections = ["tasks", "payment_requests", "messenger", "project_hub", "grants", "feed", "ai_referent"] as const;
 const entityPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function embeddedMobileSection(search: URLSearchParams) {
@@ -36,5 +36,10 @@ export function embeddedMobileRecord(search: URLSearchParams) {
   const section = mobileRecordSections.find(key => key === embeddedSection);
   const [entityId, ...otherValues] = search.getAll("mobileEntity");
   if (!section || !entityId || otherValues.length || !entityPattern.test(entityId)) return undefined;
-  return { section, entityId: entityId.toLowerCase() };
+  const [attachmentId, ...otherAttachments] = search.getAll("mobileAttachment");
+  const record = { section, entityId: entityId.toLowerCase() };
+  if (section === "ai_referent" && attachmentId && !otherAttachments.length && entityPattern.test(attachmentId)) {
+    return { ...record, attachmentId: attachmentId.toLowerCase() };
+  }
+  return record;
 }
