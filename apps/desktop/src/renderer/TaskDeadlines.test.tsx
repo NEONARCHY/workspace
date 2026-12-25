@@ -63,7 +63,8 @@ describe("My tasks participation filter", () => {
     render(wrap(<TasksView {...props(tasks)} />));
     const mine = screen.getByRole("button", { name: "Мои" });
     expect(mine).toHaveTextContent("5");
-    expect(document.querySelector(".task-focus-object.mine")).toHaveTextContent("5незавершённых задач с вашим участием");
+    // Desktop filters carry the counts, so no summary card repeats them.
+    expect(document.querySelector(".task-focus-object")).toBeNull();
     fireEvent.click(mine);
     for (const id of ["author", "assignee", "co-assignee", "observer", "multiple-roles"]) expect(row(id)).toBeInTheDocument();
     for (const id of ["unrelated", "completed-mine", "cancelled-mine"]) {

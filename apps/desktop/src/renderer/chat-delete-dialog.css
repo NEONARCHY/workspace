@@ -26,7 +26,7 @@ html body .chat-delete-dialog {
 .chat-delete-dialog .fui-DialogContent { color: var(--ws-muted); font-size: 14px; line-height: 1.6; }
 .chat-delete-dialog .chat-delete-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; background: rgb(243 164 172 / 18%); color: var(--ws-danger); margin-bottom: 14px; }
 .chat-delete-dialog .chat-delete-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.chat-delete-dialog .chat-delete-actions button { flex: 0 0 auto; min-height: 36px; padding: 8px 14px; border-radius: 8px; white-space: nowrap; }
+.chat-delete-dialog .chat-delete-actions button { flex: 0 0 auto; min-height: 36px; padding: 8px 14px; border-radius: var(--ws-control-radius, 12px); white-space: nowrap; }
 html body .chat-delete-dialog .chat-delete-confirm { border: 0; box-shadow: none; color: var(--ws-theme-ink-danger, var(--ws-danger)); background: rgb(243 164 172 / 20%); }
 html body .chat-delete-dialog .chat-delete-confirm::before,
 html body .chat-delete-dialog .chat-delete-confirm::after { display: none; }

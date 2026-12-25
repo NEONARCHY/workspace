@@ -211,7 +211,7 @@
   .web-platform .project-hub-view :is(.project-hub-metrics > div, .project-hub-funding-stat) { min-height: 64px; padding: 8px 10px; border-radius: 8px; }
   .web-platform .project-hub-view .project-hub-workstream-card { min-height: 0; padding: 12px; gap: 6px; }
   .web-platform .project-hub-view .project-hub-workstream-card strong { font-size: 16px; }
-  .web-platform .ai-referent-view .ai-referent-summary button { min-height: 56px; padding: 8px 10px; border-radius: 8px; }
+  .web-platform .ai-referent-view .ai-referent-summary button { min-height: 56px; padding: 8px 10px; border-radius: var(--ws-control-radius, 12px); }
   .web-platform .ai-referent-view .ai-referent-row { min-height: 52px; padding: 8px 10px; gap: 6px; border-radius: 8px; }
   .web-platform .ai-referent-view .ai-referent-register-tabs { display: flex; flex: none; flex-wrap: nowrap; width: 100%; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--ws-muted) transparent; }
   .web-platform .ai-referent-view .ai-referent-register-tabs > button { flex: 0 0 auto; min-height: 44px; white-space: nowrap; }

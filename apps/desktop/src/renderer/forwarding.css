@@ -17,7 +17,7 @@
 .forward-dialog .fui-Input { width: 100%; box-sizing: border-box; }
 .forward-dialog-preview { padding: 12px; background: var(--ws-surface-muted, var(--ws-theme-surface, #f1f5f7)); border-left: 3px solid var(--ws-link); border-radius: 4px 8px 8px 4px; font-size: 13px; overflow-wrap: anywhere; }
 .forward-dialog-chats { display: grid; gap: 4px; max-height: 340px; overflow: auto; margin-top: 12px; }
-.forward-dialog-chats button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.forward-dialog-chats button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .forward-dialog-chats button:hover:not(:disabled) { background: var(--ws-hover, var(--ws-theme-surface-soft, #f1f5f7)); }
 .forward-dialog-chats button { position: relative; }
 .forward-dialog-chats button + button::before { content: ""; position: absolute; top: -2px; left: 62px; right: 10px; height: 1px; background: linear-gradient(90deg, transparent, var(--ws-line) 15%, var(--ws-line) 85%, transparent); }

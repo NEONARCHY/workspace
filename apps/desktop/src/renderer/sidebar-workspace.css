@@ -13,16 +13,16 @@ html:root body .sidebar-palette .rail-brand { flex: none; width: 148px; height: 
 html:root body .sidebar-palette .rail-home { display: grid; place-items: center; flex: none; min-height: 44px; padding: 0; border: 0; border-radius: 8px; background: transparent; box-shadow: none; cursor: pointer; }
 html:root body .sidebar-palette .rail-home:disabled { cursor: default; }
 html:root body .sidebar-palette .rail-home:focus-visible { outline: 2px solid var(--ws-rail-selected-icon); outline-offset: 3px; }
-html:root body .sidebar-palette .rail-toggle { display: grid; place-items: center; flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; box-shadow: none; }
+html:root body .sidebar-palette .rail-toggle { display: grid; place-items: center; flex: none; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ws-control-radius, 12px); box-shadow: none; }
 html:root body .sidebar-palette .rail-toggle svg { width: 24px; height: 24px; }
 html:root body .sidebar-palette .rail-customize { min-height: 32px; padding: 0 12px; margin: 0; opacity: 1; }
 html:root body .sidebar-palette .rail-customize > span { font-size: 12px; font-weight: 500; letter-spacing: 0; }
-html:root body .sidebar-palette .rail-customize button { width: 32px; min-width: 32px; height: 32px; border: 0; border-radius: 8px; }
+html:root body .sidebar-palette .rail-customize button { width: 32px; min-width: 32px; height: 32px; border: 0; border-radius: var(--ws-control-radius, 12px); }
 html:root body .sidebar-palette .rail-nav { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-anchor: none; }
 html:root body .sidebar-palette .rail-slot { flex: none; width: 100%; }
 html:root body .sidebar-palette .rail-action {
   display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  min-height: 36px; height: 36px; padding: 6px 12px; border: 0; border-radius: 8px;
+  min-height: 36px; height: 36px; padding: 6px 12px; border: 0; border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-rail-text); background: transparent; box-shadow: none; transform: none;
   transition: none;
 }
@@ -62,7 +62,7 @@ html:root body .sidebar-palette .rail-profile { min-height: 56px; margin: 0; pad
 html:root body .sidebar-palette .rail-profile > span:last-child { min-width: 0; font-size: 13px; font-weight: 500; transform: none; transition: none; }
 html:root body .sidebar-palette .navigation-edit-row { min-height: 44px; padding: 8px 12px; gap: 8px; border: 0; border-radius: 8px; box-shadow: none; }
 html:root body .sidebar-palette .navigation-edit-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-html:root body .sidebar-palette .navigation-edit-actions button { min-height: 40px; border: 0; border-radius: 8px; box-shadow: none; }
+html:root body .sidebar-palette .navigation-edit-actions button { min-height: 40px; border: 0; border-radius: var(--ws-control-radius, 12px); box-shadow: none; }
 html:root body .sidebar-palette .navigation-reset { grid-column: 1 / -1; }
 html:root body .sidebar-palette:is(.rail-more-drawer, .rail-ai-popover) { padding: 8px; border: 0; border-radius: 12px; box-shadow: var(--ws-shadow-float); }
 html:root body .sidebar-palette.rail-more-drawer > header { padding: 8px 12px; border: 0; font-size: 12px; }

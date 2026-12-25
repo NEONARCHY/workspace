@@ -154,7 +154,7 @@ html body .app-provider .ws-section-header .calendar-month-navigation .fui-Butto
   min-height: 36px;
   padding: 7px 12px;
   border: 1px solid var(--ws-control-line, var(--ws-line));
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: var(--ws-button-surface, var(--ws-surface));
 }

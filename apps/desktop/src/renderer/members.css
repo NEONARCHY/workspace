@@ -18,7 +18,7 @@
 .members-ranking-track { height: 7px; overflow: hidden; border-radius: 999px; background: var(--ws-theme-surface-soft, #e6ecf0); }
 .members-ranking-track span { display: block; height: 100%; min-width: 4px; border-radius: inherit; background: var(--ws-link); }
 .members-controls { padding-bottom: 14px; }
-.members-controls input[type="date"] { min-height: 36px; padding: 6px 9px; border: 1px solid var(--ws-control-line); border-radius: 8px; color: var(--ws-text); font: inherit; }
+.members-controls input[type="date"] { min-height: 36px; padding: 6px 9px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); color: var(--ws-text); font: inherit; }
 .members-content { display: flex; min-height: 0; flex: 1; gap: 16px; overflow: hidden; }
 .members-content .members-records { flex: 1; min-width: 0; }
 .members-record-table { min-width: 980px; }

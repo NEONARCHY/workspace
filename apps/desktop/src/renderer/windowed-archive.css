@@ -39,7 +39,7 @@
   min-height: 36px;
   padding: 8px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   background: var(--ws-theme-surface, var(--colorNeutralBackground2));
   color: var(--colorNeutralForeground2);
   font: inherit;

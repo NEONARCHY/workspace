@@ -58,6 +58,7 @@ import { Input } from "./WorkspaceInput";
 import {
   Attach24Regular,
   CalendarLtr24Regular,
+  PeopleTeam24Regular,
   ChevronLeft20Regular,
   Color24Regular,
   Dismiss24Regular,

@@ -76,7 +76,7 @@
 .department-card-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; color: var(--ws-link); border-radius: 8px; background: var(--ws-theme-wash-teal, #e0f2f5); }
 .department-icon-field { display: grid; gap: 7px; min-width: 0; color: var(--ws-muted); font-size: 12px; }
 .department-icon-options { display: flex; flex-wrap: wrap; gap: 7px; }
-.department-icon-options button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--ws-line); border-radius: 8px; color: var(--ws-link); background: var(--ws-surface); cursor: pointer; }
+.department-icon-options button { display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--ws-line); border-radius: var(--ws-control-radius, 12px); color: var(--ws-link); background: var(--ws-surface); cursor: pointer; }
 .department-icon-options button[aria-pressed="true"] { border-color: var(--ws-link); background: var(--ws-selected); box-shadow: inset 0 0 0 1px var(--ws-link); }
 .department-icon-options button:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 .department-workspace { min-height: 340px; grid-template-columns: minmax(250px,.8fr) minmax(0,1.2fr); gap: 14px; overflow: hidden; }

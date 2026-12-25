@@ -72,7 +72,7 @@ html:root body .app-provider .app-stage > .global-bar.workspace-topbar .assistan
     background: var(--orb-ring-paint); mask-image: var(--orb-ring-mask);
   }
 }
-html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-direct > :is(.fui-Button, .workday-control-away) { min-height: 44px; border-radius: 8px; border: 0; }
+html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-direct > :is(.fui-Button, .workday-control-away) { min-height: 44px; border-radius: var(--ws-control-radius, 12px); border: 0; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-direct { display: none; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control { flex: 0 0 44px; width: 44px; min-width: 44px; height: 44px; margin: 0; }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-control-mobile-trigger { display: inline-flex; }
@@ -101,7 +101,7 @@ html:root body .app-provider .app-stage > .global-bar.workspace-topbar .workday-
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .section-jump-trigger {
   flex: 1 1 320px; width: min(430px, 100%); min-width: 180px; max-width: 430px;
   height: 44px; min-height: 44px; gap: 10px; padding: 0 14px; margin: 0;
-  justify-content: flex-start; border: 0; border-radius: 8px;
+  justify-content: flex-start; border: 0; border-radius: 12px;
   background: var(--ws-button-surface, var(--ws-surface)); color: var(--ws-text); cursor: text;
 }
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar .section-jump-trigger::before { content: none; }

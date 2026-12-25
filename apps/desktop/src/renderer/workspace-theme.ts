@@ -33,7 +33,7 @@ export const workspaceTheme: Theme = {
   colorNeutralStroke1: "var(--ws-control-line, #b8c9ce)",
   colorNeutralStroke2: "var(--ws-line, #e1e9eb)",
   borderRadiusSmall: "4px",
-  borderRadiusMedium: "var(--ws-control-radius, 8px)",
+  borderRadiusMedium: "var(--ws-control-radius, 12px)",
   borderRadiusLarge: "16px",
   borderRadiusXLarge: "var(--ws-radius, 16px)",
 };

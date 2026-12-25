@@ -43,7 +43,7 @@ html body .image-lightbox-surface .image-lightbox-next { position: absolute; top
 .image-lightbox-gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .image-lightbox-gallery-heading h2 { font-size: 16px; }
 .image-lightbox-thumbnails { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); align-content: start; gap: 8px; min-height: 0; overflow: auto; }
-.image-lightbox-thumbnails > button { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; overflow: hidden; padding: 0; border: 2px solid transparent; border-radius: 8px; background: #1b2940; color: #f1f5f7; cursor: pointer; }
+.image-lightbox-thumbnails > button { display: grid; place-items: center; aspect-ratio: 1; min-width: 0; overflow: hidden; padding: 0; border: 2px solid transparent; border-radius: var(--ws-control-radius, 12px); background: #1b2940; color: #f1f5f7; cursor: pointer; }
 .image-lightbox-thumbnails > button[aria-pressed="true"] { border-color: #b5dde3; }
 .image-lightbox-thumbnails img { width: 100%; height: 100%; object-fit: cover; }
 .image-lightbox-menu { display: flex; flex-direction: column; }

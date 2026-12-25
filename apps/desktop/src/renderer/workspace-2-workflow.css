@@ -84,7 +84,7 @@
   min-height: 39px;
   padding-inline: 11px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-theme-ink, #3c4f66);
   background: var(--ws-theme-surface, #f1f5f7);
   transition: transform 140ms var(--ws-ease-standard), border-color 160ms ease, background-color 160ms ease;
@@ -206,7 +206,7 @@
   gap: 3px;
   padding: 5px 3px;
   border: 1px solid var(--ws-theme-line, #d5dee5);
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-theme-muted, #53677b);
   background: var(--ws-theme-surface, #f7f9fa);
   font: inherit;
@@ -244,7 +244,7 @@
 .approvals-view .workflow-inspector-empty span { max-width: 220px; font-size: 12px; line-height: 1.5; }
 .approvals-view .workflow-inspector label { margin-top: 15px; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .approvals-view .workflow-inspector select,
-.approvals-view .workflow-deadline-settings input { min-height: 37px; border-color: var(--ws-theme-line, #d5dee5); border-radius: 8px; }
+.approvals-view .workflow-deadline-settings input { min-height: 37px; border-color: var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); }
 .approvals-view .workflow-deadline-settings { border-color: var(--ws-theme-line, #d5dee5); border-radius: 8px; background: var(--ws-theme-surface, #f1f5f7); }
 
 @container workspace (max-width: 1180px) {

@@ -17,7 +17,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   min-height: var(--ws-queue-control, 44px);
   padding: 4px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--ws-segmented-surface);
   box-shadow: none;
   overflow-x: auto;
@@ -36,7 +36,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   margin: 0;
   padding: 8px 12px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ws-text);
   box-shadow: none;
@@ -53,7 +53,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   font-weight: 600;
 }
 html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented:not(.sliding-segmented) > button:is([aria-pressed="true"], [aria-selected="true"], [aria-current="page"]) {
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--ws-segmented-selected);
   box-shadow: var(--ws-segmented-shadow);
 }
@@ -61,7 +61,7 @@ html:root body .app-provider .workspace-view.workspace-queue .workspace-segmente
   background: var(--ws-segmented-hover);
 }
 html:root body .app-provider .workspace-view.workspace-queue .workspace-segmented > .sliding-segmented-indicator {
-  border-radius: 4px;
+  border-radius: 8px;
   background: var(--ws-segmented-selected);
   box-shadow: var(--ws-segmented-shadow);
 }

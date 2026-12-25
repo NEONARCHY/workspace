@@ -132,7 +132,7 @@
 .ai-referent-filters button {
   padding: 8px 13px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: rgb(var(--ws-theme-ink-rgb, 41 58 85) / 0.72);
   background: transparent;
   font: inherit;

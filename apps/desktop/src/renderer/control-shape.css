@@ -1,11 +1,11 @@
-/* One outline for everything that is pressed, typed into or switched: 8 px.
-   A segment inside a 4 px gutter uses the concentric 4 px corner. Round icon
-   buttons and status capsules keep their own shape. */
+/* One outline for everything that is pressed, typed into or switched: 12 px.
+   A segment inside a 4 px gutter uses the concentric 8 px corner. Search keeps its
+   capsule; round icon buttons and status capsules keep their own shape too. */
 html:root body .app-provider :is(.sliding-segmented, .view-switch, .approval-mode-switch, .process-view-tabs,
   .ws2-segmented, .auth-mode-switch, .calendar-view-switch, .approval-board-filters) {
-  border-radius: var(--ws-control-radius, 8px);
+  border-radius: var(--ws-control-radius, 12px);
 }
 html:root body .app-provider :is(.sliding-segmented, .view-switch, .approval-mode-switch, .process-view-tabs,
   .ws2-segmented, .auth-mode-switch, .calendar-view-switch, .approval-board-filters) > :is(button, .fui-Tab, .sliding-segmented-indicator) {
-  border-radius: 4px;
+  border-radius: 8px;
 }

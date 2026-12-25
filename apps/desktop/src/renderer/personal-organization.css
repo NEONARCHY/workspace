@@ -28,7 +28,7 @@
 .navigation-edit-row[draggable=true]:active { cursor: grabbing; }
 .navigation-edit-row .spatial-sort-grip { position: static; grid-column: 4; width: 28px; height: 30px; border-radius: 8px; opacity: 1; cursor: grab; }
 .navigation-edit-row .spatial-sort-grip:active { cursor: grabbing; }
-.navigation-edit-row button, .navigation-edit-actions button { display: grid; place-items: center; min-height: 34px; padding: 6px 10px; border: 1px solid var(--ws-control-line); border-radius: 8px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.72); color: var(--ws-text); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; transition: border-color 160ms var(--ws-ease), background-color 160ms var(--ws-ease), transform 120ms var(--ws-ease), box-shadow 160ms var(--ws-ease); }
+.navigation-edit-row button, .navigation-edit-actions button { display: grid; place-items: center; min-height: 34px; padding: 6px 10px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.72); color: var(--ws-text); cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; transition: border-color 160ms var(--ws-ease), background-color 160ms var(--ws-ease), transform 120ms var(--ws-ease), box-shadow 160ms var(--ws-ease); }
 .navigation-edit-actions button:hover { border-color: rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.38); background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-lift); }
 .navigation-edit-actions button:active { transform: translateY(1px); }
 .navigation-edit-row button:disabled, .navigation-edit-actions button:disabled { opacity: .45; cursor: default; }
@@ -42,7 +42,7 @@
 .list-pane > :not(.chat-list) { flex-shrink: 0; }
 .list-pane .chat-list { flex: 1; min-height: 0; }
 .chat-buckets { display: flex; gap: 4px; }
-.chat-buckets > button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 9px; border: 1px solid transparent; border-radius: 8px; color: var(--ws-theme-ink-blue, #53677b); background: transparent; font-size: 12px; cursor: pointer; }
+.chat-buckets > button { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 4px 9px; border: 1px solid transparent; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink-blue, #53677b); background: transparent; font-size: 12px; cursor: pointer; }
 .chat-buckets > button[aria-pressed=true] { background: var(--ws-theme-wash-blue, #e8f1f9); color: var(--ws-theme-ink-teal, #006779); border-color: var(--ws-theme-line-blue, #b9d3ea); }
 .chat-buckets > button:hover { background: var(--ws-theme-surface-soft, #f1f5f7); }
 .chat-buckets i { width: 6px; height: 6px; border-radius: 50%; background: #006779; }

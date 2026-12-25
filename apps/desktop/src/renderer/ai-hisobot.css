@@ -21,7 +21,7 @@
 .hisobot-draft-notice-copy > span { display: block; margin-bottom: 4px; color: var(--ws-muted, #53677b); font-size: 12px; }
 .hisobot-draft-notice-copy > strong { display: block; padding-right: 20px; font-size: 14px; font-weight: 600; line-height: 1.4; }
 .hisobot-draft-notice-copy > p { margin: 8px 0 12px; color: var(--ws-muted, #53677b); font-size: 12px; line-height: 1.5; }
-html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-copy > .fui-Button { min-height: 44px; border: 0; border-radius: 8px; padding-inline: 12px; font-size: 12px; }
+html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-copy > .fui-Button { min-height: 44px; border: 0; border-radius: var(--ws-control-radius, 12px); padding-inline: 12px; font-size: 12px; }
 html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.fui-Button { position: absolute; top: 4px; right: 4px; min-width: 44px; width: 44px; min-height: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--ws-muted); }
 html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.fui-Button:hover { background: var(--ws-button-surface, var(--ws-surface)); }
 .hisobot-draft-notice-close > svg { width: 16px; height: 16px; }
@@ -38,13 +38,13 @@ html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.f
 .hisobot-activity-draft p { font-size: 12px; color: var(--ws-theme-muted, #53677b); line-height: 1.55; margin: 6px 0; }
 .hisobot-activity-draft summary { cursor: pointer; font-size: 12px; margin-top: 10px; }
 .hisobot-activity-draft pre { max-height: 230px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.6; }
-.hisobot-activity-draft > button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--ws-theme-line-teal, #b4c1cc); border-radius: 8px; background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink-teal, #006779); cursor: pointer; font: inherit; font-size: 12px; }
+.hisobot-activity-draft > button { min-height: 40px; padding: 8px 12px; border: 1px solid var(--ws-theme-line-teal, #b4c1cc); border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink-teal, #006779); cursor: pointer; font: inherit; font-size: 12px; }
 .hisobot-activity-draft > button:disabled { opacity: .55; cursor: default; }
 @media (max-width: 760px) { .hisobot-activity-draft { flex-wrap: wrap; } .hisobot-activity-draft > button { min-height: 44px; margin-left: 36px; } }
 @media (forced-colors: active) { .hisobot-activity-draft { background: Canvas; border-color: CanvasText; color: CanvasText; } }
 .ai-hisobot-header { position: relative; isolation: isolate; flex: none; min-height: 94px; padding: 4px 2px 8px; }
 .ai-hisobot-header-copy { position: relative; z-index: 2; }
-.hisobot-help-button { position: absolute; z-index: 3; top: 4px; right: 4px; display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); border-radius: 8px; background: var(--ws-theme-surface, #fff); color: var(--ws-link, var(--ws-theme-ink-teal, #006779)); font-size: 20px; font-weight: 700; cursor: pointer; }
+.hisobot-help-button { position: absolute; z-index: 3; top: 4px; right: 4px; display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface, #fff); color: var(--ws-link, var(--ws-theme-ink-teal, #006779)); font-size: 20px; font-weight: 700; cursor: pointer; }
 .ai-hisobot-header .view-kicker { color: var(--ws-theme-ink-teal, #006779); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .ai-hisobot-header h1 { margin: 1px 0 4px; font-size: clamp(24px, 2.2vw, 32px); line-height: 1.1; letter-spacing: -.035em; }
 .ai-hisobot-header p { margin: 0; font-size: 13px; color: var(--ws-muted, var(--ws-theme-muted, #53677b)); }
@@ -70,7 +70,7 @@ html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.f
 .hisobot-panel-heading strong { border-radius: 16px; padding: 6px 10px; background: var(--ws-theme-surface-soft, #e5f4ec); color: var(--ws-theme-muted, #246f52); font-size: 12px; }
 .hisobot-panel-description { margin: 7px 0 24px; color: var(--ws-theme-muted, #53677b); font-size: 13px; }
 .hisobot-compose label { display: block; margin-bottom: 9px; font-size: 13px; font-weight: 600; }
-.hisobot-compose textarea { display: block; width: 100%; min-height: 260px; box-sizing: border-box; resize: vertical; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; padding: 16px; background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink, #293a55); font: inherit; line-height: 1.55; }
+.hisobot-compose textarea { display: block; width: 100%; min-height: 260px; box-sizing: border-box; resize: vertical; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); padding: 16px; background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink, #293a55); font: inherit; line-height: 1.55; }
 .hisobot-compose textarea:disabled { background: var(--ws-theme-surface, #f1f5f7); }
 .hisobot-unit-compose { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); }
 .hisobot-unit-compose .hisobot-panel-description { margin-bottom: 16px; }
@@ -126,7 +126,7 @@ html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.f
 .hisobot-help { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(560px, 92vw); min-height: 0; border-left: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); }
 .hisobot-help > header { display: flex; justify-content: space-between; gap: 18px; padding: 22px 24px 17px; border-bottom: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); background: var(--ws-theme-surface, #fff); }
 .hisobot-help > header h2 { margin: 6px 0 0; color: var(--ws-text, var(--ws-theme-ink, #293a55)); font-size: 20px; }
-.hisobot-help > header button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--ws-text, var(--ws-theme-ink, #293a55)); cursor: pointer; }
+.hisobot-help > header button { display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-text, var(--ws-theme-ink, #293a55)); cursor: pointer; }
 .hisobot-help-content { min-height: 0; overflow-y: auto; padding: 4px 24px 32px; }
 .hisobot-help-content section { padding: 19px 0; border-bottom: 1px solid var(--ws-border, var(--ws-theme-line, #d5dee5)); }
 .hisobot-help-content h3 { margin: 0 0 9px; font-size: 16px; }
@@ -135,7 +135,7 @@ html:root body .app-provider .hisobot-draft-notice .hisobot-draft-notice-close.f
 .hisobot-reporting-days .hisobot-list-heading p { max-width: 660px; margin: 8px 0 0; color: var(--ws-muted, #53677b); line-height: 1.5; }
 .hisobot-reporting-day-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; }
 .hisobot-reporting-day-shortcuts { display: flex; gap: 6px; padding: 4px; border-radius: 8px; background: var(--ws-theme-surface-soft, #f1f5f7); }
-.hisobot-reporting-day-shortcuts button { min-height: 38px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--ws-text, #293a55); cursor: pointer; }
+.hisobot-reporting-day-shortcuts button { min-height: 38px; padding: 0 14px; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-text, #293a55); cursor: pointer; }
 .hisobot-reporting-day-shortcuts button[aria-pressed="true"] { background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-card); }
 .hisobot-reporting-day-controls label { display: grid; gap: 6px; color: var(--ws-muted, #53677b); font-size: 12px; }
 .hisobot-reporting-day-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; border-radius: 12px; background: var(--ws-theme-surface-soft, #f1f5f7); }

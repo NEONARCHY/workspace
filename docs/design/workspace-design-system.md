@@ -134,7 +134,7 @@ navigation to the real available width, including CSS zoom. See
 - Palette: navy ink, cool neutral canvas, white surfaces, turquoise accent. Solid surfaces; no expensive backdrop filters over work areas.
 - Typography: **Inter** 4.1, explicitly requested by the owner on 2026-10-06, replacing the original Gilroy UI policy. Unmodified local variable WOFF2 normal/italic, weights 100–900; Segoe UI is a loading fallback. 14 px body, 12 px supporting text, 24 px screen titles; tabular digits for money, dates and counters. Wordmark artwork remains unchanged. [Official release](https://rsms.me/inter/download/), [OFL](https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt); the license ships in `public/licenses/Inter-OFL.txt`. No external font requests at runtime.
 - Spacing: 4/8/12/16/24/32 px; desktop section gutters 24 px, compact 12-16 px.
-- Shape: 4 px details, 8 px controls and rows, 12 px cards and popups, 16 px major surfaces. 999 px capsules are reserved for compact statuses. See [Shared scale](#shared-scale--2026-12-25).
+- Shape: 4 px details, 8 px rows and inner segments, 12 px controls, cards and popups, 16 px major surfaces. 999 px capsules are reserved for search and compact statuses. See [Shared scale](#shared-scale--2026-12-25).
 - Elevation: restrained navy-tinted shadow for raised cards/dialogs; bounded context glow only on meaningful hover, focus and changed amount.
 - Structure: flat grouped navigation rail (light by default since 2026-12-25), status header, inset work surface; section titles and actions consistently aligned. The light/dark rail choice lives in Settings → Appearance; see [sidebar-appearance.md](sidebar-appearance.md). List/detail split only when content width permits; narrow layouts keep existing explicit back buttons and draft-preserving component identity.
 - Decorative module headers: use `ws-illustrated-header` on the direct header child of `workspace-view`, `ws-illustrated-header-copy` for its title and `ws-illustrated-header-art` for `aria-hidden` artwork. The shared CSS keeps the header below every following section and the artwork below its title, even when illustrations extend beyond the header at narrow widths. Artwork must use `pointer-events: none`; never give the art a page-level `z-index` above tabs, buttons, alerts or content.
@@ -208,9 +208,10 @@ dozens of near-identical sizes, radii, shadows and colours; it now has one scale
 
 `design-scale.test.ts` checks text sizes, corners and the number of distinct
 colours. Artwork (recognition, reactions, sign-in waves) keeps its own geometry.
-Every control — button, select, search field, segmented track — has the same
-8 px corner; a segment inside its track uses the concentric 4 px corner
-(`control-shape.css`). Round icon buttons and status capsules stay round.
+Every control — button, select, text field, segmented track — has the same
+12 px corner (`--ws-control-radius`); a segment inside its track uses the
+concentric 8 px corner (`control-shape.css`). Search keeps its capsule by the
+owner's explicit choice. Round icon buttons and status capsules stay round.
 
 Working rows are dense with a mouse: 40 px controls and 8 px between rows.
 Touch keeps 44 px targets. Tasks show the view switch, search and actions on one

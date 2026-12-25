@@ -78,7 +78,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
   min-height: 40px;
   padding: 7px 9px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: #d5dee5;
   background: transparent;
   text-align: left;
@@ -123,13 +123,13 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .connection-state.online::before { background: #107c10; }
 .global-search { width: 100%; }
 .global-bar > :last-child { justify-self: end; }
-.account-trigger { display: flex; align-items: center; gap: 8px; min-width: 180px; padding: 4px 8px; border: 0; border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: transparent; text-align: left; cursor: pointer; }
+.account-trigger { display: flex; align-items: center; gap: 8px; min-width: 180px; padding: 4px 8px; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: transparent; text-align: left; cursor: pointer; }
 .account-trigger:hover { background: var(--ws-theme-surface-soft, #f1f5f7); }
 .account-trigger > span { display: grid; gap: 1px; }
 .account-trigger strong { font-size: 12px; }
 .account-trigger small { color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .test-user-select { display: flex; align-items: center; gap: 7px; color: var(--ws-theme-muted, #53677b); font-size: 12px; white-space: nowrap; }
-.test-user-select select { min-height: 30px; padding: 4px 24px 4px 8px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.test-user-select select { min-height: 30px; padding: 4px 24px 4px 8px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .app-content { min-width: 0; min-height: 0; overflow: hidden; }
 
 .workspace-view { width: 100%; height: 100%; background: var(--ws-theme-surface, #f7f9fa); }
@@ -278,7 +278,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .tasks-view { display: grid; grid-template-columns: minmax(0, 1fr) 330px; }
 .tasks-main { min-width: 0; min-height: 0; overflow: auto; }
 .task-filters { display: flex; align-items: center; gap: 4px; padding: 12px 20px; border-bottom: 1px solid var(--ws-theme-line, #e6ecf0); background: var(--ws-theme-surface, #fff); }
-.task-filters > button:not([class*="fui-"]) { padding: 7px 11px; border: 0; border-radius: 8px; color: var(--ws-theme-muted, #53677b); background: transparent; font-size: 12px; cursor: pointer; }
+.task-filters > button:not([class*="fui-"]) { padding: 7px 11px; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-muted, #53677b); background: transparent; font-size: 12px; cursor: pointer; }
 .task-filters > button:not([class*="fui-"]):hover { background: var(--ws-theme-surface-soft, #f1f5f7); }
 .task-filters > button.active { color: var(--ws-link, var(--ws-theme-ink-teal, #006779)); background: var(--ws-theme-wash-blue, #e8f1f9); font-weight: 600; }
 .task-filters > :last-child { margin-left: auto; }
@@ -301,7 +301,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .task-detail h2 { margin-bottom: 22px; font-size: 20px; line-height: 1.35; }
 .source-link-note { display: flex; align-items: center; gap: 8px; margin: -14px 0 18px; padding: 6px 7px 6px 9px; border-radius: 8px; color: var(--ws-theme-muted, #0b4a58); background: var(--ws-theme-surface-soft, #f1f5f7); font-size: 12px; }
 .source-link-note > span { min-width: 0; flex: 1; }
-.source-link-note > button { display: grid; width: 26px; height: 26px; flex: none; padding: 0; place-items: center; border: 0; border-radius: 8px; color: var(--ws-theme-ink-teal, #006779); background: transparent; cursor: pointer; }
+.source-link-note > button { display: grid; width: 26px; height: 26px; flex: none; padding: 0; place-items: center; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink-teal, #006779); background: transparent; cursor: pointer; }
 .source-link-note > button:hover { color: var(--ws-theme-muted, #0b4a58); background: rgb(23 73 109 / 8%); }
 .detail-meta { display: grid; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--ws-theme-line, #e6ecf0); }
 .detail-meta > div { display: flex; align-items: center; gap: 10px; color: var(--ws-theme-muted, #53677b); }
@@ -331,7 +331,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .task-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .task-detail-heading h2 { margin-bottom: 18px; }
 .task-status-field { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; margin-top: 14px; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
-.task-status-field select, .task-card-editor select, .task-card-editor input, .inline-task-form select, .inline-task-form input { min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.task-status-field select, .task-card-editor select, .task-card-editor input, .inline-task-form select, .inline-task-form input { min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .task-lifecycle-summary { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 10px 12px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; color: var(--ws-theme-muted, #53677b); background: var(--ws-theme-surface, #f7f9fa); font-size: 12px; }
 .task-lifecycle-summary > :last-child { margin-left: auto; }
 .task-parent-link { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
@@ -380,7 +380,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .cycle-form { display: grid; gap: 12px; margin-top: 10px; padding: 13px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; background: var(--ws-theme-surface, #f7f9fa); }
 .cycle-form-main { display: grid; grid-template-columns: minmax(130px, 1fr) minmax(96px, .7fr) minmax(190px, 1.2fr); gap: 9px; }
 .cycle-form label, .cycle-calendar-rule { display: grid; gap: 5px; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
-.cycle-form select { min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.cycle-form select { min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .cycle-calendar-rule { margin: 0; padding: 11px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; background: var(--ws-theme-surface, #fff); }
 .cycle-calendar-rule legend { padding: 0 5px; color: var(--ws-theme-ink, #3c4f66); font-size: 12px; font-weight: 700; }
 .cycle-weekday-picker { display: grid; grid-template-columns: repeat(7, minmax(34px, 1fr)); gap: 5px; }
@@ -412,7 +412,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .task-calendar-unscheduled > div:first-child { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; color: var(--ws-theme-muted, #3c4f66); }
 .task-calendar-unscheduled > div:first-child span { display: grid; min-width: 24px; height: 24px; place-items: center; border-radius: 999px; color: var(--ws-theme-ink-blue, #53677b); background: var(--ws-theme-surface-soft, #f1f5f7); font-size: 12px; }
 .task-calendar-unscheduled > div:last-child { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 7px; }
-.task-calendar-unscheduled button { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid var(--ws-theme-line, #e6ecf0); border-radius: 8px; color: var(--ws-theme-ink, #3c4f66); background: var(--ws-theme-surface, #f7f9fa); text-align: left; cursor: pointer; }
+.task-calendar-unscheduled button { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid var(--ws-theme-line, #e6ecf0); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #3c4f66); background: var(--ws-theme-surface, #f7f9fa); text-align: left; cursor: pointer; }
 .task-calendar-unscheduled button:hover { border-color: var(--ws-theme-line-teal, #b4c1cc); background: var(--ws-theme-surface, #f7f9fa); }
 .task-calendar-unscheduled button span { color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .task-comment-list { display: grid; gap: 10px; }
@@ -435,7 +435,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .eff-commandbar .eff-period-control { display: grid; grid-template-columns: max-content minmax(164px, 184px); align-items: center; gap: 10px; }
 .eff-commandbar .eff-period-control > span { min-width: max-content; white-space: nowrap; }
 .app-provider .eff-commandbar .eff-period-control .workspace-select.workspace-select { width: 100%; min-width: 164px; }
-.eff-commandbar select { min-height: 34px; padding: 5px 32px 5px 11px; border: 1px solid var(--ws-theme-line, #b9d3ea); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); text-transform: capitalize; transition: border-color 160ms ease, box-shadow 160ms ease; }
+.eff-commandbar select { min-height: 34px; padding: 5px 32px 5px 11px; border: 1px solid var(--ws-theme-line, #b9d3ea); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); text-transform: capitalize; transition: border-color 160ms ease, box-shadow 160ms ease; }
 .eff-commandbar select:hover { border-color: var(--ws-theme-line-teal, #8496a6); }
 .eff-commandbar select:focus-visible { outline: 0; border-color: var(--ws-theme-line-teal, #0091a8); box-shadow: 0 0 0 3px rgb(19 136 154 / 13%); }
 .eff-help-button { min-width: 34px !important; padding-inline: 0 !important; font-size: 16px !important; font-weight: 700 !important; }
@@ -556,7 +556,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .eff-help { display: grid; width: min(560px, 92vw); min-height: 0; grid-template-rows: auto minmax(0, 1fr); border-left: 1px solid var(--ws-theme-line, #d5dee5); background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); animation: eff-slide 220ms cubic-bezier(.2,.8,.2,1); }
 .eff-help > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 22px 24px 17px; border-bottom: 1px solid var(--ws-theme-line, #d5dee5); background: var(--ws-theme-surface, #fff); }
 .eff-help > header h2 { margin: 6px 0 0; color: var(--ws-theme-ink, #293a55); font-size: 20px; letter-spacing: -.03em; }
-.eff-help > header button { display: grid; width: 34px; height: 34px; padding: 0; place-items: center; border: 0; border-radius: 8px; color: var(--ws-theme-ink-blue, #53677b); background: transparent; cursor: pointer; }
+.eff-help > header button { display: grid; width: 34px; height: 34px; padding: 0; place-items: center; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink-blue, #53677b); background: transparent; cursor: pointer; }
 .eff-help > header button:hover { background: var(--ws-theme-surface-soft, #f1f5f7); }
 .eff-help > header button:focus-visible { outline: 2px solid var(--ws-link, var(--ws-theme-line-teal, #006779)); outline-offset: 2px; }
 .eff-help-content { min-height: 0; padding: 4px 24px 38px; overflow-y: auto; }
@@ -616,10 +616,10 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .workflow-deadline-settings legend { padding: 0 5px; color: var(--ws-theme-ink, #293a55); font-size: 12px; font-weight: 700; }
 .workflow-deadline-settings > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .workflow-deadline-settings label { margin-top: 0; }
-.workflow-deadline-settings input { width: 100%; min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.workflow-deadline-settings input { width: 100%; min-height: 32px; padding: 5px 8px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .workflow-deadline-settings small { color: var(--ws-theme-muted, #53677b); font-size: 12px; line-height: 1.45; }
 .workflow-inspector label > span { width: 100%; }
-.workflow-inspector select { width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.workflow-inspector select { width: 100%; min-height: 32px; padding: 5px 9px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .workflow-inspector > button { width: 100%; margin-top: 22px; color: var(--ws-theme-ink-danger, #a32138); justify-content: flex-start; }
 
 .approval-workspace { position: relative; display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; background: var(--ws-theme-surface-soft, #f1f5f7); }
@@ -629,7 +629,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .approval-metrics strong { margin-right: 3px; color: var(--ws-theme-ink, #293a55); font-size: 14px; font-variant-numeric: tabular-nums; }
 .approval-search { width: 100%; }
 .approval-board-filters { display: flex; justify-content: flex-end; gap: 3px; }
-.approval-board-filters button { min-height: 30px; padding: 5px 9px; border: 0; border-radius: 8px; color: var(--ws-theme-ink-blue, #53677b); background: transparent; font-size: 12px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, transform 80ms ease; }
+.approval-board-filters button { min-height: 30px; padding: 5px 9px; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink-blue, #53677b); background: transparent; font-size: 12px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, transform 80ms ease; }
 .approval-board-filters button:hover { background: var(--ws-theme-surface-soft, #f1f5f7); }
 .approval-board-filters button:active { transform: translateY(1px); }
 .approval-board-filters button.active { color: var(--ws-theme-ink-blue, #2c5f8f); background: var(--ws-theme-wash-blue, #e8f1f9); font-weight: 600; }
@@ -707,7 +707,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .approval-create-panel > header span, .approval-detail-header > div:first-child > span { color: var(--ws-link, var(--ws-theme-ink-teal, #006779)); font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
 .approval-create-panel > header h2, .approval-detail-header h2 { margin: 3px 0 2px; color: var(--ws-theme-ink, #1b2940); font-size: 20px; font-weight: 600; letter-spacing: -.025em; text-wrap: balance; }
 .approval-create-panel > header p { margin: 0; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
-.approval-create-panel > header > button, .approval-detail-header > button { display: grid; width: 32px; height: 32px; flex: none; padding: 0; place-items: center; border: 0; border-radius: 8px; color: var(--ws-theme-muted, #53677b); background: var(--ws-theme-surface-soft, #f1f5f7); font-size: 20px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, transform 80ms ease; }
+.approval-create-panel > header > button, .approval-detail-header > button { display: grid; width: 32px; height: 32px; flex: none; padding: 0; place-items: center; border: 0; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-muted, #53677b); background: var(--ws-theme-surface-soft, #f1f5f7); font-size: 20px; cursor: pointer; transition: color 140ms ease, background-color 140ms ease, transform 80ms ease; }
 .approval-create-panel > header > button:hover, .approval-detail-header > button:hover { color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-wash-blue, #e6ecf0); }
 .approval-create-panel > header > button:active, .approval-detail-header > button:active { transform: translateY(1px); }
 .approval-create-scroll { display: grid; gap: 10px; min-height: 0; padding: 16px 20px 26px; overflow-y: auto; }
@@ -724,7 +724,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .payment-field-grid { display: grid; grid-template-columns: repeat(2, minmax(180px, 1fr)); gap: 12px; }
 .payment-field-grid > label, .payment-trip-grid > label, .approval-revision-editor > label { display: grid; gap: 5px; color: var(--ws-theme-ink-blue, #53677b); font-size: 12px; font-weight: 600; }
 .payment-field-grid label > b { margin-left: 4px; color: var(--ws-theme-ink-danger, #a32138); font-size: 12px; font-weight: 600; }
-.payment-fields select, .payment-fields input, .payment-trip-fields select, .payment-trip-fields input, .decision-editor select { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--ws-theme-line, #b9d3ea); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
+.payment-fields select, .payment-fields input, .payment-trip-fields select, .payment-trip-fields input, .decision-editor select { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--ws-theme-line, #b9d3ea); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #fff); }
 .payment-field-wide { grid-column: 1 / -1 !important; }
 .payment-event-picker { display: grid; gap: 12px; min-width: 0; padding: 14px; border: 1px solid var(--ws-line); border-radius: 8px; background: var(--ws-muted-surface); }
 .payment-event-picker-heading { display: grid; gap: 3px; }
@@ -804,7 +804,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .attachment-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .attachment-panel-heading h3 { margin: 0; }
 .attachment-chips { display: flex !important; flex-wrap: wrap; gap: 6px !important; margin-top: 8px; }
-.attachment-chips button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 5px; max-width: 100%; padding: 5px 7px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #f7f9fa); cursor: pointer; }
+.attachment-chips button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 5px; max-width: 100%; padding: 5px 7px; border: 1px solid var(--ws-theme-line, #d5dee5); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #f7f9fa); cursor: pointer; }
 .attachment-chips button > span { overflow: hidden; color: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-chips button > small { color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .attachment-chips svg { width: 14px; color: var(--ws-link, var(--ws-theme-ink-teal, #006779)); }
@@ -912,7 +912,7 @@ a.message-link-preview:hover { background: var(--ws-muted-surface); }
 .directory-layout { display: grid; grid-template-columns: 300px minmax(330px, 1fr) minmax(330px, 420px); min-height: 0; overflow: hidden; }
 .employee-list, .position-catalog, .employee-detail { min-height: 0; overflow-y: auto; background: var(--ws-theme-surface, #fff); }
 .employee-list { padding: 12px; border-right: 1px solid var(--ws-theme-line, #d5dee5); }
-.employee-list > button { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; width: 100%; margin-bottom: 5px; padding: 10px; border: 1px solid transparent; border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: transparent; text-align: left; cursor: pointer; }
+.employee-list > button { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 10px; width: 100%; margin-bottom: 5px; padding: 10px; border: 1px solid transparent; border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: transparent; text-align: left; cursor: pointer; }
 .employee-list > button:hover { background: var(--ws-theme-surface, #f1f5f7); }
 .employee-list > button.selected { border-color: var(--ws-theme-line-blue, #b9d3ea); background: var(--ws-theme-wash-blue, #e8f1f9); }
 .employee-list > button > span { display: grid; gap: 3px; min-width: 0; }
@@ -1131,7 +1131,7 @@ a.message-link-preview:hover { background: var(--ws-muted-surface); }
 .feed-card.pinned { border-top: 3px solid var(--ws-link, var(--ws-theme-line-teal, #006779)); }
 .feed-card > header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 9px; }
 .feed-card > header > span { display: grid; gap: 2px; }
-.feed-card > header > .feed-post-icon-action.fui-Button { box-sizing: border-box; flex: none; width: 36px; min-width: 36px; max-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: 8px; background: var(--ws-muted-surface, var(--ws-theme-surface-soft, #f1f5f7)); }
+.feed-card > header > .feed-post-icon-action.fui-Button { box-sizing: border-box; flex: none; width: 36px; min-width: 36px; max-width: 36px; height: 36px; min-height: 36px; padding: 0; border-radius: var(--ws-control-radius, 12px); background: var(--ws-muted-surface, var(--ws-theme-surface-soft, #f1f5f7)); }
 .feed-card > header > .feed-post-icon-action:hover { background: var(--ws-selected); }
 .feed-card > header > .feed-post-delete:hover { color: var(--ws-theme-ink-danger, #a32138); background: var(--ws-theme-wash-danger, #fcebed); }
 .feed-card header strong { color: var(--ws-theme-ink, #293a55); font-size: 12px; }
@@ -1496,7 +1496,7 @@ a.message-link-preview:hover { background: var(--ws-muted-surface); }
   color: var(--ws-text);
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
 }
 
 .department-tree button:hover,

@@ -7,7 +7,7 @@
 .trip-brief-editor-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 8px; }
 .trip-brief-editor-controls > span, .trip-brief-editor-controls label { font-size: 12px; color: var(--ws-muted); }
 .trip-brief-editor-controls label { display: flex; align-items: center; gap: 8px; }
-.trip-brief-editor-controls select { min-height: 32px; padding: 0 8px; border: 1px solid var(--ws-line); border-radius: 8px; color: var(--ws-text); background: var(--ws-surface); }
+.trip-brief-editor-controls select { min-height: 32px; padding: 0 8px; border: 1px solid var(--ws-line); border-radius: var(--ws-control-radius, 12px); color: var(--ws-text); background: var(--ws-surface); }
 .trip-brief-editor-main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; min-height: 0; overflow: auto; }
 .trip-brief-editor-main section { min-width: 0; }
 .trip-brief-editor-main h3 { margin: 0 0 9px; font-size: 14px; }

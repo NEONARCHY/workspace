@@ -79,7 +79,7 @@
 .workflow-process-view .workflow-hero-header h1 { margin: 0; color: var(--ws-theme-ink, #293a55); font-size: clamp(24px, 2vw, 32px); font-weight: 600; letter-spacing: -.045em; line-height: 1.05; }
 .workflow-process-view .workflow-hero-header p { max-width: 680px; margin: 7px 0 0; color: var(--ws-theme-muted, #53677b); font-size: 12px; line-height: 1.4; }
 .workflow-process-view .workflow-hero-header > .fui-Button,
-.workflow-process-view .workflow-hero-header .toolbar-actions > .fui-Button { min-height: 38px; padding-inline: 16px; border-radius: 8px; box-shadow: var(--ws-shadow-lift); }
+.workflow-process-view .workflow-hero-header .toolbar-actions > .fui-Button { min-height: 38px; padding-inline: 16px; border-radius: var(--ws-control-radius, 12px); box-shadow: var(--ws-shadow-lift); }
 
 .ws2-process-overview {
   display: flex;
@@ -534,7 +534,7 @@
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header span { color: var(--ws-theme-ink-teal, #53677b); font-size: 12px; letter-spacing: .02em; }
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header h2 { margin-top: 4px; font-size: 24px; font-weight: 600; }
 .trip-dialog:not(.record-composer-dialog) .trip-detail > header p { margin: 5px 0 0; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
-.trip-dialog:not(.record-composer-dialog) .trip-detail > header button { width: 36px; height: 36px; border-radius: 8px; background: var(--ws-theme-surface-soft, #e6ecf0); }
+.trip-dialog:not(.record-composer-dialog) .trip-detail > header button { width: 36px; height: 36px; border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface-soft, #e6ecf0); }
 .trip-dialog:not(.record-composer-dialog) .trip-detail-stages { display: flex; gap: 5px; margin: 16px 0; overflow-x: auto; }
 .trip-dialog:not(.record-composer-dialog) .trip-detail-stages > span { flex: 1 0 130px; min-height: 42px; border: 1px solid transparent; border-top: 0; border-radius: 8px; color: var(--ws-theme-muted, #53677b); background: color-mix(in srgb, var(--approval-stage-color) 6%, var(--ws-theme-surface-soft, #e6ecf0)); }
 .trip-dialog:not(.record-composer-dialog) .trip-detail-stages > span[aria-current="step"] { border-color: color-mix(in srgb, var(--approval-stage-color) 35%, var(--ws-theme-line, #8496a6)); color: var(--ws-theme-ink, #293a55); background: color-mix(in srgb, var(--approval-stage-color) 18%, var(--ws-theme-surface, #f7f9fa)); }
@@ -591,7 +591,7 @@
 .trip-dialog.context-record-dialog .trip-detail > header h2 { margin-top: 4px; font-size: 24px; font-weight: 600; }
 .project-detail-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
 .project-detail-header-actions > .fui-Button:last-child,
-.trip-dialog.context-record-dialog .trip-detail > header > .fui-Button { width: 36px; min-width: 36px; height: 36px; border-radius: 8px; background: var(--ws-theme-surface-soft, #e6ecf0); }
+.trip-dialog.context-record-dialog .trip-detail > header > .fui-Button { width: 36px; min-width: 36px; height: 36px; border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface-soft, #e6ecf0); }
 .context-record-workspace > .embedded-chat { display: block; min-width: 0; min-height: 0; padding: 0; border-left: 1px solid rgb(var(--ws-theme-line-rgb, 41 58 85) / 0.1); background: var(--ws-theme-surface, #f7f9fa); }
 .context-record-workspace .embedded-conversation { height: calc(100dvh - 32px); border-radius: 0; }
 .context-record-workspace .embedded-conversation .conversation-header { min-height: 76px; padding-inline: 18px; }

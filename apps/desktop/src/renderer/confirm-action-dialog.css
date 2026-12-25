@@ -52,7 +52,7 @@
   min-height: 44px;
   margin: 0;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   font-size: 14px;
   font-weight: 600;
   line-height: 1.35;

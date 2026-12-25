@@ -4,7 +4,7 @@
 .global-bar:has(.topbar-insights) .section-jump-trigger { flex: 1; min-width: 48px; max-width: 430px; }
 .app-stage:has(> .global-bar .topbar-insights) { grid-template-rows: auto minmax(0, 1fr); }
 .app-stage.has-feedback:has(> .global-bar .topbar-insights) { grid-template-rows: auto auto minmax(0, 1fr); }
-.context-trigger { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border: 1px solid var(--ws-theme-line, var(--ws-line)); border-radius: 8px; background: var(--ws-theme-surface-soft, var(--ws-muted-surface)); color: var(--ws-theme-ink, var(--ws-text)); font: inherit; text-align: left; cursor: pointer; }
+.context-trigger { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px; border: 1px solid var(--ws-theme-line, var(--ws-line)); border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface-soft, var(--ws-muted-surface)); color: var(--ws-theme-ink, var(--ws-text)); font: inherit; text-align: left; cursor: pointer; }
 .context-trigger > svg { flex: none; color: var(--ws-link); }
 .context-trigger > span { min-width: 0; }
 .context-trigger small { display: flex; align-items: center; gap: 3px; font-size: 12px; line-height: 1.2; white-space: nowrap; color: var(--ws-theme-muted, var(--ws-muted)); }

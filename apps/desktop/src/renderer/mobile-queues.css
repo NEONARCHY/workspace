@@ -20,7 +20,7 @@ body .app-provider .task-domain-tabs .fui-Tab { white-space: nowrap; }
     display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; width: auto; margin: 0;
   }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .ws-section-header .fui-Button {
-    flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 8px;
+    flex: none; width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--ws-control-radius, 12px);
     background: var(--ws-muted-surface); box-shadow: none; color: var(--ws-text);
   }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .ws-section-header .fui-Button:hover { background: var(--ws-selected); }
@@ -48,13 +48,13 @@ body .app-provider .task-domain-tabs .fui-Tab { white-space: nowrap; }
   body .app-provider :is(.tasks-view, .grants-view).workspace-queue .workspace-queue-controls > .mobile-queue-select { flex: 1 1 0; min-width: 0; width: 0; }
   body .app-provider .tasks-view.workspace-queue .workspace-queue-options { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue .workspace-queue-toolbar > .workspace-search { --search-height: 44px; --search-growth: 0px; order: -1; flex: 1 1 100%; grid-row: 1; width: 100%; min-width: 0; max-width: none; margin: 0; }
-  body .app-provider .tasks-view.workspace-queue .task-mobile-filter-toggle { grid-column: 2; grid-row: 1; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: var(--ws-surface); color: var(--ws-text); }
+  body .app-provider .tasks-view.workspace-queue .task-mobile-filter-toggle { grid-column: 2; grid-row: 1; width: 44px; min-width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ws-control-radius, 12px); background: var(--ws-surface); color: var(--ws-text); }
   body .app-provider .tasks-view.workspace-queue .task-mobile-filter-toggle:is([data-active], :hover) { background: var(--ws-selected); }
   body .app-provider .grants-view.workspace-queue .workspace-queue-controls { width: 100%; flex: 1 1 100%; flex-wrap: nowrap; gap: 8px; }
   body .app-provider .grants-view.workspace-queue .grants-count { flex: none; margin: 0; font-size: 12px; }
   html:root body .app-provider :is(.tasks-view, .grants-view).workspace-queue :is(.mobile-queue-select, .workspace-queue-options .workspace-select) {
     --ws-satin-fill: none; --ws-satin-edge: none; --ws-satin-sheen: none; box-sizing: border-box; min-width: 0; min-height: 44px; height: 44px; padding: 0;
-    margin-block: 0; border: 0; border-radius: 8px; background-color: var(--ws-surface); box-shadow: none; color: var(--ws-text); font-size: 13px;
+    margin-block: 0; border: 0; border-radius: var(--ws-control-radius, 12px); background-color: var(--ws-surface); box-shadow: none; color: var(--ws-text); font-size: 13px;
   }
   body .app-provider :is(.tasks-view, .grants-view) .mobile-queue-select .fui-Dropdown__button { min-width: 0; padding-inline: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body .app-provider :is(.tasks-view, .grants-view) .mobile-queue-sort-slot { flex: none; width: 44px; height: 44px; }

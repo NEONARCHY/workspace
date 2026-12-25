@@ -78,7 +78,7 @@ body .app-provider .mail-view.workspace-queue .mail-search > .fui-Button { min-h
   body .app-provider .mail-view.workspace-queue .mail-folders { overflow: visible; display: block; padding: 12px; }
   .workspace-queue .mail-folders > .fui-Button { display: none; }
   .workspace-queue .mail-folder-select { display: block; width: 100%; }
-  .workspace-queue .mail-folder-select select { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 8px; font: inherit; color: var(--ws-text); background: var(--ws-surface-recessed, var(--ws-muted-surface)); }
+  .workspace-queue .mail-folder-select select { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: var(--ws-control-radius, 12px); font: inherit; color: var(--ws-text); background: var(--ws-surface-recessed, var(--ws-muted-surface)); }
   .workspace-queue .mail-folders .mail-muted { margin: 8px 0 0; font-size: 12px; line-height: 1.5; }
   body .app-provider .mail-view.workspace-queue :is(.mail-list, .mail-reader) { max-height: none; overflow: visible; }
   .workspace-queue .mail-list-scroll { overflow: visible; }

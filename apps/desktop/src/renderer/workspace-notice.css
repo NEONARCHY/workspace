@@ -14,7 +14,7 @@ html body .app-provider .workspace-notice[data-tone] {
   padding: 6px 12px;
   min-height: 40px;
   border: 1px solid var(--ws-line);
-  border-radius: var(--ws-control-radius, 8px);
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: var(--notice-fill);
   box-shadow: none;
@@ -65,7 +65,7 @@ html body .app-provider .workspace-notice[data-tone] .workspace-notice-actions >
   min-height: 30px;
   padding: 4px 8px;
   border: 1px solid var(--ws-line);
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: transparent;
   font: inherit;

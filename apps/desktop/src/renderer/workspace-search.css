@@ -47,7 +47,7 @@ html body .workspace-search .workspace-search-trigger {
   overflow: hidden;
   opacity: 0;
   border: 1px solid var(--ws-theme-line, #b5dde3);
-  border-radius: var(--ws-control-radius, 8px);
+  border-radius: 50%;
   background: var(--ws-surface, #fff);
   color: var(--ws-theme-ink-teal, #006779);
   transform: scale(.65);
@@ -75,7 +75,7 @@ html body .workspace-search.workspace-search .workspace-search-field {
   padding: 0 12px;
   border: 1px solid var(--search-border, var(--ws-theme-line, #b5dde3));
   background-color: var(--ws-theme-surface, #fff);
-  border-radius: var(--ws-control-radius, 8px);
+  border-radius: 999px;
 }
 html body .workspace-search .fui-Input__input { min-width: 0; text-overflow: ellipsis; }
 /* Keep the inner icon mounted so the text inset interpolates, never jumps. */

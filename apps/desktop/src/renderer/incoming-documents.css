@@ -97,7 +97,7 @@
 .incoming-result-form { display: grid; gap: 9px; }
 .incoming-result-form > button { justify-self: start; }
 .incoming-result-form label { font-size: 12px; font-weight: 600; }
-.incoming-result-form textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 12px; border: 1px solid var(--ws-line); border-radius: 8px; color: var(--ws-text); background: var(--ws-surface); font: inherit; min-height: 100px; }
+.incoming-result-form textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 12px; border: 1px solid var(--ws-line); border-radius: var(--ws-control-radius, 12px); color: var(--ws-text); background: var(--ws-surface); font: inherit; min-height: 100px; }
 .incoming-result-form textarea:focus-visible, .incoming-instruction summary:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 .incoming-advanced-action { border-top: 1px solid var(--ws-line); padding-top: 8px; }
 .fui-DialogSurface.incoming-text-preview { width: min(900px, calc(100vw - 32px)); max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); background: var(--ws-surface); color: var(--ws-text); }

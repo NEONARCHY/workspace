@@ -22,14 +22,14 @@
 .record-field-grid > label { display: grid; min-width: 0; gap: 7px; color: var(--ws-text); font-size: 13px; font-weight: 500; }
 .record-field-wide { grid-column: 1 / -1; }
 .record-field-grid :is(input, select, textarea) { width: 100%; min-width: 0; }
-.record-field-grid select { min-height: 36px; padding: 7px 10px; color: var(--ws-text); background: var(--ws-theme-surface, white); border: 1px solid var(--ws-control-line); border-radius: 8px; }
+.record-field-grid select { min-height: 36px; padding: 7px 10px; color: var(--ws-text); background: var(--ws-theme-surface, white); border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); }
 .record-field-grid .fui-Textarea textarea { min-height: 100px; }
 .task-composer .record-field-grid > label > :is(.fui-Input, .workspace-select, .person-picker-trigger, .ws-date-time-trigger) {
   box-sizing: border-box;
   width: 100%;
   height: 40px;
   min-height: 40px;
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
 }
 .task-composer .record-field-grid .workspace-select > .fui-Dropdown__button {
   height: 38px;
@@ -85,7 +85,7 @@
 .task-composer :is(input, textarea, select):not(.fui-Input__input):not(.fui-Textarea__textarea):not(.fui-Select__select):focus { border-color: var(--ws-theme-line-teal, #4fa9b8); box-shadow: 0 0 0 3px rgb(0 145 168 / 11%); outline: 0; }
 .task-composer button:active { transform: translateY(1px); }
 .task-composer-add-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; }
-.task-composer-add-row select { min-height: 36px; padding: 7px 10px; border: 1px solid var(--ws-control-line); border-radius: 8px; color: var(--ws-text); background: var(--ws-theme-surface, #fff); }
+.task-composer-add-row select { min-height: 36px; padding: 7px 10px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); color: var(--ws-text); background: var(--ws-theme-surface, #fff); }
 .task-composer-add-row.participant-add-row, .task-composer-add-row.dependency-add-row { grid-template-columns: minmax(160px, 1.2fr) minmax(150px, .8fr) auto; }
 .task-composer-empty { margin: 14px 0 0; color: var(--ws-muted); font-size: 12px; }
 .task-composer-chip-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-top: 14px; }
@@ -95,7 +95,7 @@
 .task-composer-person-info > :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-composer-person-chip strong { color: var(--ws-text); font-size: 12px; }
 .task-composer-person-chip small { color: var(--ws-muted); font-size: 12px; }
-.task-composer-person-chip > button, .task-composer-checklist button, .task-composer-dependencies button { display: grid; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; place-items: center; color: var(--ws-theme-muted, #53677b); background: transparent; cursor: pointer; }
+.task-composer-person-chip > button, .task-composer-checklist button, .task-composer-dependencies button { display: grid; width: 30px; height: 30px; padding: 0; border: 0; border-radius: var(--ws-control-radius, 12px); place-items: center; color: var(--ws-theme-muted, #53677b); background: transparent; cursor: pointer; }
 .task-composer-person-chip > button:hover, .task-composer-checklist button:hover, .task-composer-dependencies button:hover { color: var(--ws-theme-ink-danger, #a32138); background: var(--ws-theme-surface, #fcebed); }
 .task-team-builder { display: grid; gap: 18px; min-width: 0; }
 .task-team-lead { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 3px 11px; padding: 13px 16px; border-left: 3px solid var(--ws-turquoise); border-radius: 4px 8px 8px 4px; background: var(--ws-theme-surface, #f1f5f7); }
@@ -112,7 +112,7 @@
 .task-team-picker-toolbar { display: grid; gap: 10px; padding: 13px; border-bottom: 1px solid var(--ws-theme-line, #e6ecf0); }
 .task-team-picker-toolbar .fui-Input { width: 100%; min-width: 0; }
 .task-team-scopes { display: flex; gap: 4px; align-items: center; }
-.task-team-scopes button { min-height: 28px; padding: 5px 9px; border-radius: 8px; font-size: 12px; font-weight: 600; }
+.task-team-scopes button { min-height: 28px; padding: 5px 9px; border-radius: var(--ws-control-radius, 12px); font-size: 12px; font-weight: 600; }
 .task-team-scopes button[aria-pressed="true"] { color: var(--ws-link); background: var(--ws-theme-surface-soft, #e0f2f5); }
 .task-team-options { display: grid; align-content: start; max-height: 236px; min-height: 102px; overflow-y: auto; scrollbar-width: thin; }
 .task-team-option { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 58px; padding: 9px 13px; border: 0; border-bottom: 1px solid var(--ws-theme-line, #f1f5f7); color: var(--ws-text); background: var(--ws-theme-surface, #fff); text-align: left; cursor: pointer; }

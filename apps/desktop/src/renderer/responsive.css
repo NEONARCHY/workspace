@@ -13,7 +13,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--ws-theme-l
 .app-rail { min-height: 0; overflow: visible; }
 .app-rail > * { flex-shrink: 0; }
 .app-rail > .adaptive-rail-nav { flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.rail-toggle { display: grid; flex: none; width: 32px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: 8px; color: #d5dee5; background: transparent; cursor: pointer; }
+.rail-toggle { display: grid; flex: none; width: 32px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: var(--ws-control-radius, 12px); color: #d5dee5; background: transparent; cursor: pointer; }
 .rail-toggle:hover { background: #3c4f66; }
 .rail-toggle:focus-visible { outline-color: var(--ws-theme-line, #fff); }
 .workspace-logo { padding-inline: 0; gap: 8px; }
@@ -164,7 +164,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--ws-theme-l
 .recovery-card p { line-height: 1.6; }
 .recovery-card small { display: block; margin-top: 16px; color: var(--ws-theme-muted, #53677b); line-height: 1.5; }
 .recovery-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.recovery-actions button { min-height: 36px; padding: 8px 12px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: 8px; color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #f7f9fa); cursor: pointer; }
+.recovery-actions button { min-height: 36px; padding: 8px 12px; border: 1px solid var(--ws-theme-line, #b4c1cc); border-radius: var(--ws-control-radius, 12px); color: var(--ws-theme-ink, #293a55); background: var(--ws-theme-surface, #f7f9fa); cursor: pointer; }
 .recovery-actions button:first-child { color: #fff; border-color: var(--ws-theme-line-teal, #006779); background: #006779; }
 
 @container workspace (max-width: 1100px) {

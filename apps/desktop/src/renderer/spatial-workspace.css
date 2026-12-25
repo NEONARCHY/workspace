@@ -11,7 +11,7 @@
   --ws-text: var(--ws-theme-ink, #293a55);
   --ws-muted: var(--ws-theme-muted, #53677b);
   --ws-radius: 16px;
-  --ws-control-radius: 8px;
+  --ws-control-radius: 12px;
   /* Shared page rails. The outer rail follows the first Messenger pane;
      unboxed headings use the content rail so section changes do not jump. */
   --ws-view-edge: 4px;
@@ -72,7 +72,7 @@ body { background: var(--ws-canvas); }
 .release-history-content { display: grid; gap: 14px; padding-right: 6px; overflow-y: auto; scrollbar-gutter: stable; }
 .release-version-picker { position: sticky; z-index: 2; top: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 360px); align-items: center; gap: 16px; padding: 10px 12px; border: 1px solid var(--ws-line); border-radius: 12px; color: var(--ws-text); background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.94); box-shadow: var(--ws-shadow-lift); backdrop-filter: blur(12px); }
 .release-version-picker > span { font-size: 13px; font-weight: 600; }
-.app-provider .release-version-picker .workspace-select.workspace-select { width: 100%; min-height: 38px; border-radius: 8px; cursor: pointer; }
+.app-provider .release-version-picker .workspace-select.workspace-select { width: 100%; min-height: 38px; border-radius: var(--ws-control-radius, 12px); cursor: pointer; }
 .release-version-picker .fui-Dropdown__button { white-space: nowrap; }
 /* Fluent writes viewport height inline; cap this one long history menu so it stays anchored below the field. */
 .release-history-options.fui-Listbox { max-height: min(320px, calc(100vh - 80px)) !important; overflow-y: auto; scrollbar-width: thin; }
@@ -101,8 +101,8 @@ body { background: var(--ws-canvas); }
 .view-switch, .approval-board-filters, .task-tabs { gap: 4px; padding: 4px; border: 0; border-radius: 12px; background: rgb(var(--ws-theme-surface-rgb, 255 255 255) / 0.62); }
 .view-switch button, .approval-board-filters button { padding: 8px 14px; border-radius: 8px; }
 .view-switch button.active, .approval-board-filters button.active { color: var(--ws-text); background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-card); }
-.app-provider .fui-Button { border-radius: 8px; min-height: 36px; font-weight: 600; }
-.app-provider :is(.fui-Input,.fui-Textarea,.fui-Select) { border-radius: 8px; }
+.app-provider .fui-Button { border-radius: var(--ws-control-radius, 12px); min-height: 36px; font-weight: 600; }
+.app-provider :is(.fui-Input,.fui-Textarea,.fui-Select) { border-radius: var(--ws-control-radius, 12px); }
 .app-provider .fui-Button:active { transform: translateY(1px); }
 .app-provider :is(button,input,select,textarea):focus-visible { outline: 2px solid var(--ws-theme-line-teal, #0091a8); outline-offset: 3px; }
 
@@ -361,7 +361,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .account-panel > header { margin-bottom: 0; min-height: 86px; border: 0; background: var(--ws-theme-surface, #f7f9fa); }
 .account-panel > header h2 { font-size: 24px; font-weight: 600; }
 .account-section-nav { position: sticky; z-index: 2; top: 86px; display: flex; gap: 4px; padding: 4px 0 16px; background: var(--ws-theme-surface, #f7f9fa); overflow-x: auto; }
-.account-section-nav button { flex: none; border: 0; border-radius: 8px; padding: 9px 12px; background: var(--ws-theme-surface-soft, #e5f4ec); color: var(--ws-text); cursor: pointer; font-size: 12px; }
+.account-section-nav button { flex: none; border: 0; border-radius: var(--ws-control-radius, 12px); padding: 9px 12px; background: var(--ws-theme-surface-soft, #e5f4ec); color: var(--ws-text); cursor: pointer; font-size: 12px; }
 .account-section-nav button:hover { background: var(--ws-theme-wash-success, #e5f4ec); }
 .account-profile { border: 0; border-radius: 16px; padding: 20px; background: var(--ws-theme-surface-soft, #e5f4ec); }
 .account-section { scroll-margin-top: 145px; border: 0; border-radius: 16px; padding: 24px; box-shadow: var(--ws-shadow-card); }
@@ -384,7 +384,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .app-rail .navigation-edit-row > .rail-label { font-size: 13px; font-weight: 500; }
 .app-rail .navigation-edit-row .spatial-sort-grip { width: 28px; min-width: 28px; height: 30px; min-height: 30px; border-radius: 8px; cursor: grab; }
 .app-rail .navigation-edit-row .spatial-sort-grip:active { cursor: grabbing; }
-.app-rail .navigation-edit-actions button { min-height: 34px; border-radius: 8px; }
+.app-rail .navigation-edit-actions button { min-height: 34px; border-radius: var(--ws-control-radius, 12px); }
 .app-rail .navigation-edit-actions .navigation-save { min-height: 38px; border-color: #006779; color: #fff; background: #006779; }
 .spatial-sort-preview { padding: 12px; border: 1px solid var(--ws-theme-line, #fff); border-radius: 12px; background: var(--ws-theme-surface, #fff); box-shadow: var(--ws-shadow-lift); }
 .spatial-sort-preview .chat-more, .spatial-sort-preview > button:not(.chat-row) { display: none; }
@@ -409,9 +409,9 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .task-filterbar, .task-filters { background: transparent; border: 0; }
 .record-table td.record-title { background: transparent; }
 .record-open strong { font-size: 14px; font-weight: 600; }
-.record-field-grid input[type=datetime-local] { min-height: 36px; padding: 7px 10px; border: 1px solid var(--ws-control-line); border-radius: 8px; background: var(--ws-theme-surface, #fff); }
+.record-field-grid input[type=datetime-local] { min-height: 36px; padding: 7px 10px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface, #fff); }
 .task-composer .record-composer-summary .record-summary-card { background: transparent; border-radius: 0; box-shadow: none; }
-.person-picker-trigger { display: flex; align-items: center; gap: 9px; min-height: 42px; width: 100%; padding: 6px 10px; border: 1px solid var(--ws-control-line); border-radius: 8px; background: var(--ws-theme-surface, #fff); color: var(--ws-text); cursor: pointer; text-align: left; }
+.person-picker-trigger { display: flex; align-items: center; gap: 9px; min-height: 42px; width: 100%; padding: 6px 10px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); background: var(--ws-theme-surface, #fff); color: var(--ws-text); cursor: pointer; text-align: left; }
 .person-picker-value { display: inline-flex; align-items: center; gap: 11px; min-width: 0; }
 .person-picker-value > .fui-Avatar { flex: none; }
 .person-picker-value > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -423,7 +423,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .person-picker-search-row > button { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border: 0; border-radius: 8px; color: var(--ws-muted); background: var(--ws-theme-surface-soft, #f1f5f7); cursor: pointer; }
 .person-picker-search-row > button:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 .person-picker-list { box-sizing: border-box; max-height: min(320px,calc(100dvh - 120px)); min-width: 0; overflow-x: hidden; overflow-y: scroll; padding-top: 6px; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #b4c1cc #f1f5f7; }
-.person-picker-list > button { display: grid; grid-template-columns: 36px minmax(0, 1fr) 20px; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-width: 0; min-height: 51px; padding: 5px 7px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ws-text); text-align: left; cursor: pointer; }
+.person-picker-list > button { display: grid; grid-template-columns: 36px minmax(0, 1fr) 20px; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-width: 0; min-height: 51px; padding: 5px 7px; border: 1px solid transparent; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-text); text-align: left; cursor: pointer; }
 .person-picker-list > button > .fui-Avatar { flex: none; }
 .person-picker-list > button:hover { background: var(--ws-theme-surface, #f1f5f7); }
 .person-picker-list > button[aria-pressed=true] { border-color: rgb(var(--ws-theme-line-teal-rgb, 0 145 168) / 0.28); background: var(--ws-theme-wash-teal, #e0f2f5); }

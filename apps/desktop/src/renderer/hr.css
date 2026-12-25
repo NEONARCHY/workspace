@@ -41,7 +41,7 @@
 .hr-editor p { margin: 0; color: var(--ws-muted); line-height: 1.6; font-size: 13px; }
 .hr-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .hr-form-grid label { display: grid; min-width: 0; gap: 8px; color: var(--ws-muted); font-size: 13px; }
-.hr-form-grid input, .hr-form-grid textarea { box-sizing: border-box; width: 100%; min-height: 40px; padding: 10px 12px; border: 1px solid var(--ws-control-line); border-radius: 8px; font: inherit; background: var(--ws-surface); color: var(--ws-text); }
+.hr-form-grid input, .hr-form-grid textarea { box-sizing: border-box; width: 100%; min-height: 40px; padding: 10px 12px; border: 1px solid var(--ws-control-line); border-radius: var(--ws-control-radius, 12px); font: inherit; background: var(--ws-surface); color: var(--ws-text); }
 .hr-form-grid input:focus-visible, .hr-form-grid textarea:focus-visible { outline: 2px solid var(--ws-link); outline-offset: 2px; }
 .hr-form-grid textarea { min-height: 100px; resize: vertical; }
 .hr-reason { grid-column: 1 / -1; }

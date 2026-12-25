@@ -13,7 +13,7 @@
 .attachment-chips button.attachment-document {
   display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center;
   gap: 11px; min-width: 0; min-height: 56px; padding: 6px 10px;
-  border-radius: 8px; text-align: left;
+  border-radius: var(--ws-control-radius, 12px); text-align: left;
 }
 .attachment-chips .attachment-document > .attachment-document-icon {
   display: grid; place-items: center; width: 44px; height: 44px;

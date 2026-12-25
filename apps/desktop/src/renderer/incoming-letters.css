@@ -62,7 +62,7 @@
   min-height: 40px;
   padding: 8px 12px;
   border: 1px solid var(--ws-theme-line, #d5dee5);
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   background: var(--ws-theme-surface, #fff);
   color: var(--ws-theme-ink, #293a55);
   outline: none;
@@ -124,7 +124,7 @@
 .edo-incoming .workspace-select { min-width: 0; width: 100%; }
 .edo-incoming .workspace-select > button { text-align: left; justify-content: space-between; }
 
-.edo-incoming button:not(.edo-incoming-row) { min-height: 34px; padding: 6px 11px; border-radius: 8px; border: 1px solid var(--ws-theme-line, #b9d3ea); background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink, #293a55); cursor: pointer; }
+.edo-incoming button:not(.edo-incoming-row) { min-height: 34px; padding: 6px 11px; border-radius: var(--ws-control-radius, 12px); border: 1px solid var(--ws-theme-line, #b9d3ea); background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink, #293a55); cursor: pointer; }
 .edo-incoming button.edo-incoming-primary { background: #006779; border-color: var(--ws-theme-line, #293a55); color: #fff; }
 .edo-incoming button:disabled { opacity: .5; cursor: not-allowed; }
 .edo-incoming-actions { border-top: 1px solid var(--ws-theme-line, #e6ecf0); display: grid; gap: 10px; padding-top: 16px; }

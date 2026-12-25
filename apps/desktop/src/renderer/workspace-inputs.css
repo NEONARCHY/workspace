@@ -7,7 +7,7 @@
   min-height: 36px;
   padding: 7px 11px;
   border: 1px solid var(--ws-theme-line, #d5dee5);
-  border-radius: 8px;
+  border-radius: var(--ws-control-radius, 12px);
   background: var(--ws-theme-surface, #fff);
   color: var(--ws-theme-muted, #53677b);
   font: inherit;
@@ -36,7 +36,7 @@ html input.ws-date-time-required-proxy { position: absolute; width: 1px; height:
 }
 .ws-calendar-panel { width: 286px; padding: 16px; }
 .ws-calendar-panel header, .ws-time-panel header { display: flex; align-items: center; justify-content: space-between; min-height: 34px; }
-.ws-calendar-panel header button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--ws-theme-ink-blue, #53677b); cursor: pointer; }
+.ws-calendar-panel header button { display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-theme-ink-blue, #53677b); cursor: pointer; }
 .ws-calendar-panel header button:hover { background: var(--ws-theme-surface-soft, #f1f5f7); color: var(--ws-theme-ink-teal, #006779); }
 .ws-calendar-weekdays, .ws-calendar-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .ws-calendar-weekdays { margin-top: 9px; color: var(--ws-theme-muted, #53677b); font-size: 12px; text-align: center; }
@@ -54,7 +54,7 @@ html input.ws-date-time-required-proxy { position: absolute; width: 1px; height:
 .ws-time-panel { width: 190px; padding: 16px; border-left: 1px solid var(--ws-theme-line, #e6ecf0); background: var(--ws-theme-surface, #f7f9fa); }
 .ws-time-panel header > span:first-child { display: flex; align-items: center; gap: 6px; color: var(--ws-theme-ink, #293a55); font-weight: 700; }
 .ws-clock-mode { display: flex; padding: 2px; border-radius: 8px; background: var(--ws-theme-surface-soft, #e6ecf0); }
-.ws-clock-mode button, .ws-time-period button { min-width: 28px; padding: 4px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--ws-theme-muted, #53677b); font: inherit; font-size: 12px; cursor: pointer; }
+.ws-clock-mode button, .ws-time-period button { min-width: 28px; padding: 4px 6px; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-theme-muted, #53677b); font: inherit; font-size: 12px; cursor: pointer; }
 .ws-clock-mode button[aria-pressed="true"], .ws-time-period button[aria-pressed="true"] { background: var(--ws-theme-surface, #fff); color: var(--ws-theme-ink-teal, #006779); box-shadow: var(--ws-shadow-card); }
 .ws-time-wheels { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 10px; }
 .ws-time-dials { position: relative; display: flex; align-items: center; gap: 4px; }
@@ -70,7 +70,7 @@ html input.ws-date-time-required-proxy { position: absolute; width: 1px; height:
 .ws-time-separator { z-index: 1; color: var(--ws-theme-ink, #293a55); font-weight: 700; }
 .ws-time-period { z-index: 1; display: grid; gap: 4px; }
 .ws-date-time-actions { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--ws-theme-line, #e6ecf0); background: var(--ws-theme-surface, #fff); }
-.ws-date-time-actions button { padding: 7px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--ws-theme-muted, #53677b); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ws-date-time-actions button { padding: 7px 12px; border: 0; border-radius: var(--ws-control-radius, 12px); background: transparent; color: var(--ws-theme-muted, #53677b); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
 .ws-date-time-actions button.primary { background: #006779; color: #fff; }
 .ws-file-dropzone { position: relative; display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 90px; padding: 14px; border: 1px dashed var(--ws-theme-line, #b5dde3); border-radius: 12px; background: var(--ws-theme-surface, #f7f9fa); color: var(--ws-theme-ink, #293a55); cursor: pointer; transition: transform 160ms var(--ws-ease-spatial, ease), border-color 160ms ease, background-color 160ms ease; }
 .ws-file-dropzone.is-emphasized { border-color: var(--ws-theme-line-teal, #b5dde3); background: var(--ws-theme-surface-soft, #f1f5f7); }

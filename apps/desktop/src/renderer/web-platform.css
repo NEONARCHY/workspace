@@ -35,7 +35,7 @@
 .web-update-summary { color: var(--ws-theme-muted, #53677b); font-size: 13px; line-height: 1.5; }
 .web-update-warning { margin: 12px 0 0; color: var(--ws-theme-ink-warning, #7a5614); font-size: 12px; }
 .web-update-dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 28px 18px; border-top: 1px solid rgb(var(--ws-theme-line-teal-rgb, 78 115 124) / 0.1); background: rgb(var(--ws-theme-surface-rgb, 250 253 252) / 0.94); box-shadow: var(--ws-shadow-lift); }
-.web-update-dialog footer .fui-Button { min-height: 38px; border-radius: 8px; }
+.web-update-dialog footer .fui-Button { min-height: 38px; border-radius: var(--ws-control-radius, 12px); }
 
 @media (max-width: 640px) {
   .web-update-notice { right: 12px; bottom: 12px; }

@@ -8,7 +8,7 @@ body .app-provider .task-domain-tabs .fui-Tab:focus-visible { outline: 2px solid
   --ws-queue-space: 12px;
   --ws-queue-control: 44px;
   --ws-queue-button: 36px;
-  --ws-queue-radius: 8px;
+  --ws-queue-radius: 12px;
   --ws-section-header-height: 48px;
   --ws-section-header-padding: 4px;
   --ws2-process-section-gap: var(--ws-queue-space);
@@ -231,7 +231,7 @@ body .app-provider .notifications-view.workspace-queue {
   height: 100%; margin: 0; padding: 0; border-radius: 0;
 }
 body .app-provider .notifications-view.workspace-queue .notification-metrics { gap: 12px; padding: 12px 0 0; }
-body .app-provider .notifications-view.workspace-queue :is(.notification-metrics > button, .notification-progress-card) { gap: 12px; min-height: 76px; padding: 16px; border-radius: 12px; }
+body .app-provider .notifications-view.workspace-queue :is(.notification-metrics > button, .notification-progress-card) { gap: 12px; min-height: 64px; padding: 12px 16px; border-radius: 12px; }
 body .app-provider .notifications-view.workspace-queue .notification-metrics strong { font-size: 24px; font-variant-numeric: tabular-nums; }
 body .app-provider .notifications-view.workspace-queue .notification-metrics small { font-size: 12px; }
 body .app-provider .notifications-view.workspace-queue .notification-head-actions > .fui-Button { min-height: var(--ws-queue-control); justify-self: start; }
@@ -239,7 +239,11 @@ body .app-provider .notifications-view.workspace-queue .notification-layout { ga
 body .app-provider .notifications-view.workspace-queue :is(.notification-stream-shell, .notification-settings) { border-radius: 12px; }
 body .app-provider .notifications-view.workspace-queue :is(.notification-stream-toolbar, .notification-settings) { padding: 16px; }
 body .app-provider .notifications-view.workspace-queue .notification-stream { padding: 12px; }
-body .app-provider .notifications-view.workspace-queue .notification-row { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; min-height: 96px; padding: 16px; border-radius: 8px; }
+body .app-provider .notifications-view.workspace-queue .notification-row { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; min-height: 72px; padding: 12px 16px; border-radius: 12px; }
+@media (min-width: 1024px) { body .app-provider .notifications-view.workspace-queue .notification-row-tail { grid-auto-flow: column; align-items: center; align-self: center; } }
+/* "Подробнее" already stands beside the row; do not reserve a line for the hover hint. */
+body .app-provider .notifications-view.workspace-queue .notification-open-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (min-width: 1366px) { body .app-provider .approvals-view.workspace-queue .workspace-queue-toolbar { flex-wrap: nowrap; } }
 body .app-provider .notifications-view.workspace-queue .notification-row-meta > strong { font-size: 12px; text-transform: none; letter-spacing: normal; }
 body .app-provider .workspace-queue :is(.notification-kind-filters, .team-dash-filters) {
   display: flex; flex-wrap: nowrap; gap: 4px; min-height: var(--ws-queue-control);
@@ -247,7 +251,7 @@ body .app-provider .workspace-queue :is(.notification-kind-filters, .team-dash-f
 }
 body .app-provider .workspace-queue :is(.notification-kind-filters, .team-dash-filters) > button {
   flex: none; gap: 8px; height: var(--ws-queue-button); min-height: var(--ws-queue-button);
-  padding: 8px 12px; border-radius: 8px; font-size: 12px; line-height: 20px; white-space: nowrap;
+  padding: 8px 12px; border-radius: var(--ws-control-radius, 12px); font-size: 12px; line-height: 20px; white-space: nowrap;
 }
 
 body .app-provider .feed-view.workspace-queue { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 12px; width: 100%; max-width: none; margin: 0; padding: 0; }
@@ -342,7 +346,7 @@ body .app-provider .leave-view.workspace-queue:not([data-dialog-only]) > .leave-
   border-radius: var(--ws-queue-radius); background: var(--ws-surface); overflow-x: auto; scrollbar-width: thin;
 }
 body .app-provider .leave-view.workspace-queue:not([data-dialog-only]) > .leave-filters > button {
-  flex: none; min-height: var(--ws-queue-button); padding: 8px 12px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  flex: none; min-height: var(--ws-queue-button); padding: 8px 12px; border: 0; border-radius: var(--ws-control-radius, 12px); font-size: 12px; font-weight: 600; white-space: nowrap;
 }
 body .app-provider .leave-view.workspace-queue:not([data-dialog-only]) .leave-layout { gap: var(--ws-queue-space); }
 body .app-provider .leave-view.workspace-queue:not([data-dialog-only]) :is(.leave-list-area, .leave-detail) {
@@ -452,7 +456,7 @@ body .app-provider .members-view.workspace-queue .member-inspector { margin: 0; 
 body .app-provider .zoom-view.workspace-queue .zoom-buckets {
   flex: none; align-self: start; gap: 4px; min-height: var(--ws-queue-control); max-width: 100%; padding: 4px; margin: 0; border-radius: var(--ws-queue-radius); overflow-x: auto;
 }
-body .app-provider .zoom-view.workspace-queue .zoom-buckets > button { flex: none; min-height: var(--ws-queue-button); height: var(--ws-queue-button); padding: 8px 12px; border-radius: 8px; font-size: 12px; }
+body .app-provider .zoom-view.workspace-queue .zoom-buckets > button { flex: none; min-height: var(--ws-queue-button); height: var(--ws-queue-button); padding: 8px 12px; border-radius: var(--ws-control-radius, 12px); font-size: 12px; }
 body .app-provider .zoom-view.workspace-queue .zoom-split { flex: 1; min-height: 320px; margin: 0; gap: 12px; overflow: hidden; }
 body .app-provider .zoom-view.workspace-queue :is(.zoom-list, .zoom-side) { padding: 16px; border-radius: 12px; background: var(--ws-muted-surface); }
 body .app-provider .zoom-view.workspace-queue .zoom-row { grid-template-columns: 92px minmax(0, 1fr); gap: 8px 12px; padding: 16px; border-radius: var(--ws-queue-radius); transform: none; transition: background-color 150ms var(--ws-ease); }
@@ -721,7 +725,7 @@ body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-panel 
 body .app-provider .monthly-reports-page.workspace-queue :is(.monthly-reports-period, .monthly-reports-review-heading) { gap: 12px 24px; }
 body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-content :is(.fui-Button, .workspace-select) { min-height: 44px; }
 body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-attachments { border: 0; padding: 16px; background: var(--ws-muted-surface); }
-html:root body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-content .fui-Textarea { min-height: 96px; border: 0; border-radius: 8px; background: var(--ws-muted-surface); }
+html:root body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-content .fui-Textarea { min-height: 96px; border: 0; border-radius: var(--ws-control-radius, 12px); background: var(--ws-muted-surface); }
 html:root body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-content .fui-Textarea:focus-within { outline: 2px solid var(--ws-link); outline-offset: -2px; }
 body .app-provider .monthly-reports-page.workspace-queue .monthly-reports-history { margin-top: 12px; padding-top: 12px; }
 body .app-provider .tasks-view.workspace-queue.efficiency-mode,
