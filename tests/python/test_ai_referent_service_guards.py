@@ -952,9 +952,15 @@ async def test_sign_only_approval_queues_signature_without_number_or_delivery(mo
     monkeypatch.setattr(letters, "_event", AsyncMock())
     monkeypatch.setattr(letters, "notify_letter", AsyncMock())
     monkeypatch.setattr(letters, "_response", AsyncMock(return_value=object()))
+    request = AIReferentActionRequest(action="approve", expectedRevision=2)
+    with pytest.raises(letters.AIReferentServiceError) as blocked:
+        await letters.act_on_letter(
+            connection, user, letter_id, request, allow_signature_approval=False,
+        )
+    assert blocked.value.status_code == 403
+    assert all(isinstance(call.args[0], Select) for call in connection.execute.call_args_list)
     await letters.act_on_letter(
-        connection, user, letter_id,
-        AIReferentActionRequest(action="approve", expectedRevision=2),
+        connection, user, letter_id, request,
     )
     reserve.assert_not_awaited()
     statements = [call.args[0] for call in connection.execute.call_args_list]

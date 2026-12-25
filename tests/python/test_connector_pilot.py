@@ -9,15 +9,17 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pydantic import SecretStr
+from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import make_url
@@ -26,6 +28,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from yuksalish_api.ai_referent_incoming_access import rules as incoming_rules
 from yuksalish_api.auth import load_authenticated_user, require_user
 from yuksalish_api.auth_service import encrypt_totp_secret, generate_totp, hash_password
+from yuksalish_api.connector import pilot, signature_preview
 from yuksalish_api.connector.app import create_connector_app
 from yuksalish_api.connector.config import ConnectorSettings, PilotSettings
 from yuksalish_api.connector.contracts import (
@@ -50,6 +53,7 @@ from yuksalish_api.connector.tables import (
 )
 from yuksalish_api.events import WorkspaceEventBus
 from yuksalish_api.grant_tables import grant_requests
+from yuksalish_api.object_storage import InMemoryObjectStorage
 from yuksalish_api.repository import _task_access_row
 from yuksalish_api.routers.workspace import router as workspace_router
 from yuksalish_api.tables import (
@@ -1058,6 +1062,111 @@ def test_mcp_opt_in_modules_share_live_workspace_visibility():
                 }
                 denied = await session.call_tool("list_payment_requests", {})
                 assert denied.isError and "permission_denied" in str(denied.content)
+
+    asyncio.run(run())
+
+
+def test_mcp_signature_original_requires_separate_consent_and_current_assignment(monkeypatch):
+    async def run():
+        content = b"synthetic DOCX contents"
+        storage = InMemoryObjectStorage()
+        await storage.put("fixture/signature-docx", content, "application/octet-stream")
+        monkeypatch.setattr(pilot, "InMemoryObjectStorage", lambda: storage)
+        pdf = BytesIO()
+        canvas = Canvas(pdf)
+        for page in (1, 2):
+            canvas.drawString(40, 600, f"Original page {page}")
+            canvas.showPage()
+        canvas.save()
+
+        async def convert(_settings, _name, original):
+            assert original == content
+            return Response(pdf.getvalue())
+
+        async def render_page(_pdf, page):
+            return jpeg if page == 2 else b"\xff\xd8first-page"
+
+        jpeg = b"\xff\xd8second-page"
+        monkeypatch.setattr(signature_preview, "render_word_pdf", convert)
+        monkeypatch.setattr(signature_preview, "page_image", render_page)
+        async with scenario(remote=True) as (_, client, settings, people, names, _, _, engine):
+            letter, attachment = uuid4(), uuid4()
+            now = datetime.now(UTC)
+            async with engine.begin() as c:
+                await c.execute(insert(module_access_rules).values(
+                    id=uuid4(), subject_type="user", subject_key=str(people["employee"]),
+                    module_key="ai_referent", permissions={"view": True, "approve": True},
+                    created_at=now, updated_at=now,
+                ))
+                await c.execute(insert(ai_referent_letters).values(
+                    id=letter, subject="Synthetic approval", recipient_organization="",
+                    recipient_address="", note="", route="exat", source="workspace",
+                    workflow_kind="sign_only", status="pending_review", revision=2,
+                    created_by_user_id=people["manager"], reviewer_user_id=people["employee"],
+                    created_at=now, updated_at=now,
+                ))
+                await c.execute(insert(attachments).values(
+                    id=attachment, owner_type="ai_referent_letter", owner_id=letter,
+                    file_name="original.docx", content_type="application/octet-stream",
+                    byte_size=len(content), sha256=hashlib.sha256(content).hexdigest(),
+                    document_role="primary", storage_key="fixture/signature-docx",
+                    uploaded_by_user_id=people["manager"], created_at=now,
+                ))
+            try:
+                args = {"letterId": str(letter), "expectedRevision": 2, "page": 2}
+                for permitted in (False, True):
+                    scopes = ["workspace.identity.read", "workspace.referent.signatures.read"]
+                    if permitted:
+                        scopes.append(signature_preview.SCOPE)
+                    token, _ = await grant(client, settings, names["employee"], scopes, "mcp")
+                    client.headers["Authorization"] = "Bearer " + token["access_token"]
+                    async with (
+                        streamable_http_client(settings.resource("mcp"), http_client=client) as (
+                            reader, writer, _,
+                        ),
+                        ClientSession(reader, writer) as session,
+                    ):
+                        await session.initialize()
+                        tools = (await session.list_tools()).tools
+                        names_to_tools = {tool.name: tool for tool in tools}
+                        view = await session.call_tool(signature_preview.TOOL_NAME, args)
+                        if not permitted:
+                            assert signature_preview.TOOL_NAME not in names_to_tools
+                            assert view.isError and "insufficient_scope" in str(view.content)
+                            assert not (await session.list_resources()).resources
+                            continue
+                        assert names_to_tools[signature_preview.TOOL_NAME].meta["ui"] == {
+                            "resourceUri": signature_preview.UI_URI,
+                        }
+                        [resource] = (await session.list_resources()).resources
+                        assert str(resource.uri) == signature_preview.UI_URI
+                        [html] = (await session.read_resource(resource.uri)).contents
+                        assert html.mimeType == signature_preview.UI_MIME
+                        assert "ui/notifications/tool-result" in html.text
+                        assert not view.isError and view.structuredContent["pageCount"] == 2
+                        assert view.structuredContent["text"].strip() == "Original page 2"
+                        assert base64.b64decode(view.meta["pageJpeg"]) == jpeg
+                        assert "pageJpeg" not in view.structuredContent
+                        assert "fixture/signature-docx" not in str(view)
+                        stale = await session.call_tool(
+                            signature_preview.TOOL_NAME, {**args, "expectedRevision": 1},
+                        )
+                        assert stale.isError and "workspace_409" in str(stale.content)
+                        async with engine.begin() as c:
+                            assert await c.scalar(select(ai_referent_letters.c.status).where(
+                                ai_referent_letters.c.id == letter,
+                            )) == "pending_review"
+                            await c.execute(update(ai_referent_letters).where(
+                                ai_referent_letters.c.id == letter,
+                            ).values(reviewer_user_id=people["manager"]))
+                        denied = await session.call_tool(signature_preview.TOOL_NAME, args)
+                        assert denied.isError and "workspace_404" in str(denied.content)
+            finally:
+                async with engine.begin() as c:
+                    await c.execute(delete(attachments).where(attachments.c.id == attachment))
+                    await c.execute(delete(ai_referent_letters).where(
+                        ai_referent_letters.c.id == letter,
+                    ))
 
     asyncio.run(run())
 

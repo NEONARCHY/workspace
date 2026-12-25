@@ -211,6 +211,7 @@ def test_existing_domain_approval_denial_is_not_bypassed(monkeypatch):
         asyncio.run(letters.act(ctx, params))
     assert error.value.status_code == 403
     assert domain.await_args.args[3].expected_revision == 8
+    assert domain.await_args.kwargs["allow_signature_approval"] is False
     assert not ctx.events
 
 

@@ -296,6 +296,7 @@
         "workspace.projects.read",
         "workspace.referent.read",
         "workspace.referent.signatures.read",
+        "workspace.referent.signatures.content.read",
         "workspace.messenger.read",
         "workspace.trips.read",
         "workspace.leaves.read",

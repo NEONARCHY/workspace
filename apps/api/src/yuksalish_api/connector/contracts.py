@@ -57,6 +57,9 @@ ACTION_SCOPES = {
     "workspace.calendar.write": "Создавать и изменять события, отвечать на приглашения",
 }
 EXTRA_READ_SCOPES = {
+    "workspace.referent.signatures.content.read": (
+        "Передавать оригинал назначенного мне письма в Claude для просмотра"
+    ),
     "workspace.referent.signatures.read": "Видеть и открывать назначенные мне письма на подпись",
     "workspace.people.read": "Искать сотрудников по имени для выбора исполнителя или адресата",
     "workspace.files.read": "Читать файлы доступных мне задач и проектов",
