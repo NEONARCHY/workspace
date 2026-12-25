@@ -13,8 +13,10 @@
   --ws-rail-focus: #006779;
   --ws-rail-count: #f1f5f7;
   --ws-rail-count-ink: #3c4f66;
-  --ws-rail-badge: #fcebed;
-  --ws-rail-badge-ink: #a32138;
+  --ws-rail-badge: #37667b;
+  --ws-rail-badge-ink: #ffffff;
+  --ws-rail-badge-active: var(--ws-rail-badge);
+  --ws-rail-badge-active-ink: var(--ws-rail-badge-ink);
 }
 /* Default: a muted blue-teal with light labels; the open section is a white pill. */
 .sidebar-palette[data-sidebar-theme="pastel"] {
@@ -29,6 +31,10 @@
   --ws-rail-focus: #ffffff;
   --ws-rail-count: #2f596c;
   --ws-rail-count-ink: #ffffff;
+  --ws-rail-badge: #ffffff;
+  --ws-rail-badge-ink: #244b5d;
+  --ws-rail-badge-active: #37667b;
+  --ws-rail-badge-active-ink: #ffffff;
 }
 .sidebar-palette[data-sidebar-theme="dark"] {
   --ws-rail-bg: #1b2940;
@@ -44,6 +50,8 @@
   --ws-rail-focus: #b5dde3;
   --ws-rail-count: #3c4f66;
   --ws-rail-count-ink: #ffffff;
+  --ws-rail-badge: #b5dde3;
+  --ws-rail-badge-ink: #1b2940;
 }
 .app-shell .app-rail.sidebar-palette,
 .rail-more-drawer.sidebar-palette,
@@ -86,9 +94,13 @@
 }
 .sidebar-palette .rail-action.active .rail-icon { color: var(--ws-rail-selected-icon); }
 .sidebar-palette .rail-action.active .rail-ai-chevron { color: var(--ws-rail-selected-icon); }
-.sidebar-palette :is(.rail-badge, .rail-action.active .rail-badge) {
+.sidebar-palette .rail-badge {
   color: var(--ws-rail-badge-ink);
   background: var(--ws-rail-badge);
+}
+.sidebar-palette .rail-action.active .rail-badge {
+  color: var(--ws-rail-badge-active-ink);
+  background: var(--ws-rail-badge-active);
 }
 .sidebar-palette .rail-more-count {
   color: var(--ws-rail-count-ink);

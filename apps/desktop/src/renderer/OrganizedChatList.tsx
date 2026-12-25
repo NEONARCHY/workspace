@@ -3,7 +3,7 @@ import { WorkspaceNotice } from "./WorkspaceNotice";
 import { SpatialSort, SpatialSortItem } from "./SpatialSort";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TransitionEvent } from "react";
 import type { ChatMessage, ChatSummary, PersonalChatAction, PersonalPreferences, WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts";
-import { Badge, Button, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
+import { Button, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { Input } from "./WorkspaceInput";
 import { Add24Regular, Airplane20Regular, Archive20Regular, ArrowDown20Regular, ArrowUp20Regular, Delete20Regular, Folder20Regular, MoreHorizontal20Regular, Pin16Filled, Pin20Regular, PinOff20Regular, Search24Regular, SignOut20Regular, TaskListSquareLtr24Regular } from "@fluentui/react-icons";
@@ -246,7 +246,7 @@ export function OrganizedChatList({ token, chats, messages, messageHistoryPaged 
                   <span className="chat-row-copy">
                     <span className="chat-row-line"><strong translate="no">{chat.title}</strong><span className="chat-row-meta">{pinned && <Pin16Filled aria-label="Закреплённый чат" className="chat-pin-indicator" />}<time>{chat.time}</time></span></span>
                     <span className="chat-row-line preview-line"><span translate="no">{chat.preview}</span>
-                      {chat.unread > 0 && <Badge appearance="filled" color="brand" size="small">{chat.unread}</Badge>}
+                      {chat.unread > 0 && <span className="chat-unread-count">{chat.unread > 99 ? "99+" : chat.unread}</span>}
                     </span>
                   </span>
                 </button>

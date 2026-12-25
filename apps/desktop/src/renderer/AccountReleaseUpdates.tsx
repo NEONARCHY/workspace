@@ -74,10 +74,10 @@ export function AccountReleaseUpdates({ token, entries: suppliedEntries, deferre
   };
 
   return <>
-    {loadError && !deferred && !dismissed && !candidate ? <aside className="release-read-check-error"><WorkspaceNotice tone="warning" role="status">
-      {loadError}<Button size="small" onClick={() => setReload(value => value + 1)}>Повторить проверку</Button>
-      <Button size="small" onClick={() => setDismissed(true)}>Позже</Button>
-    </WorkspaceNotice></aside> : null}
+    {loadError && !deferred && !dismissed && !candidate ? <aside className="release-read-check-error"><WorkspaceNotice tone="warning" role="status" className="is-floating" actions={<>
+      <Button size="small" onClick={() => setReload(value => value + 1)}>Повторить проверку</Button>
+      <Button size="small" appearance="subtle" onClick={() => setDismissed(true)}>Позже</Button>
+    </>}>{loadError}</WorkspaceNotice></aside> : null}
     <ReleaseHistoryDialog open={candidate && !blocked} onOpenChange={open => { if (!open) setDismissed(true); }}
       entries={unread} currentVersion={entries[0]?.version}
       previousVersion={reads ? latestReadReleaseVersion(entries, reads.readEntryIds) : undefined}

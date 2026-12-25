@@ -103,6 +103,7 @@ import {
   Trophy24Regular,
   TaskListSquareLtr24Regular,
   Video24Regular,
+  Dismiss16Regular,
 } from "@fluentui/react-icons";
 
 import { YuksalishAssistant } from "./YuksalishAssistant";
@@ -2526,7 +2527,7 @@ export function App() {
 
           {backgroundError || readOnly ? <div className="workspace-feedback-stack">
           <WorkspaceSubscriptionNotice />
-          {backgroundError ? <WorkspaceNotice tone="warning" className="workspace-feedback" role="alert" actions={<><Button size="small" onClick={() => void refreshWorkspace(session.accessToken).catch(reportError)}>Обновить данные</Button><Button size="small" appearance="subtle" aria-label="Закрыть сообщение об ошибке" onClick={() => setBackgroundError("")}>×</Button></>}>
+          {backgroundError ? <WorkspaceNotice tone="warning" className="workspace-feedback" role="alert" actions={<><Button size="small" onClick={() => void refreshWorkspace(session.accessToken).catch(reportError)}>Обновить данные</Button><Button size="small" appearance="subtle" aria-label="Закрыть сообщение об ошибке" icon={<Dismiss16Regular />} onClick={() => setBackgroundError("")} /></>}>
             <span>{backgroundError}</span>
           </WorkspaceNotice> : null}
           </div> : null}

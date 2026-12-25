@@ -40,7 +40,7 @@ html:root body .sidebar-palette .rail-icon { width: 24px; height: 24px; }
 html:root body .sidebar-palette .rail-icon svg { width: 20px; height: 20px; }
 html:root body .sidebar-palette .rail-label { display: block; font-size: 14px; line-height: 20px; font-weight: 500; letter-spacing: 0; }
 html:root body .sidebar-palette .rail-action.active .rail-label { font-weight: 600; }
-html:root body .sidebar-palette :is(.rail-badge, .rail-more-count) { min-width: 20px; height: 20px; padding: 0 6px; border: 0; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 20px; font-variant-numeric: tabular-nums; text-align: center; }
+html:root body .sidebar-palette :is(.rail-badge, .rail-more-count) { min-width: 20px; height: 20px; padding: 0 6px; border: 0; border-radius: 999px; font-size: 12px; font-weight: 600; line-height: 20px; font-variant-numeric: tabular-nums; text-align: center; }
 
 html:root body .sidebar-palette .rail-group-label { flex: none; display: flex; align-items: flex-end; height: 28px; padding: 0 12px 4px; color: var(--ws-rail-muted); font-size: 12px; font-weight: 500; line-height: 16px; }
 html:root body .sidebar-palette .rail-ai-trigger { grid-template-columns: 24px minmax(0, 1fr) 18px; }
