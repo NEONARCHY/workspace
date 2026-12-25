@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChatMessage, ChatMessagePage, ChatMessagePreview, WorkspaceAttachment } from "@yuksalish/contracts";
+import { shareUnchanged } from "./share-unchanged";
 import { ApiHttpError, loadChatMessagePage, type ChatMessagePageOptions } from "./workspace-api";
 
 export const MESSAGE_HISTORY_PAGE_SIZE = 15;
@@ -10,10 +11,21 @@ type Command =
   | { kind: Direction | "latest" | "refresh" }
   | { kind: "around"; id: string; fallback?: boolean };
 
-type WindowChange = Direction | "latest" | "around" | "refresh" | "initial" | "confirm" | "remove" | "reset";
-type HistoryScope = { active: boolean; paged: boolean; token: string; chatId: string; query: string; pinned: boolean };
+type WindowChange = Direction | "latest" | "around" | "refresh" | "initial" | "restore" | "confirm" | "remove" | "reset";
+type HistoryScope = { active: boolean; paged: boolean; chatId: string; query: string; pinned: boolean };
 type StoredWindow = { scope: HistoryScope; page: ChatMessagePage; change: WindowChange; serial: number };
 type RequestState = { scope: HistoryScope; command: Command; error?: string };
+
+// The last ordinary window of recently opened chats, in memory only. Reopening a
+// chat paints it at once and reconciles with the server; sign-out clears it.
+const RECENT_WINDOWS = 12;
+const recentWindows = new Map<string, ChatMessagePage>();
+export function clearRecentMessageWindows(): void { recentWindows.clear(); }
+function rememberWindow(key: string, page: ChatMessagePage): void {
+  recentWindows.delete(key);
+  recentWindows.set(key, page);
+  if (recentWindows.size > RECENT_WINDOWS) recentWindows.delete(recentWindows.keys().next().value!);
+}
 
 const emptyPage: ChatMessagePage = { messages: [], attachments: [], pins: [], replyPreviews: [], hasOlder: false, hasNewer: false };
 
@@ -110,7 +122,7 @@ async function refreshedWindow(
 
 export function useMessageHistoryWindow({
   token, chatId, active, paged, query, pinned, revision, getInitialTarget, sourceMessages,
-  sourceAttachments, editingId, onBeforeChange,
+  sourceAttachments, editingId, onBeforeChange, recentKey, preferRecent = true,
 }: {
   token: string;
   chatId: string;
@@ -124,8 +136,12 @@ export function useMessageHistoryWindow({
   sourceAttachments: readonly WorkspaceAttachment[];
   editingId?: string;
   onBeforeChange: (change: WindowChange, ids: ReadonlySet<string>) => void;
+  /** Identifies this reader's chat among recently opened windows. */
+  recentKey?: string;
+  /** Unread chats must wait for a complete page before placing their divider. */
+  preferRecent?: boolean;
 }) {
-  const scope = useMemo(() => ({ active, paged, token, chatId, query, pinned }), [active, paged, token, chatId, query, pinned]);
+  const scope = useMemo(() => ({ active, paged, chatId, query, pinned }), [active, paged, chatId, query, pinned]);
   const [stored, setStored] = useState<StoredWindow>();
   const [requestState, setRequestState] = useState<RequestState>();
   const [previousScope, setPreviousScope] = useState(scope);
@@ -141,8 +157,17 @@ export function useMessageHistoryWindow({
   [active, chatId, editingId, legacyEndId, paged, pinned, query, sourceAttachments, sourceMessages]);
   const lifecycle = useRef<{ scope: HistoryScope; controller?: AbortController; command?: Command; stored?: StoredWindow } | undefined>(undefined);
   const serial = useRef(0);
-  const callbacks = useRef({ getInitialTarget, onBeforeChange });
-  useLayoutEffect(() => { callbacks.current = { getInitialTarget, onBeforeChange }; }, [getInitialTarget, onBeforeChange]);
+  const callbacks = useRef({ getInitialTarget, onBeforeChange, recentKey, preferRecent });
+  useLayoutEffect(() => { callbacks.current = { getInitialTarget, onBeforeChange, recentKey, preferRecent }; },
+    [getInitialTarget, onBeforeChange, recentKey, preferRecent]);
+  // A silent session renewal is the same reader: it must not reset the open chat.
+  const currentToken = useRef(token);
+  const commit = useCallback((session: NonNullable<typeof lifecycle.current>, page: ChatMessagePage, change: WindowChange) => {
+    callbacks.current.onBeforeChange(change, new Set(page.messages.map(message => message.id)));
+    session.stored = { scope: session.scope, page, serial: ++serial.current, change };
+    setStored(session.stored);
+    if (callbacks.current.recentKey && !session.scope.pinned && !session.scope.query) rememberWindow(callbacks.current.recentKey, page);
+  }, []);
 
   const run = useCallback((command: Command, replaceRunning = false) => {
     const session = lifecycle.current;
@@ -155,8 +180,8 @@ export function useMessageHistoryWindow({
     session.controller = controller;
     session.command = command;
     setRequestState({ scope, command });
-    const { token, chatId, pinned, query } = scope;
-    const request = (options?: ChatMessagePageOptions) => loadChatMessagePage(token, chatId,
+    const { chatId, pinned, query } = scope;
+    const request = (options?: ChatMessagePageOptions) => loadChatMessagePage(currentToken.current, chatId,
       { limit: MESSAGE_HISTORY_PAGE_SIZE, pinned, query: query || undefined, ...options }, controller.signal);
     void (async () => {
       try {
@@ -184,20 +209,19 @@ export function useMessageHistoryWindow({
           }
         }
         if (controller.signal.aborted || session.controller !== controller) return;
-        if (command.kind === "refresh" && current && JSON.stringify(next) === JSON.stringify(current.page)) {
+        next = shareUnchanged(current?.page, next);
+        if (command.kind === "refresh" && next === current?.page) {
           setRequestState(undefined);
           return;
         }
-        const change = !current && command.kind === "latest" ? "initial" : command.kind;
-        callbacks.current.onBeforeChange(change, new Set(next.messages.map(message => message.id)));
-        session.stored = { scope, page: next, serial: ++serial.current, change };
-        setStored(session.stored);
+        commit(session, next, !current && command.kind === "latest" ? "initial" : command.kind);
         setRequestState(undefined);
       } catch (error) {
         if (controller.signal.aborted || session.controller !== controller) return;
         if (error instanceof ApiHttpError && (error.status === 403 || (error.status === 404 && command.kind !== "around"))) {
           session.stored = undefined;
           setStored(undefined);
+          if (callbacks.current.recentKey) recentWindows.delete(callbacks.current.recentKey);
         }
         const missingTarget = error instanceof ApiHttpError && error.status === 404 && command.kind === "around";
         setRequestState({ scope, command, error: missingTarget ? "Сообщение больше недоступно" : "Не удалось загрузить сообщения" });
@@ -206,7 +230,13 @@ export function useMessageHistoryWindow({
       }
     })();
     return true;
-  }, [active, paged, scope]);
+  }, [active, paged, scope, commit]);
+  useLayoutEffect(() => {
+    if (currentToken.current === token) return;
+    currentToken.current = token;
+    const session = lifecycle.current;
+    if (session?.controller && session.command) run(session.command, true);
+  }, [token, run]);
 
   const syncValue = revision ?? sourceMessages;
   const lastSync = useRef(syncValue);
@@ -216,15 +246,20 @@ export function useMessageHistoryWindow({
     callbacks.current.onBeforeChange("reset", new Set());
     lastSync.current = latestSync.current;
     if (!active || !paged) return;
-    const session = { scope };
+    const session: NonNullable<typeof lifecycle.current> = { scope };
     lifecycle.current = session;
     const target = callbacks.current.getInitialTarget?.();
-    run(target ? { kind: "around", ...target } : { kind: "latest" });
+    const recent = callbacks.current.recentKey && callbacks.current.preferRecent && !scope.pinned && !scope.query
+      ? recentWindows.get(callbacks.current.recentKey) : undefined;
+    if (recent && (target ? target.fallback && recent.messages.some(message => message.id === target.id) : !recent.hasNewer)) {
+      commit(session, recent, "restore");
+      run({ kind: "refresh" });
+    } else run(target ? { kind: "around", ...target } : { kind: "latest" });
     return () => {
       lifecycle.current?.controller?.abort();
       lifecycle.current = undefined;
     };
-  }, [active, paged, run, scope]);
+  }, [active, paged, run, scope, commit]);
   const pending = requestState?.scope === scope ? requestState : undefined;
   const state = stored?.scope === scope ? stored : undefined;
   useEffect(() => {
@@ -278,11 +313,9 @@ export function useMessageHistoryWindow({
     const previews = evictedReply ? [...page.replyPreviews, messageExcerpt(evictedReply, page.attachments)] : page.replyPreviews;
     const next = retainedPage(retained, page.attachments, page.pins, previews,
       page.hasOlder || rows.length > retained.length, false);
-    callbacks.current.onBeforeChange("confirm", new Set(retained.map(item => item.id)));
-    session.stored = { scope, page: next, serial: ++serial.current, change: "confirm" };
-    setStored(session.stored);
+    commit(session, next, "confirm");
     if (needsRefresh) run({ kind: "refresh" });
-  }, [run, scope]);
+  }, [run, scope, commit]);
   const remove = useCallback((id: string) => {
     const session = lifecycle.current;
     const current = session?.stored;
@@ -293,10 +326,8 @@ export function useMessageHistoryWindow({
     const page = current.page;
     const remaining = retainedPage(page.messages.filter(message => message.id !== id), page.attachments,
       page.pins.filter(message => message.id !== id), page.replyPreviews.filter(message => message.id !== id), page.hasOlder, page.hasNewer);
-    callbacks.current.onBeforeChange("remove", new Set(remaining.messages.map(message => message.id)));
-    session.stored = { scope, page: remaining, serial: ++serial.current, change: "remove" };
-    setStored(session.stored);
-  }, [scope]);
+    commit(session, remaining, "remove");
+  }, [scope, commit]);
   return {
     page: active ? paged ? state?.page ?? emptyPage : legacyPage : emptyPage,
     serial: paged ? state?.serial : legacyPosition?.scope === scope ? legacyPosition.serial : undefined,

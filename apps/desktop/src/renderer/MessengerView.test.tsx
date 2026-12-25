@@ -1588,10 +1588,12 @@ describe("Private messenger", () => {
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     const defaults = renderMessenger().props;
     cleanup();
+    let acknowledge: (() => void) | undefined;
     function Harness() {
       const [messages, setMessages] = useState<readonly ChatMessage[]>(initialMessages);
       return <FluentProvider theme={webLightTheme}><MessengerView {...defaults} messages={messages}
         onSendMessage={async (chatId, body) => {
+          await new Promise<void>(resolve => { acknowledge = resolve; });
           const message: ChatMessage = { id: "blur-message", chatId, authorId: "aziza", body, time: "12:00" };
           setMessages(current => [...current, message]);
           return message;
@@ -1600,11 +1602,19 @@ describe("Private messenger", () => {
     render(<Harness />);
     changeField(screen.getByLabelText("Новое сообщение"), { target: { value: "Плавное появление" } });
     fireEvent.click(screen.getByRole("button", { name: "Отправить сообщение" }));
+    // The bubble is on screen before the server answers and says so.
+    const pending = document.querySelector("[data-message-pending]")!;
+    expect(pending).toHaveTextContent("Плавное появление");
+    expect(within(pending as HTMLElement).getByRole("img", { name: "Сообщение отправляется" })).toBeInTheDocument();
+    expect(pending.querySelector('[data-text-animation="enter"]')).not.toBeNull();
+    await waitFor(() => expect(acknowledge).toBeDefined());
+    await act(async () => acknowledge?.());
     await waitFor(() => expect(document.querySelector('[data-message-id="blur-message"]')).not.toBeNull());
+    expect(document.querySelector("[data-message-pending]")).toBeNull();
     const message = document.querySelector('[data-message-id="blur-message"]')!;
     expect(message.parentElement).not.toHaveAttribute("hidden");
     expect(message).not.toHaveAttribute("aria-hidden", "true");
-    expect(message.querySelector('[data-text-animation="enter"]')).not.toBeNull();
+    expect(message.querySelector('[data-text-animation="enter"]')).toBeNull();
     expect(document.querySelector('[data-text-animation="exit"]')).not.toBeNull();
     expect(document.querySelector(".message-reveal-canvas, .message-vanish-canvas")).toBeNull();
     await waitFor(() => expect(document.querySelector(".composer-send-text")).toBeNull(), { timeout: 2500 });
@@ -2293,7 +2303,7 @@ describe("paged conversation history", () => {
     await waitFor(() => expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []));
   });
 
-  it.each(["stayed", "hidden", "scrolled"])("follows a confirmed send only in its original visible history (%s)", async (viewport) => {
+  it.each(["stayed", "hidden", "scrolled"])("goes to the live end when a message is sent and leaves the reader alone after that (%s)", async (viewport) => {
     const confirmed: ChatMessage = { ...synthetic[104]!, id: "confirmed-send", authorId: "aziza", body: "Сообщение из старой истории" };
     const page = (messages: readonly ChatMessage[], hasNewer = false) => ({
       messages, attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer,
@@ -2323,23 +2333,46 @@ describe("paged conversation history", () => {
     if (viewport === "hidden") {
       view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
     }
-    if (viewport === "scrolled") pane()!.scrollTop = 40;
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(request.mock.calls.at(-1)?.[2]).toEqual({ limit: 15, pinned: false, query: undefined });
+    if (viewport === "scrolled") {
+      await waitFor(() => expect(pane()?.querySelector('[data-message-id="paging-104"]')).toBeInTheDocument());
+      Object.defineProperty(pane()!, "scrollHeight", { configurable: true, value: 2000 });
+      pane()!.scrollTop = 40;
+      fireEvent.scroll(pane()!);
+    }
     await act(async () => acknowledge?.(confirmed));
 
     if (viewport === "hidden") {
       expect(pane()).toHaveAttribute("data-message-window-size", "0");
-      expect(request).toHaveBeenCalledTimes(3);
+      expect(request).toHaveBeenCalledTimes(4);
       return;
     }
     if (viewport === "scrolled") {
       expect(pane()?.scrollTop).toBe(40);
-      expect(request).toHaveBeenCalledTimes(3);
+      expect(request.mock.calls.filter(([, , options]) => !options?.before && !options?.after)).toHaveLength(2);
       return;
     }
     await waitFor(() => expect(pane()?.querySelector('[data-message-id="confirmed-send"]')).toBeInTheDocument());
     expect(pane()).toHaveAttribute("data-message-window-size", "15");
     expect(request).toHaveBeenCalledTimes(4);
-    expect(request.mock.calls.at(-1)?.[2]).toEqual({ limit: 15, pinned: false, query: undefined });
+    expect(pane()?.querySelector("[data-message-pending]")).toBeNull();
+  });
+
+  it("returns a failed send to the composer and removes its pending bubble", async () => {
+    vi.mocked(loadChatMessagePage).mockResolvedValue({
+      messages: synthetic.slice(90), attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer: false,
+    });
+    const view = renderMessenger({ messageHistoryPaged: true, messages: [], focusChatId: "finance",
+      onSendMessage: vi.fn().mockRejectedValue(new Error("Сервер недоступен")) });
+    await waitFor(() => expect(view.container.querySelector('[data-message-id="paging-104"]')).toBeInTheDocument());
+    const editor = within(view.container).getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: "Не дойдёт" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    expect(view.container.querySelector("[data-message-pending]")).toHaveTextContent("Не дойдёт");
+    await waitFor(() => expect(view.container.querySelector("[data-message-pending]")).toBeNull());
+    expect(editor).toHaveTextContent("Не дойдёт");
+    expect(within(view.container).getByText("Сервер недоступен")).toBeInTheDocument();
   });
 
   it("shows a confirmed text send at the live end before history refreshes", async () => {
@@ -2362,6 +2395,7 @@ describe("paged conversation history", () => {
   it("opens the first unread outside the latest page even after the receipt clears", async () => {
     const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
     const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const content = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(2000);
     let complete: (() => void) | undefined;
     try {
       const chats = [{ ...initialChats[0]!, unread: 80, firstUnreadMessageId: "paging-25" }];
@@ -2378,6 +2412,6 @@ describe("paged conversation history", () => {
       const divider = screen.getByRole("separator", { name: "Непрочитанные сообщения" });
       expect(divider.closest("[data-message-row-id]")).toHaveAttribute("data-message-row-id", "paging-25");
       expect(request).toHaveBeenCalledTimes(1);
-    } finally { rects.mockRestore(); height.mockRestore(); }
+    } finally { rects.mockRestore(); height.mockRestore(); content.mockRestore(); }
   });
 });

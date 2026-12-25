@@ -26,7 +26,7 @@ export function captureMessageAnchor(pane: HTMLElement, retainedIds?: ReadonlySe
   const bounds = pane.getBoundingClientRect();
   let partial: MessageScrollAnchor | undefined;
   let nearest: MessageScrollAnchor | undefined;
-  for (const row of pane.querySelectorAll<HTMLElement>("[data-message-row-id]")) {
+  for (const row of pane.querySelectorAll<HTMLElement>("[data-message-row-id]:not([data-message-pending])")) {
     const id = row.dataset.messageRowId;
     if (!id || (retainedIds && !retainedIds.has(id))) continue;
     const rect = messageAnchorElement(row).getBoundingClientRect();

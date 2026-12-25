@@ -28,3 +28,9 @@
   background: var(--ws-theme-surface, var(--ws-surface));
   color: var(--ws-text, currentColor);
 }
+
+/* A sent message is on screen at once; the clock becomes a tick when the server confirms. */
+.messenger-view .message.is-pending .message-meta { white-space: nowrap; }
+.messenger-view .message.is-pending .message-delivery { display: inline-flex; align-items: center; }
+.messenger-view .message-pending-file { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.messenger-view .message-pending-file > svg { flex: none; width: 18px; height: 18px; }

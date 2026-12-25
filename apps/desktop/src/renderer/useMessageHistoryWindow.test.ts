@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage, ChatMessagePage, ChatMessagePreview, WorkspaceAttachment } from "@yuksalish/contracts";
 import { ApiHttpError, loadChatMessagePage, type ChatMessagePageOptions } from "./workspace-api";
 import type * as WorkspaceApi from "./workspace-api";
-import { MESSAGE_HISTORY_PAGE_SIZE, MESSAGE_HISTORY_WINDOW_SIZE, useMessageHistoryWindow } from "./useMessageHistoryWindow";
+import { MESSAGE_HISTORY_PAGE_SIZE, MESSAGE_HISTORY_WINDOW_SIZE, clearRecentMessageWindows, useMessageHistoryWindow } from "./useMessageHistoryWindow";
 
 vi.mock("./workspace-api", async importOriginal => ({
   ...await importOriginal<typeof WorkspaceApi>(),
@@ -176,6 +176,34 @@ describe("bounded chat history", () => {
     expect(result.current.requestKind).toBeUndefined();
     expect(result.current.page).toBe(page);
     expect(result.current.serial).toBe(serial);
+  });
+
+  it("keeps the open window through a silent session renewal", async () => {
+    const { result, rerender } = openHistory();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const page = result.current.page;
+    rerender({ ...defaults, token: "renewed" });
+    expect(result.current.page).toBe(page);
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.navigate({ kind: "older" }); });
+    expect(request.mock.calls.at(-1)?.[0]).toBe("renewed");
+  });
+
+  it("repaints a recently opened chat at once, reconciles it and forgets it on sign-out", async () => {
+    clearRecentMessageWindows();
+    const open = () => renderHook(() => useMessageHistoryWindow({
+      ...defaults, paged: true, sourceMessages, sourceAttachments, onBeforeChange: vi.fn(), recentKey: "me:dialog",
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.ready).toBe(true));
+    first.unmount();
+    const again = open();
+    expect(again.result.current.page.messages).toHaveLength(15);
+    expect(again.result.current.change).toBe("restore");
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    again.unmount();
+    clearRecentMessageWindows();
+    expect(open().result.current.ready).toBe(false);
   });
 
   it("refreshes deletions inside an older window without replacing it with recent history", async () => {
