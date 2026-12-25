@@ -181,6 +181,7 @@ _SCOPE_TITLES = {
     "workspace.calendar.events.read": "Общий календарь",
     "workspace.people.read": "Сотрудники",
     "workspace.tasks.write": "Задачи",
+    "workspace.tasks.deadlines.write": "Сроки задач",
     "workspace.payments.write": "Оплаты",
     "workspace.messenger.write": "Сообщения",
     "workspace.absences.write": "Отсутствия",

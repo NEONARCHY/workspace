@@ -304,6 +304,7 @@
         "workspace.files.read",
         "workspace.files.upload",
         "workspace.tasks.write",
+        "workspace.tasks.deadlines.write",
         "workspace.payments.write",
         "workspace.messenger.write",
         "workspace.absences.write",
