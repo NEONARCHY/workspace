@@ -1,5 +1,5 @@
 /* Workday is the daily primary action: quiet material, one glint per interaction. */
-.app-provider .workday-action { --workday-action-fill: #006779; }
+.app-provider .workday-action { --workday-action-fill: var(--ws-panel-teal); }
 html:root body .app-provider :is(.workday-control, .workday-control-popover) .workday-action.fui-Button {
   position: relative; isolation: isolate; overflow: hidden; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -39,13 +39,13 @@ html:root body .app-provider .workday-action:is(:disabled, [aria-disabled="true"
 /* A filled play/stop disc makes the former text action recognisable in the icon bar. */
 .app-provider .workspace-topbar .workday-control-glyph {
   display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%;
-  background: #006779; color: #fff; transition: background-color 160ms ease-out;
+  background: var(--ws-panel-teal); color: #fff; transition: background-color 160ms ease-out;
 }
 .app-provider .workspace-topbar .workday-control-glyph > svg { width: 22px; height: 22px; }
 .app-provider .workspace-topbar [data-action="finish"] > .workday-control-glyph { background: var(--ws-button-surface, var(--ws-navy, #293a55)); }
 .app-provider .workspace-topbar :is([data-action="away"], [data-action="loading"]) > .workday-control-glyph { background: var(--ws-muted-surface); color: var(--ws-muted); }
 @media (hover: hover) {
-  .app-provider .workspace-topbar .workday-control-mobile-trigger:hover > .workday-control-glyph { background: #006779; }
+  .app-provider .workspace-topbar .workday-control-mobile-trigger:hover > .workday-control-glyph { background: var(--ws-panel-teal-hover); }
   .app-provider .workspace-topbar .workday-control-mobile-trigger[data-action="finish"]:hover > .workday-control-glyph { background: var(--ws-button-hover, #3c4f66); }
 }
 @media (prefers-reduced-motion: reduce) {

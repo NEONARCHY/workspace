@@ -40,6 +40,11 @@ it.each(["pastel", "white", "dark"])("keeps small navigation text and icons AA-r
   for (const endpoint of ends)
     expect(contrast(palette.focus!, color(endpoint))).toBeGreaterThanOrEqual(3);
   expect(contrast(palette["badge-ink"]!, color(palette.badge!))).toBeGreaterThanOrEqual(4.5);
+  if (theme === "pastel") {
+    // On the white open section the counter turns over, or it would vanish.
+    expect(contrast(palette["badge-active-ink"]!, color(palette["badge-active"]!))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(palette["badge-active"]!, color(palette.selected!))).toBeGreaterThanOrEqual(3);
+  }
   expect(contrast(palette["count-ink"]!, color(palette.count!))).toBeGreaterThanOrEqual(4.5);
 });
 

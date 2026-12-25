@@ -4,6 +4,9 @@
 @font-face { font-family: Inter; src: url('./assets/fonts/InterVariable.woff2') format('woff2'); font-weight: 100 900; font-style: normal; font-display: swap; }
 @font-face { font-family: Inter; src: url('./assets/fonts/InterVariable-Italic.woff2') format('woff2'); font-weight: 100 900; font-style: italic; font-display: swap; }
 :root {
+  /* The panel teal: the start-of-day button and every counter of new items. */
+  --ws-panel-teal: #37667b; --ws-panel-teal-hover: #2f596c;
+  --ws-count-fill: var(--ws-panel-teal); --ws-count-ink: #ffffff;
   --ws-navy: #293a55; --ws-turquoise: #0091a8; --ws-link: var(--ws-theme-ink-teal, #006779);
   --ws-canvas: var(--ws-theme-surface, #f1f5f7); --ws-surface: var(--ws-theme-surface, #fff); --ws-muted-surface: #f7f9fa;
   --ws-selected: var(--ws-theme-wash-teal, #e0f2f5); --ws-text: var(--ws-theme-ink, #293a55); --ws-muted: var(--ws-theme-muted, #53677b);

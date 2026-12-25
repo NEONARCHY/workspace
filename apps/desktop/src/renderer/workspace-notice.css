@@ -2,47 +2,69 @@
 html body .app-provider .workspace-notice[data-tone] {
   --notice-ink: var(--ws-link);
   --notice-fill: var(--ws-muted-surface);
+  --notice-wash: var(--ws-theme-wash-teal, #e0f2f5);
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 32px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex: none;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
   margin-block: 8px;
-  padding: 6px 12px;
-  min-height: 40px;
-  border: 1px solid var(--ws-line);
+  padding: 10px 12px;
+  min-height: 52px;
+  border: 0;
   border-radius: var(--ws-control-radius, 12px);
   color: var(--ws-text);
   background: var(--notice-fill);
   box-shadow: none;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   text-align: start;
   overflow-wrap: anywhere;
 }
 html body .app-provider .workspace-notice[data-tone][data-has-actions] {
-  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
 }
 html body .app-provider .workspace-notice[data-tone="success"] {
   --notice-ink: var(--ws-theme-ink-success, #246f52);
+  --notice-wash: var(--ws-theme-wash-success, #e5f4ec);
   --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone="warning"] {
   --notice-ink: var(--ws-theme-ink-warning, #7a5614);
+  --notice-wash: var(--ws-theme-wash-warning, #fdf3dd);
   --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone="error"] {
   --notice-ink: var(--ws-theme-ink-danger, #a32138);
+  --notice-wash: var(--ws-theme-wash-danger, #fcebed);
   --notice-fill: color-mix(in srgb, var(--notice-ink) 7%, var(--ws-surface));
 }
 html body .app-provider .workspace-notice[data-tone] > .workspace-notice-icon {
-  width: 20px;
-  height: 20px;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 50%;
   color: var(--notice-ink);
+  background: var(--notice-wash);
 }
+/* Over the page itself a notice is a raised card; inside panels it stays a quiet tint. */
+html body .app-provider .workspace-notice[data-tone]:is(.workspace-feedback, .is-floating) {
+  --notice-fill: var(--ws-surface-raised, var(--ws-surface));
+}
+html body .app-provider .workspace-notice[data-tone].is-floating {
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: start;
+  margin: 0;
+  padding: 14px;
+  border-radius: 16px;
+  box-shadow: var(--ws-shadow-float);
+}
+html body .app-provider .workspace-notice[data-tone].is-floating > .workspace-notice-content { align-self: center; }
+html body .app-provider .workspace-notice[data-tone].is-floating > .workspace-notice-actions { grid-column: 2; justify-content: flex-start; }
 html body .app-provider .workspace-notice[data-tone] > .workspace-notice-content { min-width: 0; }
 html body .app-provider .workspace-notice[data-tone] > .workspace-notice-content > p { margin: 0; }
 html body .app-provider .workspace-notice[data-tone] > .workspace-notice-content > strong,
@@ -81,14 +103,11 @@ html body .app-provider .trip-view > .workspace-notice { margin: 0 4px 10px; }
 @media (forced-colors: none) {
   html[data-color-theme="dark"] body .app-provider .workspace-notice[data-tone] {
     --notice-fill: color-mix(in srgb, var(--notice-ink) 3%, var(--ws-surface));
-    border-color: transparent;
-    background: linear-gradient(var(--notice-fill), var(--notice-fill)) padding-box,
-      var(--ws-satin-sheen) top center / 80% 1px no-repeat border-box,
-      var(--ws-satin-edge) border-box;
+    background: var(--notice-fill);
   }
 }
 @media (max-width: 600px) {
-  html body .app-provider .workspace-notice[data-tone][data-has-actions] { grid-template-columns: 20px minmax(0, 1fr); }
+  html body .app-provider .workspace-notice[data-tone][data-has-actions] { grid-template-columns: 32px minmax(0, 1fr); }
   html body .app-provider .workspace-notice[data-tone] > .workspace-notice-actions {
     grid-column: 2;
     justify-content: flex-start;
@@ -99,7 +118,7 @@ html body .app-provider .trip-view > .workspace-notice { margin: 0 4px 10px; }
   html body .app-provider .workspace-notice[data-tone] {
     color: CanvasText;
     background: Canvas;
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
   }
-  html body .app-provider .workspace-notice[data-tone] > .workspace-notice-icon { color: CanvasText; }
+  html body .app-provider .workspace-notice[data-tone] > .workspace-notice-icon { color: CanvasText; background: transparent; }
 }

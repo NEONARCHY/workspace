@@ -61,6 +61,7 @@ import {
   PeopleTeam24Regular,
   ChevronLeft20Regular,
   Color24Regular,
+  Open24Regular,
   Dismiss24Regular,
   Mic24Regular,
   MoreHorizontal20Regular,
@@ -1321,7 +1322,7 @@ function Conversation({
             </PopoverSurface>
           </Popover>
           {!embedded ? <>
-          {chat.contextId && (chat.contextType === "task" || chat.contextType === "project" || chat.contextType === "project_hub" || chat.contextType === "trip" || chat.contextType === "grant") ? <Button appearance="secondary" onClick={() => onOpenContext?.(chat.contextType as "task" | "project" | "project_hub" | "trip" | "grant", chat.contextId!)}>
+          {chat.contextId && (chat.contextType === "task" || chat.contextType === "project" || chat.contextType === "project_hub" || chat.contextType === "trip" || chat.contextType === "grant") ? <Button appearance="secondary" icon={<Open24Regular />} onClick={() => onOpenContext?.(chat.contextType as "task" | "project" | "project_hub" | "trip" | "grant", chat.contextId!)}>
             {chat.contextType === "task" ? "Открыть задачу" : chat.contextType === "trip" ? "Открыть поездку" : chat.contextType === "grant" ? "Открыть грант" : "Открыть проект"}
           </Button> : null}
           {onCreateCalendarEventFromChat ? <Button
@@ -1333,8 +1334,8 @@ function Conversation({
           >
             Мероприятие
           </Button> : null}
-          <Button {...restoreFocusTarget} icon={<PeopleTeam24Regular />} onClick={onManage}>
-            {chat.kind === "group" ? "Участники и права" : "Участники"}
+          <Button {...restoreFocusTarget} icon={<PeopleTeam24Regular />} aria-label={chat.kind === "group" ? "Участники и права" : undefined} onClick={onManage}>
+            Участники
           </Button>
           </> : null}
         </BrowserChatActions>

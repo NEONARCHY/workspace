@@ -84,8 +84,9 @@ body .project-hub-task-card.selected,
 body .task-row.selected { box-shadow: none; }
 body .project-hub-funding-card.selected,
 body .team-dash-person.selected { box-shadow: var(--ws-shadow-lift); }
+/* A pale tint is the page's own tone here, so the chosen card takes the panel colour. */
 body .notifications-view .notification-metrics > button.active {
-  background: var(--ws-selected);
+  background: var(--ws-panel-teal);
   box-shadow: var(--ws-shadow-lift);
 }
 body .department-tree-list button.selected,
@@ -94,6 +95,8 @@ body .trip-list-item.selected,
 body .record-table tbody tr:is([aria-selected="true"], .selected),
 body .record-table .record-row.selected td:first-child,
 body .eff-table tbody tr.selected { box-shadow: none; }
+
+body .notifications-view .notification-metrics > button.active :is(strong, b, small) { color: #ffffff; }
 
 @media (forced-colors: active) {
   body :is(.kanban-card, .calendar-event-pill, .calendar-agenda-card,
@@ -113,4 +116,5 @@ body .eff-table tbody tr.selected { box-shadow: none; }
     background-color: Canvas;
   }
   body .notifications-view .notification-metrics > button.active { background-image: none; background-color: Canvas; }
+  body .notifications-view .notification-metrics > button.active :is(strong, b, small) { color: CanvasText; }
 }

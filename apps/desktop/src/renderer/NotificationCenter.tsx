@@ -54,6 +54,8 @@ interface NotificationCenterProps {
   readonly onAbsenceAction?: (request: AbsenceRequest, action: AbsenceAction) => void | Promise<void>;
 }
 
+// Two to four need their own word: "2 события", not "2 событий".
+const pluralRules = new Intl.PluralRules("ru");
 const kindLabels: Record<NotificationKind, string> = {
   message: "Мессенджер",
   task: "Задачи",
@@ -243,7 +245,7 @@ export function NotificationCenter({
           <div className="notification-stream-toolbar">
             <div>
               <strong>{filter === "attention" ? "Очередь решений" : filter === "unread" ? "Непрочитанное" : "Все события"}</strong>
-              <span>{visible.length} {visible.length === 1 ? "событие" : "событий"}</span>
+              <span>{visible.length} {{ one: "событие", few: "события" }[pluralRules.select(visible.length) as "one"] ?? "событий"}</span>
             </div>
             <SlidingSegmented className="notification-kind-filters" role="group" aria-label="Фильтр по разделу">
               <button type="button" aria-pressed={kindFilter === "all"} onClick={() => setKindFilter("all")}>Все разделы</button>
