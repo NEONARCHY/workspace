@@ -2115,6 +2115,27 @@ describe("Private messenger", () => {
     revokeObjectURL.mockRestore();
   });
 
+  it.each([
+    { rights: {}, add: false, remove: false },
+    { rights: { canAddMembers: true }, add: true, remove: false },
+    { rights: { canAddMembers: true, canRemoveMembers: true }, add: true, remove: true },
+  ])("offers people management in a task chat by server rights: $rights", async ({ rights, add, remove }) => {
+    const chatActions = actions();
+    const chat: ChatSummary = { ...initialChats[0]!, kind: "task", contextType: "task", contextId: "task-1", ...rights,
+      members: [{ ...initialChats[1]!.members[0]!, userId: "aziza", role: "owner" }, { ...initialChats[1]!.members[1]!, userId: "baxtiyor" }] };
+    vi.mocked(chatActions.add).mockResolvedValue(chat);
+    render(<FluentProvider theme={webLightTheme}>
+      <ChatManagement token="access-token" chat={chat} currentUserId="dilshod" people={people} actions={chatActions} onClose={vi.fn()} onCreated={vi.fn()} />
+    </FluentProvider>);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryAllByRole("button", { name: "Исключить" })).toHaveLength(remove ? 2 : 0);
+    expect(dialog.queryByRole("button", { name: "Добавить выбранных" }) !== null).toBe(add);
+    if (!add) return;
+    fireEvent.click(dialog.getByRole("button", { name: "Малика Нурова" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Добавить выбранных" }));
+    await waitFor(() => expect(chatActions.add).toHaveBeenCalledWith(chat.id, ["malika"], false));
+  });
+
   it("keeps a failed group form available for retry", async () => {
     const chatActions = actions();
     vi.mocked(chatActions.create).mockRejectedValue(

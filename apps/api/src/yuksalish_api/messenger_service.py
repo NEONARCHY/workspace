@@ -90,6 +90,7 @@ CONTEXT_LEADERSHIP_PERMISSIONS = ChatPermissions(
     upload_files=True,
     manage_messages=True,
 )
+OBJECT_CHAT_CONTEXTS = ("project", "project_hub", "trip", "task", "grant")
 TASK_CHAT_READER_PERMISSIONS = ChatPermissions(send_messages=False, upload_files=False)
 REACTION_EMOJIS = (
     "👍", "😄", "❤️", "🤝", "👏", "💔", "😔", "🔥", "👎", "🥳", "🤔", "🤯", "😱", "😡",
@@ -127,9 +128,26 @@ def can_edit_chat_avatar(chat: Record, member: Record, user_id: UUID) -> bool:
     )
 
 
+def is_workspace_admin(user: AuthenticatedUser) -> bool:
+    return user.role in {"admin", "superadmin"}
+
+
+def object_chat_rights(
+    chat: Record, member: Record, user: AuthenticatedUser,
+) -> tuple[bool, bool]:
+    """May add, may remove people in the chat made for a task, project, trip or grant."""
+    if chat["context_type"] not in OBJECT_CHAT_CONTEXTS:
+        return False, False
+    admin = is_workspace_admin(user)
+    creator = chat["created_by_user_id"] == user.id or member["member_role"] == "owner"
+    return admin or creator, admin
+
+
 def leadership_chat_contexts(user: AuthenticatedUser) -> tuple[str, ...]:
     """Keep bootstrap visibility aligned with direct chat and attachment access."""
-    if user.role in {"admin", "superadmin"} or is_executive_leader(user.job_title):
+    if is_workspace_admin(user):
+        return OBJECT_CHAT_CONTEXTS
+    if is_executive_leader(user.job_title):
         return ("project", "project_hub", "trip", "task")
     return ("task",) if is_task_chat_leader(user.job_title) else ()
 
@@ -183,7 +201,8 @@ async def chat_access(
     ) is not None)
     if chat is None or member is None or left_context:
         raise WorkspaceRepositoryError(404, "Чат недоступен")
-    if chat["context_type"] == "grant":
+    # Someone added by hand reads this chat only, never the grant itself.
+    if chat["context_type"] == "grant" and not member.get("added_manually"):
         from .grant_service import access_grant
 
         await access_grant(connection, user, chat["context_id"], participant_only=True)
@@ -367,6 +386,7 @@ async def chat_summary(
         else "Приглашение на Zoom" if latest.get("zoom_meeting_id")
         else latest["body"]
     )
+    can_add, can_remove = object_chat_rights(chat, membership, user)
     return ChatSummaryResponse(
         id=str(chat_id),
         title=title,
@@ -378,6 +398,8 @@ async def chat_summary(
         context_id=str(chat["context_id"]) if chat["context_id"] else None,
         owner_id=next((str(m["user_id"]) for m in members if m["member_role"] == "owner"), None),
         can_leave=await can_leave_chat(connection, chat, user.id),
+        can_add_members=can_add,
+        can_remove_members=can_remove,
         can_delete=(
             chat["context_type"] is None
             and chat["kind"] in {"direct", "group"}
@@ -577,12 +599,22 @@ async def add_chat_members(
     payload: AddChatMembersRequest,
 ) -> ChatSummaryResponse:
     chat, member = await chat_access(connection, user, chat_id, lock=True)
-    require_group(chat)
-    if not member_permissions(member).invite_members:
+    managed = chat["context_type"] in OBJECT_CHAT_CONTEXTS
+    if not managed:
+        require_group(chat)
+    if not (
+        object_chat_rights(chat, member, user)[0] if managed
+        else member_permissions(member).invite_members
+    ):
         raise WorkspaceRepositoryError(403, "Нет права добавлять участников")
     ids = set(payload.member_ids)
     await active_people(connection, ids)
     joined_at = datetime.now(UTC)
+    if managed:
+        # An invitation outweighs an earlier exit or removal from this chat.
+        await connection.execute(delete(chat_dismissals).where(
+            chat_dismissals.c.chat_id == chat_id, chat_dismissals.c.user_id.in_(ids),
+        ))
     await connection.execute(
         pg_insert(chat_members)
         .values(
@@ -593,6 +625,7 @@ async def add_chat_members(
                     "member_role": "member",
                     "permissions": ChatPermissions().model_dump(),
                     "joined_at": joined_at,
+                    "added_manually": managed,
                     "history_visible_from": None if payload.show_history else joined_at,
                 }
                 for person_id in sorted(ids)
@@ -657,8 +690,11 @@ async def remove_chat_member(
 ) -> None:
     # Match object edits' lock order (object, then chat), including reopening a
     # completed project concurrently with a queued leave.
-    preview, _ = await chat_access(connection, user, chat_id)
-    if preview["context_type"] is not None and (
+    preview, viewer = await chat_access(connection, user, chat_id)
+    removed_by_admin = (
+        member_id != user.id and object_chat_rights(preview, viewer, user)[1]
+    )
+    if preview["context_type"] is not None and not removed_by_admin and (
         member_id != user.id or not await context_chat_finished(connection, preview, lock=True)
     ):
         raise WorkspaceRepositoryError(
@@ -667,10 +703,11 @@ async def remove_chat_member(
     chat, actor = await chat_access(connection, user, chat_id, lock=True)
     managed = chat["context_type"] is not None
     if managed:
-        if not await can_leave_chat(connection, chat, user.id):
+        if not removed_by_admin and not await can_leave_chat(connection, chat, user.id):
             raise WorkspaceRepositoryError(409, "Выход из этого чата недоступен")
+        # Keeps the next edit of the object from bringing this person back.
         await connection.execute(pg_insert(chat_dismissals).values(
-            chat_id=chat_id, user_id=user.id, dismissed_at=datetime.now(UTC),
+            chat_id=chat_id, user_id=member_id, dismissed_at=datetime.now(UTC),
         ).on_conflict_do_nothing())
     else:
         require_group(chat)
@@ -705,7 +742,7 @@ async def remove_chat_member(
         )
         if next_owner_id is None:
             raise WorkspaceRepositoryError(409, "Нет участников для передачи владения")
-    if member_id != user.id and (
+    if member_id != user.id and not removed_by_admin and (
         not member_permissions(actor).manage_members
         or (target["member_role"] == "moderator" and actor["member_role"] != "owner")
     ):
@@ -780,7 +817,7 @@ async def remove_chat_member(
             change_reason="system",
             created_at=occurred_at,
         ))
-        await connection.execute(insert(message_receipts), [
+        receipts = [
             {
                 "message_id": event_id,
                 "user_id": recipient,
@@ -789,7 +826,10 @@ async def remove_chat_member(
             }
             for recipient in recipients
             if target_user_id is None or recipient == target_user_id
-        ])
+        ]
+        # An admin may remove the last person from the chat of a task or project.
+        if receipts:
+            await connection.execute(insert(message_receipts), receipts)
     await connection.execute(
         update(chats).where(chats.c.id == chat_id).values(updated_at=datetime.now(UTC))
     )
@@ -1299,18 +1339,19 @@ async def send_chat_message(
         .scalars()
         .all()
     )
-    await connection.execute(
-        insert(message_receipts),
-        [
-            {
-                "message_id": row["id"],
-                "user_id": recipient,
-                "delivered_at": now,
-                "read_at": now if recipient == user.id else None,
-            }
-            for recipient in recipients
-        ],
-    )
+    if recipients:
+        await connection.execute(
+            insert(message_receipts),
+            [
+                {
+                    "message_id": row["id"],
+                    "user_id": recipient,
+                    "delivered_at": now,
+                    "read_at": now if recipient == user.id else None,
+                }
+                for recipient in recipients
+            ],
+        )
     await connection.execute(update(chats).where(chats.c.id == chat_id).values(updated_at=now))
     if chat["kind"] == "direct" and chat["context_type"] is None:
         await connection.execute(delete(chat_dismissals).where(

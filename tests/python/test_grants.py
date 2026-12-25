@@ -44,6 +44,7 @@ from yuksalish_api.tables import (
     users,
     workspace_notifications,
 )
+from yuksalish_api.workspace_schemas import AddChatMembersRequest
 
 
 def test_imports_submitted_history_atomically_without_new_workflow_or_duplicates():
@@ -570,6 +571,20 @@ def test_settings_snapshots_edit_membership_and_attachment_privacy():
                 await validate_attachment_owner(
                     connection, outsider, "grant", grant_id, write=False
                 )
+            with pytest.raises(WorkspaceRepositoryError):
+                await messenger_service.chat_access(connection, outsider, UUID(grant.chat_id))
+            # A person invited to the conversation still cannot open the grant.
+            await messenger_service.add_chat_members(
+                connection, author, UUID(grant.chat_id),
+                AddChatMembersRequest(member_ids=[outsider.id]),
+            )
+            await messenger_service.chat_access(connection, outsider, UUID(grant.chat_id))
+            invited = await load_workspace(connection, outsider)
+            assert any(chat.id == grant.chat_id for chat in invited.chats)
+            assert not await grant_service.list_grants(connection, outsider)
+            await messenger_service.remove_chat_member(
+                connection, admin, UUID(grant.chat_id), outsider.id,
+            )
             with pytest.raises(WorkspaceRepositoryError):
                 await messenger_service.chat_access(connection, outsider, UUID(grant.chat_id))
             settings = await grant_service.get_settings(connection, admin)

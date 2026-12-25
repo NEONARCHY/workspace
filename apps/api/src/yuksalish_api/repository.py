@@ -2502,7 +2502,10 @@ async def _sync_notifications_for_user(
     if not notification_rights.get("grants", {}).get("view", False):
         accessible_chat_ids = accessible_chat_ids.join(
             chats, chats.c.id == chat_members.c.chat_id,
-        ).where(or_(chats.c.context_type.is_(None), chats.c.context_type != "grant"))
+        ).where(or_(
+            chats.c.context_type.is_(None), chats.c.context_type != "grant",
+            chat_members.c.added_manually.is_(True),
+        ))
 
     unread_message_rows = (
         (
@@ -3373,7 +3376,10 @@ def _workspace_visible_chat_ids(
         )),
     )
     if not can_view_grants:
-        chat_ids = chat_ids.where(chats.c.context_type.is_distinct_from("grant"))
+        chat_ids = chat_ids.where(or_(
+            chats.c.context_type.is_distinct_from("grant"),
+            chats.c.id.in_(member_chat_ids.where(chat_members.c.added_manually.is_(True))),
+        ))
     return chat_ids
 
 
@@ -5150,6 +5156,7 @@ async def _sync_context_chat(
     ))).scalars().all())
     await connection.execute(delete(chat_members).where(
         chat_members.c.chat_id == chat_id, chat_members.c.user_id.not_in(desired_ids),
+        chat_members.c.added_manually.is_(False),
     ))
     values = [{
         "chat_id": chat_id, "user_id": user_id,
@@ -5252,10 +5259,14 @@ async def _sync_task_chat(
         ).scalars()
     )
     desired_ids = participant_ids | {author_user_id, assignee_user_id}
+    desired_ids -= set((await connection.execute(select(chat_dismissals.c.user_id).where(
+        chat_dismissals.c.chat_id == chat_id,
+    ))).scalars().all())
     await connection.execute(
         delete(chat_members).where(
             chat_members.c.chat_id == chat_id,
             chat_members.c.user_id.not_in(desired_ids),
+            chat_members.c.added_manually.is_(False),
         )
     )
     await connection.execute(
@@ -5269,24 +5280,25 @@ async def _sync_task_chat(
             permissions=ChatPermissions().model_dump(),
         )
     )
-    await connection.execute(
-        pg_insert(chat_members)
-        .values(
-            chat_id=chat_id,
-            user_id=author_user_id,
-            member_role="owner",
-            permissions=messenger_service.FULL_PERMISSIONS.model_dump(),
-            joined_at=now,
-            muted_until=None,
+    if author_user_id in desired_ids:
+        await connection.execute(
+            pg_insert(chat_members)
+            .values(
+                chat_id=chat_id,
+                user_id=author_user_id,
+                member_role="owner",
+                permissions=messenger_service.FULL_PERMISSIONS.model_dump(),
+                joined_at=now,
+                muted_until=None,
+            )
+            .on_conflict_do_update(
+                index_elements=[chat_members.c.chat_id, chat_members.c.user_id],
+                set_={
+                    "member_role": "owner",
+                    "permissions": messenger_service.FULL_PERMISSIONS.model_dump(),
+                },
+            )
         )
-        .on_conflict_do_update(
-            index_elements=[chat_members.c.chat_id, chat_members.c.user_id],
-            set_={
-                "member_role": "owner",
-                "permissions": messenger_service.FULL_PERMISSIONS.model_dump(),
-            },
-        )
-    )
     member_values = [
         {
             "chat_id": chat_id,

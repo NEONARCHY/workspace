@@ -443,6 +443,8 @@ chat_members = sa.Table(
     sa.Column("joined_at", sa.DateTime(timezone=True)),
     sa.Column("history_visible_from", sa.DateTime(timezone=True)),
     sa.Column("muted_until", sa.DateTime(timezone=True)),
+    # Kept when the object is edited: its own participant list does not name them.
+    sa.Column("added_manually", sa.Boolean(), server_default=sa.false()),
 )
 
 messages = sa.Table(
