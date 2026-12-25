@@ -15,7 +15,6 @@ import { TripApprovalsView } from "../src/renderer/TripApprovalsView";
 import { AIReferentView } from "../src/renderer/AIReferentView";
 import { SectionJump } from "../src/renderer/SectionJump";
 import { TaskRecords } from "../src/renderer/TaskRecords";
-import { ScrollbarEdges } from "../src/renderer/ScrollbarEdges";
 import { UndoActionsProvider } from "../src/renderer/UndoActions";
 import { WorkspaceSectionHeader } from "../src/renderer/WorkspaceSectionHeader";
 import { WorkspaceSectionContent } from "../src/renderer/WorkspaceSectionContent";
@@ -306,7 +305,7 @@ function Preview() {
     { id: "samples", label: "Компоновка разделов", icon: <Grid20Regular /> },
   ];
   return <FluentProvider theme={workspaceTheme} className="app-provider">
-    <UndoActionsProvider><ScrollbarEdges />
+    <UndoActionsProvider>
       <div className={`app-shell${compact ? " browser-compact" : ""}`}>
         <aside className="app-rail sidebar-palette" data-sidebar-theme="gradient" style={compact ? { display: "none" } : undefined}>
           <div className="workspace-logo"><strong>YUKSALISH</strong></div>

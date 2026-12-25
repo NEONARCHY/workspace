@@ -5,7 +5,6 @@ import { Button, FluentProvider } from "@fluentui/react-components";
 import { PersonalHomeView } from "../src/renderer/PersonalHomeView";
 import { EmployeeProfileProvider } from "../src/renderer/EmployeeProfileLink";
 import { InterfaceLocalization } from "../src/renderer/InterfaceLocalization";
-import { ScrollbarEdges } from "../src/renderer/ScrollbarEdges";
 import { useQaTheme } from "./color-theme";
 import { homeEfficiency, homeFixture, homeRecognition } from "../src/renderer/test-fixtures/personal-home-fixture";
 import { people } from "../src/renderer/test-fixtures/demo-data";
@@ -42,7 +41,7 @@ function Demo() {
   const base = homeFixture(userId);
   const workspace = urgent ? base : { ...base, tasks: [], notifications: [] };
   return <FluentProvider theme={theme} className="app-provider" style={{ height: "100dvh", display: "flex", flexDirection: "column", background: "transparent" }}>
-    <InterfaceLocalization /><ScrollbarEdges />
+    <InterfaceLocalization />
     <nav aria-label="Проверочные состояния Главной" style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: "12px 20px", flex: "none" }}>
       <span style={{ alignSelf: "center", fontSize: 12 }}>Тестовые данные · записи в API отключены</span>
       <select aria-label="Тестовый сотрудник" value={userId} onChange={e => { employeeId = e.target.value; setUserId(employeeId); }}>{people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>

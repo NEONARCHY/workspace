@@ -39,8 +39,6 @@ const avatar = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lE
     await page.waitForFunction(() => document.querySelectorAll("[data-spatial-card]").length === 30);
     await page.evaluate(async () => {
       await document.fonts.ready;
-      const module = await import("/src/renderer/ScrollbarEdges.tsx");
-      window.__stopScrollEdges = module.observeScrollbarEdges(document.body);
       const animate = Element.prototype.animate;
       window.__cardMoves = [];
       Element.prototype.animate = function (frames, options) {

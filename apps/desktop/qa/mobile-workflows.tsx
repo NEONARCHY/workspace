@@ -6,7 +6,6 @@ import type { ApprovalRequestSummary, CalendarEvent, ProjectHubOverview, Project
 import { ProjectHubView } from "../src/renderer/ProjectHubView";
 import { ApprovalsView } from "../src/renderer/ApprovalsView";
 import { TripApprovalsView } from "../src/renderer/TripApprovalsView";
-import { ScrollbarEdges } from "../src/renderer/ScrollbarEdges";
 import { CalendarView } from "../src/renderer/CalendarView";
 import { people } from "../src/renderer/test-fixtures/demo-data";
 import { EmployeeProfileProvider } from "../src/renderer/EmployeeProfileLink";
@@ -166,7 +165,7 @@ function Fixture() {
   const canCreatePayment = !new URLSearchParams(location.search).has("policy");
   const [page, setPage] = useState("projects");
   useEffect(() => { document.documentElement.classList.add("web-platform"); return observeBrowserViewport(); }, []);
-  return <FluentProvider theme={workspaceTheme} className="app-provider"><ScrollbarEdges /><EmployeeProfileProvider onOpenProfile={() => {}}>
+  return <FluentProvider theme={workspaceTheme} className="app-provider"><EmployeeProfileProvider onOpenProfile={() => {}}>
     <div className="app-shell browser-compact"><div className="app-stage">
       <header style={{ display: "flex", flexWrap: "wrap", gap: 4, paddingBottom: 8 }}>
         {["projects", "funding", "payments", "trips", "calendar"].map((key, i) => <Button key={key} onClick={() => setPage(key)} aria-pressed={key === page} style={{ minHeight: 48 }}>{["Проекты", "Проектные", "Оплаты", "Поездки", "Календарь"][i]}</Button>)}
