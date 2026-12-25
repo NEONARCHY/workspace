@@ -455,6 +455,9 @@ export interface ChatSummary {
   readonly canLeave?: boolean;
   readonly avatarIconKey?: ChatAvatarIconKey | null;
   readonly canEditAvatar?: boolean;
+  /** Chats made for a task, project, trip or grant; ordinary groups use permissions. */
+  readonly canAddMembers?: boolean;
+  readonly canRemoveMembers?: boolean;
   readonly members: readonly ChatMember[];
   readonly permissions: ChatPermissions;
 }

@@ -23,6 +23,7 @@ from yuksalish_api.repository import (
     get_attachment,
     load_workspace,
     search_messages,
+    update_task,
     validate_attachment_owner,
 )
 from yuksalish_api.seed import seed_demo_data
@@ -51,6 +52,7 @@ from yuksalish_api.workspace_schemas import (
     SetChatMemberRequest,
     TransferChatOwnerRequest,
     UpdateChatRequest,
+    UpdateTaskRequest,
 )
 
 
@@ -1041,3 +1043,81 @@ async def exercise_concurrent_directs(url: str) -> None:
 @pytest.mark.postgres
 def test_concurrent_direct_creation_reuses_the_same_pair() -> None:
     asyncio.run(exercise_concurrent_directs(database_url()))
+
+
+async def exercise_object_chat_members(url: str) -> None:
+    engine = create_async_engine(url)
+    try:
+        await seed_demo_data(engine)
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                actors = []
+                for username in ("dilshod", "baxtiyor", "malika", "aziza"):
+                    row = await find_active_user_by_username(connection, username)
+                    assert row is not None
+                    actor = await load_authenticated_user(connection, row["id"])
+                    assert actor is not None
+                    actors.append(replace(actor, role="employee", job_title=None))
+                creator, assignee, guest = actors[0], actors[1], actors[3]
+                admin = replace(actors[2], role="admin")
+                task = await create_task(connection, creator, CreateTaskRequest(
+                    title="Chat with a guest", assignee_id=str(assignee.id),
+                ))
+                assert task.chat_id is not None
+                task_id, chat_id = UUID(task.id), UUID(task.chat_id)
+
+                async def member_ids() -> set[UUID]:
+                    return set((await connection.execute(select(chat_members.c.user_id).where(
+                        chat_members.c.chat_id == chat_id,
+                    ))).scalars())
+
+                async def rename(title: str) -> None:
+                    await update_task(connection, creator, task_id, UpdateTaskRequest(
+                        title=title, assignee_id=str(assignee.id),
+                    ))
+
+                invite = AddChatMembersRequest(member_ids=[guest.id])
+                own = await service.chat_summary(connection, creator, chat_id)
+                assert own.can_add_members and not own.can_remove_members
+                plain = await service.chat_summary(connection, assignee, chat_id)
+                assert not plain.can_add_members and not plain.can_remove_members
+                with pytest.raises(WorkspaceRepositoryError) as denied:
+                    await service.add_chat_members(connection, assignee, chat_id, invite)
+                assert denied.value.status_code == 403
+
+                await service.add_chat_members(connection, creator, chat_id, invite)
+                await rename("Renamed task")
+                assert await member_ids() == {creator.id, assignee.id, guest.id}
+                visible = await load_workspace(connection, guest)
+                assert task.chat_id in {chat.id for chat in visible.chats}
+                assert task.id not in {item.id for item in visible.tasks}
+                with pytest.raises(WorkspaceRepositoryError):
+                    await service.remove_chat_member(connection, creator, chat_id, guest.id)
+
+                managed = await service.chat_summary(connection, admin, chat_id)
+                assert managed.can_add_members and managed.can_remove_members
+                for person in (guest, assignee, creator):
+                    await service.remove_chat_member(connection, admin, chat_id, person.id)
+                    with pytest.raises(WorkspaceRepositoryError) as hidden:
+                        await service.chat_access(connection, person, chat_id)
+                    assert hidden.value.status_code == 404
+                await rename("Renamed again")
+                assert await member_ids() == set()
+                await service.add_chat_members(connection, admin, chat_id, invite)
+                await service.add_chat_members(
+                    connection, admin, chat_id, AddChatMembersRequest(member_ids=[creator.id]),
+                )
+                await rename("Final title")
+                assert await member_ids() == {creator.id, guest.id}
+                restored = await service.chat_summary(connection, creator, chat_id)
+                assert restored.owner_id == str(creator.id) and restored.can_add_members
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.postgres
+def test_object_chat_members_survive_edits_of_the_object() -> None:
+    asyncio.run(exercise_object_chat_members(database_url()))

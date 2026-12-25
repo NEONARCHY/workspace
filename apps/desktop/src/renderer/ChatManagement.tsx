@@ -265,6 +265,10 @@ export function ChatManagement({
   const [error, setError] = useState("");
   const isOwner = chat?.ownerId === currentUserId;
   const isGroup = chat?.kind === "group";
+  const canAdd = isGroup ? chat.permissions.inviteMembers : Boolean(chat?.canAddMembers);
+  const canRemove = (member: ChatMember) => member.userId !== currentUserId && (isGroup
+    ? member.role !== "owner" && chat.permissions.manageMembers && (member.role === "member" || isOwner)
+    : Boolean(chat?.canRemoveMembers));
   const isUserManagedChat = Boolean(chat && !chat.contextType && (chat.kind === "direct" || chat.kind === "group"));
   const personName = (id: string) =>
     people.find((person) => person.id === id)?.name ?? "Сотрудник";
@@ -399,11 +403,7 @@ export function ChatManagement({
                               Права
                             </Button>
                           )}
-                        {isGroup &&
-                          member.role !== "owner" &&
-                          member.userId !== currentUserId &&
-                          chat.permissions.manageMembers &&
-                          (member.role === "member" || isOwner) && (
+                        {canRemove(member) && (
                             <Button
                               size="small"
                               disabled={busy}
@@ -452,9 +452,10 @@ export function ChatManagement({
                 ))}
               </section>
             )}
-            {(!chat || (isGroup && chat.permissions.inviteMembers)) && (
+            {(!chat || canAdd) && (
               <section>
                 <h3>{chat ? "Добавить сотрудников" : "Сотрудники"}</h3>
+                {chat && !isGroup ? <p className="muted">Новый участник увидит только этот чат. Права в самой задаче, поездке, проекте или заявке не изменятся.</p> : null}
                 <PeoplePicker
                   token={token}
                   people={eligible}

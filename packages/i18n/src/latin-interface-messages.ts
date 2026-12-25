@@ -509,6 +509,7 @@ export const latinInterfaceMessages: Readonly<Record<string, string>> = {
   "До включительно": "Ko‘rsatilgan sanani qo‘shgan holda",
   "До изменений": "O‘zgarishlardan oldin",
   "Добавить выбранных": "Tanlanganlarni qo‘shish",
+  "Новый участник увидит только этот чат. Права в самой задаче, поездке, проекте или заявке не изменятся.": "Yangi ishtirokchi faqat shu chatni ko‘radi. Vazifa, safar, loyiha yoki arizaning o‘zidagi huquqlar o‘zgarmaydi.",
   "Добавить дней по стажу": "Staj bo‘yicha kun qo‘shish",
   "Добавить документы": "Hujjatlarni qo‘shish",
   "Добавить ещё": "Yana qo‘shish",

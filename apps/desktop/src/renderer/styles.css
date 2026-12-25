@@ -257,6 +257,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .chat-member-heading strong { font-size: 13px; overflow-wrap: anywhere; }
 .chat-member-heading small { display: block; margin-top: 3px; color: var(--ws-theme-muted, #53677b); font-size: 12px; }
 .chat-member-actions, .chat-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chat-member-actions { margin-left: auto; }
 .chat-dialog-actions { justify-content: flex-end; padding-top: 8px; }
 .chat-history-choice { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--ws-theme-line, #e6ecf0); border-radius: 12px; background: var(--ws-theme-surface, #f7f9fa); }
 .chat-history-choice .fui-Switch { justify-self: start; }

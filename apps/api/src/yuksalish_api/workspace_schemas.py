@@ -208,6 +208,8 @@ class ChatSummaryResponse(ApiModel):
     can_leave: bool = False
     avatar_icon_key: ChatAvatarIconKey | None = None
     can_edit_avatar: bool = False
+    can_add_members: bool = False
+    can_remove_members: bool = False
     members: list[ChatMemberResponse] = Field(default_factory=list)
     permissions: ChatPermissions = Field(default_factory=ChatPermissions)
 
