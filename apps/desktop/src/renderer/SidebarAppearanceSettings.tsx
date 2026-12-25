@@ -2,7 +2,8 @@ import { useState } from "react";
 import { defaultSidebarTheme, useSidebarTheme, type SidebarTheme } from "./sidebar-theme";
 
 const choices: readonly { readonly value: SidebarTheme; readonly label: string }[] = [
-  { value: "light", label: "Светлый" },
+  { value: "pastel", label: "Пастельный" },
+  { value: "white", label: "Белый" },
   { value: "dark", label: "Тёмный" },
 ];
 

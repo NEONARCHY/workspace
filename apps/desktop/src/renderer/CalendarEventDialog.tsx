@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
 import { Dismiss20Regular } from "@fluentui/react-icons";
 import { WorkspaceDialog } from "./WorkspaceDialog";
+import { dialogPresence } from "./workspace-motion";
 import "./calendar-event-dialog.css";
 
 export function CalendarEventDialog({ open, title, editing = false, busy = false, children, onClose, onExited }: {
@@ -26,9 +27,7 @@ export function CalendarEventDialog({ open, title, editing = false, busy = false
   return <WorkspaceDialog open={open} onOpenChange={(_, data) => {
     // A backdrop click or Escape must not silently discard an edit in progress.
     if (!data.open && open && !editing && !busy) onClose();
-  }} surfaceMotion={{ outScale: 1, inScale: 1, duration: 300, exitDuration: 180,
-    easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-    onMotionFinish: (_, data) => { if (data.direction === "exit") onExited?.(); } }}>
+  }} surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => { if (direction === "exit") onExited?.(); } }}>
     <DialogSurface className="calendar-event-dialog" aria-label={content.title} aria-busy={busy}>
       <DialogBody>
         <div className="calendar-event-dialog-frame" inert={!open}>

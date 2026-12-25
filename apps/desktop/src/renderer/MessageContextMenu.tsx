@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { useLayoutEffect, useRef, useState, type ReactNode, type PointerEventHandler } from "react";
 import { Portal, PortalMountNodeProvider } from "@fluentui/react-components";
 
@@ -52,10 +54,11 @@ export function MessageContextMenu({ x, y, children, onPointerDown, portalContai
 
   // Keep only the empty themed portal alive between openings. Creating a new
   // Fluent provider beside a long history invalidates styles throughout it.
-  return <PortalMountNodeProvider value={portalContainer}><Portal key={portalKey(portalContainer)}>{open ? <div ref={menuRef} className={accessory ? "message-context-stack" : "message-context-menu"}
+  return <PortalMountNodeProvider value={portalContainer}><Portal key={portalKey(portalContainer)}><AnimatePresence propagate>{open ? <div ref={menuRef} className={accessory ? "message-context-stack" : "message-context-menu"}
     role={accessory ? undefined : label ? "dialog" : "menu"} aria-label={label} tabIndex={label ? -1 : undefined}
     style={{ left: position.x, top: position.y }} onPointerDown={onPointerDown}>
     {accessory}
     {accessory ? <div className="message-context-menu" role="menu">{children}</div> : children}
-  </div> : null}</Portal></PortalMountNodeProvider>;
+    <SurfaceExit to="0 4px" />
+  </div> : null}</AnimatePresence></Portal></PortalMountNodeProvider>;
 }

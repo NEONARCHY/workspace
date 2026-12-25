@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useId, useRef, useState } from "react";
 import type {
@@ -112,11 +113,11 @@ export function HrTalentPool({ token }: { readonly token: string }) {
         </div> : null}
       </footer> : null}
     </div> : null}
-    {selection ? <CandidateEditor key={selection.id} token={token} {...selection}
+    <AnimatePresence>{selection ? <CandidateEditor key={selection.id} token={token} {...selection}
       canEdit={Boolean(page?.canEdit)} onClose={() => setSelection(undefined)}
       onSaved={() => {
         setSelection(undefined); setRevision(value => value + 1); setNotice("Карточка сохранена.");
-      }} /> : null}
+      }} /> : null}</AnimatePresence>
   </section>;
 }
 

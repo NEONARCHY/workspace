@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
@@ -366,7 +368,7 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
       )}
       </>}
 
-      {selected !== undefined ? (
+      <AnimatePresence>{selected !== undefined ? (
         <Dialog open={detailOpen} onOpenChange={(_, data) => { if (!data.open) closeDetail(); }}>
         <DialogSurface className="project-dialog context-record-dialog" aria-labelledby="project-detail-title">
           <div className="context-record-workspace">
@@ -419,9 +421,9 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
           </div>
         </DialogSurface>
         </Dialog>
-      ) : null}
+      ) : null}</AnimatePresence>
 
-      {formMode !== null ? (
+      <AnimatePresence>{formMode !== null ? (
         <div className="bp7-modal-backdrop record-composer-backdrop" role="presentation">
           <form ref={formRef} noValidate tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="project-composer-title" aria-busy={saving} className="bp7-modal record-composer" onSubmit={(event) => { event.preventDefault(); void save(); }}>
             <RecordComposer title={formMode === "create" ? "Создать проект" : "Изменить проект"} titleId="project-composer-title" eyebrow="Список проектов" busy={saving} error={formError} onClose={closeForm} submitLabel="Сохранить"
@@ -455,8 +457,9 @@ export function ProjectsView({ projects, people, departments, currentUser, onCre
               </div></RecordSection>
             </RecordComposer>
           </form>
+          <SurfaceExit panel=".bp7-modal" />
         </div>
-      ) : null}
+      ) : null}</AnimatePresence>
     </section>
   );
 }

@@ -18,7 +18,7 @@ html body :is(
   .fui-Listbox.fui-Listbox, .fui-Tooltip,
   .message-context-menu, .assistant-context-menu, .assistant-chat-options,
   .rail-ai-popover, .task-participant-popover, .task-section-help-surface,
-  .media-volume-popover, .message-reaction-submenu, .task-deadline-request-popover
+  .media-volume-popover, .task-deadline-request-popover
 ) {
   /* Reserve the dark satin hairline in both themes, including custom menus. */
   border: 1px solid transparent;
@@ -34,7 +34,7 @@ html body :is(
     .fui-Listbox.fui-Listbox, .fui-Tooltip,
     .message-context-menu, .assistant-context-menu, .assistant-chat-options,
     .rail-ai-popover, .task-participant-popover, .task-section-help-surface,
-    .media-volume-popover, .message-reaction-submenu, .task-deadline-request-popover
+    .media-volume-popover, .task-deadline-request-popover
   ) {
     border-color: transparent;
     --ws-satin-fill: linear-gradient(var(--ws-theme-surface), var(--ws-theme-surface));

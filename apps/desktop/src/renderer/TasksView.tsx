@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { formatInterfaceMessage } from "@yuksalish/i18n";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
@@ -35,7 +36,6 @@ import {
   Button,
   Checkbox,
   ProgressBar,
-  Popover,
   PopoverSurface,
   PopoverTrigger,
   DialogSurface,
@@ -88,6 +88,7 @@ import { needsTaskDeadlineDecision, pendingTaskDeadlineRequest } from "./task-de
 import { TaskDeadlineDecision } from "./TaskDeadlineDecision";
 import { TaskReturnDialog } from "./TaskReturnDialog";
 import { TaskPriorityIndicator, taskPriorityLabels } from "./TaskPriority";
+import { Popover } from "./workspace-motion";
 import "./task-detail-workflow.css";
 
 const statusLabels: Readonly<Record<TaskStatus, string>> = {
@@ -154,7 +155,7 @@ export function TaskHelp({ title, children }: { readonly title: string; readonly
   // Fluent positioning converts viewport coordinates to the modal's containing block
   // and tracks scrolling/resizing; keep the portal inside the modal's focus layer.
   return <Popover open={open} onOpenChange={(_, data) => setOpen(data.open)}
-    mountNode={portalContainer} surfaceMotion={null} unstable_disableAutoFocus
+    mountNode={portalContainer} unstable_disableAutoFocus
     positioning={{ position: "above", align: "start", offset: 7, overflowBoundaryPadding: 12 }}>
     <PopoverTrigger disableButtonEnhancement>
       <button ref={buttonRef} className="task-section-help" type="button" aria-label={interfaceMessage("Справка: {0}", [title])} aria-expanded={open} aria-controls={open ? surfaceId : undefined} title={interfaceMessage("О разделе «{0}»", [title])}>?</button>
@@ -952,7 +953,7 @@ function TaskWorkspaceView(props: TasksViewProps) {
         )}
       </div>
 
-      {creating ? <TaskComposer
+      <AnimatePresence>{creating ? <TaskComposer
         open
         people={people}
         token={props.token}
@@ -977,11 +978,11 @@ function TaskWorkspaceView(props: TasksViewProps) {
           await proposeWorkspaceTask(props.token!, payload);
           setProposalRevision((value) => value + 1);
         } : undefined}
-      /> : null}
+      /> : null}</AnimatePresence>
 
 
 </>}
-      {mode !== "efficiency" && mode !== "plans" && selectedTask !== undefined ? <Dialog open={detailOpen} onAfterOpen={() => focusWorkspaceDialog(decisionSurface.current)} onAfterClose={onDialogClose} onOpenChange={(_, data) => { if (!data.open) setDetailOpen(false); }}>
+      <AnimatePresence>{mode !== "efficiency" && mode !== "plans" && selectedTask !== undefined ? <Dialog open={detailOpen} onAfterOpen={() => focusWorkspaceDialog(decisionSurface.current)} onAfterClose={onDialogClose} onOpenChange={(_, data) => { if (!data.open) setDetailOpen(false); }}>
       <DialogSurface ref={decisionSurface} className="task-record-dialog" aria-label={selectedTask.title}><div className="task-record-workspace"><aside className="task-detail task-card-full">
         <div className="task-detail-sticky-header">
         <Button className="task-detail-close" appearance="subtle" icon={<Dismiss24Regular />} aria-label="Закрыть задачу" onClick={() => setDetailOpen(false)} />
@@ -1174,15 +1175,15 @@ function TaskWorkspaceView(props: TasksViewProps) {
           </DialogSurface>
         </Dialog>
       </DialogSurface>
-      </Dialog> : null}
-      {pendingTaskDelete ? <ConfirmActionDialog
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{pendingTaskDelete ? <ConfirmActionDialog
         open
         title="Удалить задачу?"
         message={interfaceMessage("Задача «{0}», связанные подзадачи и чат задачи будут удалены без возможности восстановления.", [pendingTaskDelete?.title ?? ""])}
         busy={deleting}
         onCancel={() => setPendingTaskDelete(undefined)}
         onConfirm={confirmTaskDelete}
-      /> : null}
+      /> : null}</AnimatePresence>
     </section>
   );
 }

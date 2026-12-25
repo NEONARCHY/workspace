@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { translateText } from "@yuksalish/i18n";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { DecisionStatus } from "./TeamDecisionFrame";
@@ -2143,7 +2145,7 @@ export function ApprovalsView({
 
 
 </>}
-          {createOpen ? (
+          <AnimatePresence>{createOpen ? (
             <div className="approval-overlay record-composer-backdrop">
               <form ref={createPanelRef} noValidate tabIndex={-1} className="approval-create-panel record-composer" role="dialog" aria-modal="true" aria-labelledby="approval-create-title" aria-busy={creatingBusy} onSubmit={(event) => { event.preventDefault(); void createRequest(); }}>
                 <RecordComposer title="Подготовить оплату" titleId="approval-create-title" eyebrow="Заявки на оплату" busy={creatingBusy} error={createError} submitLabel="Отправить по маршруту" onClose={closeCreate}
@@ -2228,10 +2230,11 @@ export function ApprovalsView({
                   </section>
                 </RecordComposer>
               </form>
+              <SurfaceExit panel=".approval-create-panel" />
             </div>
-          ) : null}
+          ) : null}</AnimatePresence>
 
-          {selectedRequest ? (
+          <AnimatePresence>{selectedRequest ? (
             <div
               className="approval-overlay approval-detail-overlay"
               onMouseDown={(event) => {
@@ -2496,8 +2499,9 @@ export function ApprovalsView({
                   </aside>
                 </div>
               </article>
+              <SurfaceExit panel=".approval-detail-panel" to="14px 0" />
             </div>
-          ) : null}
+          ) : null}</AnimatePresence>
         </div>
       ) : (
         <div className="workflow-layout">

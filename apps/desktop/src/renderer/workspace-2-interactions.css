@@ -313,7 +313,6 @@
   gap: 7px;
   border-radius: 16px;
 }
-.fui-PopoverSurface.identity-popover.is-closed { display: none; }
 .identity-popover-profile {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

@@ -1,7 +1,8 @@
 /* Soft Spatial Workspace. Composition layer; domain layouts and business states
    remain in their owning modules. Tokens are shared by controls and portals. */
 :root, .app-provider {
-  --ws-canvas: var(--ws-theme-surface-soft, #f1f5f7);
+  /* One step below --ws-muted-surface, so white and muted panels both stand off it. */
+  --ws-canvas: var(--ws-theme-surface-soft, #e4ecf1);
   --ws-surface: var(--ws-theme-surface, #fff);
   --ws-muted-surface: #f1f5f7;
   --ws-selected: var(--ws-theme-wash-teal, #e0f2f5);
@@ -627,7 +628,7 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .absence-presence-dot { grid-row: 1 / 3; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: #3f9a6c; }
 .absence-presence-dot:not(.is-working) { background: #c98a2b; }
 .absence-drawer-scrim { position: fixed; z-index: 55; inset: 0; display: flex; justify-content: flex-end; padding: 14px; background: rgb(27 44 57 / 18%); }
-.absence-drawer { display: flex; width: min(480px, 100%); height: 100%; flex-direction: column; padding: 22px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.85); border-radius: 16px; background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); animation: absence-drawer-enter 260ms var(--ws-ease-physical) both; }
+.absence-drawer { display: flex; width: min(480px, 100%); height: 100%; flex-direction: column; padding: 22px; border: 1px solid rgb(var(--ws-theme-line-rgb, 255 255 255) / 0.85); border-radius: 16px; background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); }
 .absence-drawer > header { display: flex; align-items: flex-start; justify-content: space-between; }
 .absence-drawer > header span { color: var(--ws-link); font-size: 12px; font-weight: 700; text-transform: uppercase; }
 .absence-drawer h2 { margin: 6px 0 18px; font-size: 24px; }
@@ -637,7 +638,6 @@ html.spatial-drag-active, html.spatial-drag-active * { cursor: grab !important; 
 .absence-drawer dt { color: var(--ws-muted); font-size: 12px; }
 .absence-drawer dd { margin: 5px 0 0; color: var(--ws-text); }
 .absence-drawer > footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 16px; }
-@keyframes absence-drawer-enter { from { opacity: 0; transform: translateX(26px); } to { opacity: 1; transform: translateX(0); } }
 @container workspace (max-width: 980px) { .absence-canvas { grid-template-columns: 1fr 1fr; flex: none; } .absence-column { min-height: 260px; } .absence-presence { grid-column: 1 / -1; } }
 @container workspace (max-width: 650px) { .absence-canvas { grid-template-columns: 1fr; } .absence-presence { grid-column: auto; } }
 @container workspace (max-width: 560px) { .absences-view .record-header { flex-direction: column; } .absences-view .record-header > div { flex-basis: auto; } .absences-view .record-header > button { width: 100%; } }

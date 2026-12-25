@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { CheckCheck } from "lucide-react";
 import type { MessageReadReceipt, WorkspacePerson } from "@yuksalish/contracts";
 import { formatRussianDateTime } from "./date-time-format";
 import { EmployeeAvatar } from "./EmployeeAvatar";
 import { ProfileAvatar } from "./ProfileAvatar";
+import { messageDetailsLeaveDelay, messageDetailsPositioning } from "./message-details-popover";
 import { loadMessageReadReceipts } from "./workspace-api";
+import { Popover } from "./workspace-motion";
 import "./message-read-receipts.css";
 
 export function MessageReadReceipts({ token, chatId, messageId, people }: {
@@ -34,14 +36,11 @@ export function MessageReadReceipts({ token, chatId, messageId, people }: {
       : <EmployeeAvatar name={reader.name} size={size} color="colorful" />;
   };
 
-  return <Popover openOnHover positioning={{
-    position: "after", align: "end", offset: 6, overflowBoundaryPadding: 8,
-    fallbackPositions: ["before", "below", "above"],
-  }}>
+  return <Popover openOnHover mouseLeaveDelay={messageDetailsLeaveDelay} positioning={messageDetailsPositioning}>
     <PopoverTrigger disableButtonEnhancement>
       <Button className="message-read-receipts-trigger" appearance="subtle" icon={<CheckCheck size={20} />}
         aria-label={readers ? `Кто прочитал · ${readers.length}` : "Кто прочитал"}>
-        <span>{readers ? `Прочитали · ${readers.length}` : "Кто прочитал"}</span>
+        <span className="message-read-receipts-label">{readers ? `Прочитали · ${readers.length}` : "Кто прочитал"}</span>
         {readers && readers.length > 0 ? <span className="message-read-receipts-avatars" aria-hidden="true">
           {readers.slice(0, 3).map((reader) => <span key={reader.userId}>{avatar(reader, 20)}</span>)}
         </span> : null}

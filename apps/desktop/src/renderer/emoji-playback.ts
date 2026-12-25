@@ -39,7 +39,7 @@ export function subscribeEmoji(node: HTMLElement | null, notify: () => void) {
     document.addEventListener("visibilitychange", reconcile);
     preferences?.addEventListener("change", reconcile);
   }
-  entries.set(node, { notify, picker: Boolean(node.closest(".reaction-picker-popover")), visible: false });
+  entries.set(node, { notify, picker: Boolean(node.closest(".reaction-picker-popover, .reaction-picker-context-popover")), visible: false });
   observer.observe(node);
   return () => {
     observer?.unobserve(node);

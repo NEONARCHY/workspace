@@ -1,8 +1,10 @@
+import { AnimatePresence } from "framer-motion";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
-import { Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Input } from "@fluentui/react-components";
+import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Input } from "@fluentui/react-components";
 import type { MessageEntity } from "@yuksalish/contracts";
 import { MessageContextMenu, menuPortalContainerFor } from "./MessageContextMenu";
 import { EMPTY_ENTITIES, editorSelection, readRichEditor, safeMessageUrl, setEditorSelection, writeRichEditor } from "./message-rich-text";
+import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 
 const formats = [
   ["bold", "Жирный", "Ctrl+B"], ["italic", "Курсив", "Ctrl+I"], ["underline", "Подчёркнутый", "Ctrl+U"],
@@ -183,15 +185,16 @@ export function RichMessageEditor({ ref, value, entities = EMPTY_ENTITIES, onCha
         if (!savedSelection.current || disabled) return;
         event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY, container: menuPortalContainerFor(event.currentTarget) });
       }} />
-    {menu ? <MessageContextMenu x={menu.x} y={menu.y} portalContainer={menu.container} autoFocus onPointerDown={e => e.stopPropagation()}>
+    <AnimatePresence>{menu ? <MessageContextMenu x={menu.x} y={menu.y} portalContainer={menu.container} autoFocus onPointerDown={e => e.stopPropagation()}>
       {formats.map(([kind, title, hotkey]) => <Button key={kind} appearance="subtle" onClick={() => format(kind)}>{title}<kbd>{hotkey}</kbd></Button>)}
       <Button appearance="subtle" onClick={() => format("clear")}>Без форматирования<kbd>Ctrl+Shift+N</kbd></Button>
-    </MessageContextMenu> : null}
-    {linkOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open) { setLinkOpen(false); restore(); } }}>
+    </MessageContextMenu> : null}</AnimatePresence>
+    <AnimatePresence>{linkOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open) { setLinkOpen(false); restore(); } }}>
       <DialogSurface aria-label="Ссылка на выделенный текст" className="composer-link-dialog"><DialogBody><DialogTitle>Добавить ссылку</DialogTitle><DialogContent>
         <Input autoFocus aria-label="Адрес ссылки" value={url} onChange={(_, data) => { setUrl(data.value); setError(""); }} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); format("link", url); } }} />
         {error ? <p role="alert">{error}</p> : null}
       </DialogContent><DialogActions><Button onClick={() => { setLinkOpen(false); restore(); }}>Отмена</Button><Button appearance="primary" onClick={() => format("link", url)}>Применить</Button></DialogActions></DialogBody></DialogSurface>
-    </Dialog> : error ? <span role="alert">{error}</span> : null}
+    </Dialog> : null}</AnimatePresence>
+    {!linkOpen && error ? <span role="alert">{error}</span> : null}
   </>;
 }

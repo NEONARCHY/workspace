@@ -101,6 +101,8 @@ export const productMessages: Readonly<Record<string, Translation>> = {
   "Тёмно-синий": { uz_cyrl: "Тўқ кўк", uz_latn: "To‘q ko‘k" },
   "Светлый": { uz_cyrl: "Очиқ", uz_latn: "Ochiq" },
   "Тёмный": { uz_cyrl: "Тўқ", uz_latn: "To‘q" },
+  "Пастельный": { uz_cyrl: "Пастел", uz_latn: "Pastel" },
+  "Белый": { uz_cyrl: "Оқ", uz_latn: "Oq" },
   "Процессы": { uz_cyrl: "Жараёнлар", uz_latn: "Jarayonlar" },
   "Общение": { uz_cyrl: "Мулоқот", uz_latn: "Muloqot" },
   "Команда": { uz_cyrl: "Жамоа", uz_latn: "Jamoa" },

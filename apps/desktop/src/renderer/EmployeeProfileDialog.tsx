@@ -12,7 +12,6 @@ import {
   DialogTitle,
   Field,
   Input,
-  Popover,
   PopoverSurface,
   PopoverTrigger,
   Tooltip,
@@ -53,6 +52,7 @@ import { PersonalEfficiencyView } from "./PersonalEfficiencyView";
 import {
   issueEmployeeReward,
 } from "./workspace-api";
+import { Popover } from "./workspace-motion";
 
 const tierLabels: Readonly<Record<EmployeeAchievement["tier"], string>> = {
   bronze: "Бронза",

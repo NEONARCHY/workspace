@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Apps24Regular, ChevronRight20Regular } from "@fluentui/react-icons";
@@ -125,7 +127,7 @@ export function AiModulesNavigation({ modules, activeKey, inOverflow = false, in
     </button>
     {inlinePanel ? <div id="rail-ai-modules" className={`rail-ai-disclosure${open ? " is-open" : ""}`}
       aria-hidden={!open} inert={!open} ref={panelRef}><div className="rail-ai-inline">{links}</div></div> : null}
-    {open && !inlinePanel ? createPortal(<div id="rail-ai-modules" className="rail-ai-popover sidebar-palette" data-sidebar-theme={sidebarTheme} role="dialog" aria-label="ИИ-модули"
-      ref={panelRef} style={position} onPointerDown={(event) => event.stopPropagation()}>{links}</div>, document.body) : null}
+    {inlinePanel ? null : createPortal(<AnimatePresence>{open ? <div id="rail-ai-modules" className="rail-ai-popover sidebar-palette" data-sidebar-theme={sidebarTheme} role="dialog" aria-label="ИИ-модули"
+      ref={panelRef} style={position} onPointerDown={(event) => event.stopPropagation()}>{links}<SurfaceExit to="-6px 0" /></div> : null}</AnimatePresence>, document.body)}
   </>;
 }

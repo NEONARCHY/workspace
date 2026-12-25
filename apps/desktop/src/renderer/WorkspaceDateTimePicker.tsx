@@ -2,9 +2,10 @@ import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 
-import { Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { SlidingSegmented } from "./SlidingSegmented";
 import { createTimeWheelMotion } from "./time-wheel-motion";
+import { Popover } from "./workspace-motion";
 import {
   CalendarLtr20Regular,
   ChevronLeft20Regular,

@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { annualReport2026NotificationTarget } from "@yuksalish/contracts";
 import { ReportsSection } from "./AnnualReportsView";
@@ -2406,7 +2407,7 @@ export function App() {
             <button type="button" className="rail-home" aria-label="Перейти на Главную" title="Главная"
               aria-current={displayedSection === "home" ? "page" : undefined} disabled={navigationEditing || !canView("home")}
               onClick={() => { closeBrowserMenu(); setPreparedAction(undefined); setFocusTarget(undefined); setFocusNotification(undefined); setActiveSection("home"); }}>
-              <CompanyLogo tone={sidebarTheme === "light" ? "color" : "white"} className="rail-brand" />
+              <CompanyLogo tone={sidebarTheme === "white" ? "color" : "white"} className="rail-brand" />
             </button>
           </div>
           <div className="rail-customize">
@@ -3081,7 +3082,7 @@ export function App() {
           setFocusTarget((current) => ({ section: "messenger", entityId: chatId, revision: (current?.revision ?? 0) + 1 }));
           setActiveSection("messenger");
         }} /> : null}
-      {accountOpen ? (
+      <AnimatePresence>{accountOpen ? (
         <Suspense fallback={null}>
         <RecoveryBoundary overlay onHome={closeAccount}>
         <AccountPanel
@@ -3100,8 +3101,8 @@ export function App() {
         />
         </RecoveryBoundary>
         </Suspense>
-      ) : null}
-      {profileUserId ? <Suspense fallback={null}><EmployeeProfileDialog
+      ) : null}</AnimatePresence>
+      <AnimatePresence>{profileUserId ? <Suspense fallback={null}><EmployeeProfileDialog
         token={session.accessToken}
         userId={profileUserId}
         currentUserId={workspace.currentUser.id}
@@ -3128,15 +3129,15 @@ export function App() {
           setActiveSection("messenger");
         } : undefined}
         onOpenChange={(open) => { if (!open) setProfileUserId(undefined); }}
-      /></Suspense> : null}
+      /></Suspense> : null}</AnimatePresence>
       {memoFocus?.userId === session.user.id ? <ChairmanMemosDialog key={session.user.id + ":" + (memoFocus.id ?? "list")} token={session.accessToken} userId={session.user.id}
         initialId={memoFocus.id} onClose={() => setMemoFocus(undefined)} /> : null}
-      {suggestionFocus?.userId === session.user.id ? <Suspense fallback={null}>
+      <AnimatePresence>{suggestionFocus?.userId === session.user.id ? <Suspense fallback={null}>
         <LeadershipSuggestionsDialog key={`${session.user.id}:${suggestionFocus.id ?? ""}`}
           token={session.accessToken} people={displayPeople} initialId={suggestionFocus.id}
           onClose={() => setSuggestionFocus(undefined)} />
-      </Suspense> : null}
-      {supportOpen ? (
+      </Suspense> : null}</AnimatePresence>
+      <AnimatePresence>{supportOpen ? (
         <Suspense fallback={null}>
         <SupportDialog
           token={session.accessToken}
@@ -3150,16 +3151,16 @@ export function App() {
           onRegistryChange={handleSupportRegistryChange}
         />
         </Suspense>
-      ) : null}
-      {workItemFileTarget ? <WorkItemFilesDialog
+      ) : null}</AnimatePresence>
+      <AnimatePresence>{workItemFileTarget ? <WorkItemFilesDialog
         key={`${session.user.id}:${workItemFileTarget.owner}:${workItemFileTarget.id}:${workItemFileTarget.fileId ?? ""}`}
         token={session.accessToken} target={workItemFileTarget} onClose={() => {
           if (workItemFileLink(window.location.hash)) {
             window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
           }
           setWorkItemFileTarget(undefined);
-        }} /> : null}
-      {previewAttachment ? <Suspense fallback={null}><FileViewer key={previewAttachment.id} attachment={previewAttachment}
+        }} /> : null}</AnimatePresence>
+      <AnimatePresence>{previewAttachment ? <Suspense fallback={null}><FileViewer key={previewAttachment.id} attachment={previewAttachment}
         onClose={closeAttachmentPreview} onLoad={handleLoadAttachment}
         images={previewImages}
         onGoToMessage={(image) => {
@@ -3169,9 +3170,9 @@ export function App() {
           else if (image.chatId) { setFocusTarget((current) => ({ section: "messenger", entityId: image.chatId, messageId: image.messageId, revision: (current?.revision ?? 0) + 1 })); setActiveSection("messenger"); }
         }}
         onForward={canView("messenger") ? (image) => { closeAttachmentPreview(); setForwardPhoto(image); } : undefined}
-        onLoadOffice={handleLoadOffice} onDownload={handleSaveAttachment} /></Suspense> : null}
-      {forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
-        chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}
+        onLoadOffice={handleLoadOffice} onDownload={handleSaveAttachment} /></Suspense> : null}</AnimatePresence>
+      <AnimatePresence>{forwardPhoto?.messageId && <ForwardDialog source={{ kind: "message", id: forwardPhoto.messageId }} preview={forwardPhoto.caption || forwardPhoto.attachment.fileName}
+        chats={displayChats} excludeChatId={forwardPhoto.chatId} onForward={handleForwardContent} onClose={() => setForwardPhoto(undefined)} />}</AnimatePresence>
       <WorkspaceReleaseUpdates key={`${session.user.id}:${activeApiOrigin}`} token={session.accessToken}
         mandatory={Boolean(updatePolicy?.mandatory)} showHistory={!embeddedWorkspace} onAvailabilityChange={setWebUpdateAvailable} />
       </EmployeeProfileProvider>

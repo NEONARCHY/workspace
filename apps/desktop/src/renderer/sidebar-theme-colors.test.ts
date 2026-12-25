@@ -20,7 +20,7 @@ const contrast = (front: string, back: number[]) => {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 };
 
-it.each(["light", "dark"])("keeps small navigation text and icons AA-readable for %s", theme => {
+it.each(["pastel", "white", "dark"])("keeps small navigation text and icons AA-readable for %s", theme => {
   const palette = { ...base, ...tokens('.sidebar-palette[data-sidebar-theme="' + theme + '"] {') };
   // Check the flat fill and its hover/profile tint.
   const ends = palette.bg!.match(/#[0-9a-f]{6}/g)!;
@@ -59,6 +59,6 @@ it("provides system-colour selection and visible keyboard focus", () => {
 });
 
 it.each(["uz_cyrl", "uz_latn"] as const)("translates the appearance choices in %s", locale => {
-  for (const label of ["Оформление", "Цвет бокового меню", "Тёмный", "Светлый", "По умолчанию"])
+  for (const label of ["Оформление", "Цвет бокового меню", "Тёмный", "Пастельный", "Белый", "По умолчанию"])
     expect(translateText(label, locale)).not.toBe(label);
 });

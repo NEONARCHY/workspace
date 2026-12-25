@@ -1,14 +1,15 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-export type SidebarTheme = "light" | "dark";
-export const defaultSidebarTheme: SidebarTheme = "light";
+export type SidebarTheme = "pastel" | "white" | "dark";
+export const defaultSidebarTheme: SidebarTheme = "pastel";
 const prefix = "yuksalish:sidebar-theme:";
 const listeners = new Set<() => void>();
 // Storage can be unavailable in private/restricted profiles. Keep the live choice.
 const sessionChoices = new Map<string, SidebarTheme>();
-/** Both earlier dark palettes became the single dark one; an explicit choice stays dark. */
+/** Both earlier dark palettes became the single dark one; an explicit choice stays dark.
+    "light" was saved by picking the earlier default, so it follows the default. */
 const parseTheme = (value: string | null): SidebarTheme =>
-  value === "dark" || value === "navy" || value === "blue-teal" ? "dark" : value === "light" ? "light" : defaultSidebarTheme;
+  value === "dark" || value === "navy" || value === "blue-teal" ? "dark" : value === "white" ? "white" : defaultSidebarTheme;
 
 function readTheme(userId: string | undefined): SidebarTheme {
   if (!userId) return defaultSidebarTheme;

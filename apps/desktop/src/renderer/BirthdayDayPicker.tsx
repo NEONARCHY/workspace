@@ -1,6 +1,7 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
+import { Popover } from "./workspace-motion";
 import { useState } from "react";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { CalendarLtr20Regular, ChevronLeft20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
 
 const MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];

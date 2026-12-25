@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useState } from "react";
 import { Button, DialogBody, DialogContent, DialogSurface, DialogTitle } from "@fluentui/react-components";
@@ -48,7 +49,7 @@ function PendingFile({ file, disabled, onRemove }: {
       <Button appearance="subtle" size="small" icon={<Dismiss20Regular />} disabled={disabled}
         aria-label={interfaceMessage("Убрать файл {0}", [file.name])} onClick={onRemove} />
     </div>
-    {open && <WorkspaceDialog open onOpenChange={(_, data) => setOpen(data.open)}>
+    <AnimatePresence>{open && <WorkspaceDialog open onOpenChange={(_, data) => setOpen(data.open)}>
       <DialogSurface className="pending-media-dialog" aria-label={interfaceMessage("Предпросмотр {0}", [file.name])}>
         <DialogBody>
           <DialogTitle action={<Button appearance="subtle" icon={<Dismiss20Regular />}
@@ -60,7 +61,7 @@ function PendingFile({ file, disabled, onRemove }: {
           </DialogContent>
         </DialogBody>
       </DialogSurface>
-    </WorkspaceDialog>}
+    </WorkspaceDialog>}</AnimatePresence>
   </article>;
 }
 

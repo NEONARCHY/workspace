@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { formatInterfaceMessage } from "@yuksalish/i18n";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
@@ -44,6 +45,7 @@ import { WorkspaceDialog } from "./WorkspaceDialog";
 import { useTeamTaskProposals } from "./useTeamTaskProposals";
 import { useTeamGrantInbox } from "./useTeamGrantInbox";
 import { useTeamApprovalInbox } from "./useTeamApprovalInbox";
+import { dialogPresence, SurfaceExit } from "./workspace-motion";
 
 interface TeamDashboardViewProps {
   readonly onDecisionOpen?: (returnFocusTo: HTMLElement | null) => void;
@@ -443,9 +445,7 @@ export function TeamDashboardView({
       </div> : null}
     </section>
     <WorkspaceDialog open={Boolean(decisionPanel)} onOpenChange={(_, data) => { if (!data.open) setDecisionPanel(undefined); }}
-      surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
-        easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-        onMotionFinish: (_, data) => { if (data.direction === "exit") finishApprovalExit(); } }}>
+      surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => { if (direction === "exit") finishApprovalExit(); } }}>
       <DialogSurface className="team-dash-dialog" aria-label={decisionPanel ? decisionTitles[decisionPanel] : "Решения команды"}>
       {decisionPanel ? <section className="team-dash-decisions" role="region" aria-label={decisionTitles[decisionPanel]}>
       <header><div><span>Входящие решения</span><h3>{decisionTitles[decisionPanel]}</h3></div><Button appearance="subtle" onClick={() => setDecisionPanel(undefined)}>Закрыть</Button></header>
@@ -563,7 +563,7 @@ export function TeamDashboardView({
       </aside>
     </div>
 
-    {flowSelection ? <aside className="team-dash-flow-drawer" role="dialog" aria-modal="false" aria-labelledby="team-flow-drawer-title">
+    <AnimatePresence>{flowSelection ? <aside className="team-dash-flow-drawer" role="dialog" aria-modal="false" aria-labelledby="team-flow-drawer-title">
       <header>
         {drawerTask ? <Button appearance="subtle" icon={<ArrowLeft20Regular />} aria-label="Вернуться к списку задач" onClick={() => setDrawerTaskId(undefined)} /> : <span className="team-dash-drawer-mark"><Clock24Regular /></span>}
         <div>
@@ -601,7 +601,7 @@ export function TeamDashboardView({
           {!sortedFlowSelectionTasks.length ? <div className="team-dash-drawer-empty"><CheckmarkCircle24Regular /><strong>{flowSelection.kind === "day" ? "В этот день задач нет" : "В этой категории задач нет"}</strong><span>Выберите другой день или статус — список обновится в этой же панели.</span></div> : null}
         </div>
       </div>}
-    </aside> : null}
+    <SurfaceExit to="-14px 0" /></aside> : null}</AnimatePresence>
 
     {["manager", "admin", "superadmin"].includes(currentUser?.role ?? "")
       ? <TeamPresencePanel token={token} /> : null}

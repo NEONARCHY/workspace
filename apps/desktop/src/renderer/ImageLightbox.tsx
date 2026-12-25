@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -213,7 +214,7 @@ export default function ImageLightbox<T extends ImageSource>({ attachment, image
       </footer>
       {error && <p className="image-lightbox-error" role="alert">{error}</p>}
       {gallery && <div className="image-lightbox-gallery" aria-label="Все фотографии"><div className="image-lightbox-gallery-heading"><h2>{interfaceMessage("Все фотографии · {0}", [items.length])}</h2><Button appearance="subtle" icon={<X size={20} />} aria-label="Закрыть галерею" onClick={() => setGallery(false)} /></div><div className="image-lightbox-thumbnails">{items.map((entry) => <GalleryThumbnail key={entry.attachment.id} item={entry} onLoad={onLoad} selected={entry.attachment.id === item.attachment.id} onSelect={() => select(entry.attachment.id)} />)}</div></div>}
-      {menu && <MessageContextMenu x={menu.x} y={menu.y} portalContainer={menu.portalContainer} autoFocus onPointerDown={(event) => event.stopPropagation()}>
+      <AnimatePresence>{menu && <MessageContextMenu x={menu.x} y={menu.y} portalContainer={menu.portalContainer} autoFocus onPointerDown={(event) => event.stopPropagation()}>
         <div className="image-lightbox-menu" onKeyDown={(event) => { if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return; event.preventDefault(); const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")); const current = buttons.indexOf(document.activeElement as HTMLButtonElement); buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus(); }}>
           {item.messageId && onGoToMessage && <Button role="menuitem" appearance="subtle" icon={<Eye size={18} />} onClick={() => onGoToMessage(item)}>Перейти к сообщению</Button>}
           <Button role="menuitem" appearance="subtle" icon={<Copy size={18} />} disabled={!state.url} onClick={() => void copy()}>Копировать</Button>
@@ -222,7 +223,7 @@ export default function ImageLightbox<T extends ImageSource>({ attachment, image
           <Button role="menuitem" appearance="subtle" icon={<RotateCw size={18} />} onClick={rotate}>Повернуть</Button>
           <Button role="menuitem" appearance="subtle" icon={<Grid2X2 size={18} />} onClick={() => { setGallery(true); setMenu(undefined); }}>Все фотографии</Button>
         </div>
-      </MessageContextMenu>}
+      </MessageContextMenu>}</AnimatePresence>
     </DialogSurface>
   </WorkspaceDialog>;
 }

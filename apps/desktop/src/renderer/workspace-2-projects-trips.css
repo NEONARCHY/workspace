@@ -479,7 +479,6 @@
   background: var(--ws-theme-surface, #f7f9fa);
   box-shadow: var(--ws-shadow-float);
   transform: translate(-50%, -50%);
-  animation: ws2-process-dialog-in 240ms var(--ws-ease-spatial) both;
 }
 .projects-view .project-inspector-close {
   position: sticky;
@@ -595,11 +594,6 @@
 .context-record-workspace .embedded-conversation { height: calc(100dvh - 32px); border-radius: 0; }
 .context-record-workspace .embedded-conversation .conversation-header { min-height: 76px; padding-inline: 18px; }
 .context-record-workspace .embedded-conversation .message-scroll { padding-inline: 16px; }
-
-@keyframes ws2-process-dialog-in {
-  from { opacity: .82; transform: translate(-50%, calc(-50% + 14px)); }
-  to { opacity: 1; transform: translate(-50%, -50%); }
-}
 
 @container workspace (max-width: 900px) {
   .ws2-process-overview { overflow-x: auto; scrollbar-width: thin; }

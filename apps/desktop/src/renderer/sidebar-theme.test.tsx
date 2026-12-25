@@ -5,12 +5,12 @@ import { useSidebarTheme } from "./sidebar-theme";
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); });
 
-it("defaults to light and ignores invalid saved values", () => {
+it("defaults to pastel and ignores invalid saved values", () => {
   const { result, rerender } = renderHook(({ id }) => useSidebarTheme(id), { initialProps: { id: "default" } });
-  expect(result.current.theme).toBe("light");
+  expect(result.current.theme).toBe("pastel");
   localStorage.setItem("yuksalish:sidebar-theme:invalid", "unknown");
   rerender({ id: "invalid" });
-  expect(result.current.theme).toBe("light");
+  expect(result.current.theme).toBe("pastel");
 });
 
 it("persists explicit choices, updates consumers and restores them after remount", () => {
@@ -28,7 +28,7 @@ it("separates employees' preferences without stale state on account changes", ()
   const { result, rerender } = renderHook(({ id }) => useSidebarTheme(id), { initialProps: { id: "one" } });
   expect(result.current.theme).toBe("dark");
   rerender({ id: "two" });
-  expect(result.current.theme).toBe("light");
+  expect(result.current.theme).toBe("pastel");
   rerender({ id: "one" });
   expect(result.current.theme).toBe("dark");
 });
@@ -41,7 +41,7 @@ it("follows changes and resets from another browser tab", () => {
   });
   expect(result.current.theme).toBe("dark");
   act(() => { localStorage.clear(); window.dispatchEvent(new StorageEvent("storage", { key: null, storageArea: localStorage })); });
-  expect(result.current.theme).toBe("light");
+  expect(result.current.theme).toBe("pastel");
 });
 
 it("applies a session-only choice and reports unavailable persistence", () => {
@@ -57,11 +57,18 @@ it("provides labelled choices and allows restoring the default", () => {
   expect(screen.getByRole("group", { name: "Цвет бокового меню" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Тёмный" }));
   expect(screen.getByRole("button", { name: "Тёмный" })).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(screen.getByRole("button", { name: "Светлый По умолчанию" }));
-  expect(screen.getByRole("button", { name: "Светлый По умолчанию" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "Пастельный По умолчанию" }));
+  expect(screen.getByRole("button", { name: "Пастельный По умолчанию" })).toHaveAttribute("aria-pressed", "true");
 });
 
 it.each(["blue-teal", "navy"])("keeps an earlier explicit %s choice dark", (saved) => {
   localStorage.setItem("yuksalish:sidebar-theme:earlier", saved);
   expect(renderHook(() => useSidebarTheme("earlier")).result.current.theme).toBe("dark");
+});
+
+it("moves the earlier light default to pastel and keeps an explicit white choice", () => {
+  localStorage.setItem("yuksalish:sidebar-theme:earlier-light", "light");
+  expect(renderHook(() => useSidebarTheme("earlier-light")).result.current.theme).toBe("pastel");
+  localStorage.setItem("yuksalish:sidebar-theme:white", "white");
+  expect(renderHook(() => useSidebarTheme("white")).result.current.theme).toBe("white");
 });

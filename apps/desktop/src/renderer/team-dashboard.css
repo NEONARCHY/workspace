@@ -855,7 +855,6 @@
   color: var(--team-ink);
   background: rgb(var(--ws-theme-surface-rgb, 248 252 251) / 0.98);
   box-shadow: var(--ws-shadow-float);
-  animation: team-dash-drawer-enter 280ms var(--ws-ease-spatial, cubic-bezier(.2, 0, 0, 1)) both;
 }
 
 .team-dash-flow-drawer > header {
@@ -1058,11 +1057,6 @@
 .team-dash-drawer-detail dd { margin: 5px 0 0; color: var(--team-navy); font-size: 12px; font-weight: 600; }
 .team-dash-drawer-detail section p { margin: 7px 0 0; color: var(--ws-theme-ink-teal, #53677b); font-size: 12px; line-height: 1.5; }
 .team-dash-drawer-detail > button { margin-top: auto; }
-
-@keyframes team-dash-drawer-enter {
-  from { opacity: .8; transform: translateX(-18px); }
-  to { opacity: 1; transform: translateX(0); }
-}
 
 @keyframes team-dash-drawer-content-enter {
   from { opacity: 0; transform: translateX(-8px); }

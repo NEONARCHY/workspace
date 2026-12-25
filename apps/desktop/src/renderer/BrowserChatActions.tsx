@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Popover } from "./workspace-motion";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { MoreHorizontal20Regular } from "@fluentui/react-icons";
 
 /** One set of existing actions, either inline or in a labelled compact popover. */
