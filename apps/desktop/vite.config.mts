@@ -9,6 +9,7 @@ import { BalancedSequencer } from "./vitest.balanced-shards.mts";
 import { compareReleaseVersions, consolidateUpdateNotes, numberUpdateNotes, type ReleaseConsolidation } from "./src/renderer/release-versions.mts";
 import { readReleaseNoteOrder } from "./release-note-order.mts";
 import { cspConnectSources } from "./csp-connect-sources.mts";
+import { cssClassBuckets } from "./css-class-buckets.mts";
 
 const tabsterEsmPath = fileURLToPath(
   new URL("./node_modules/tabster/dist/esm/index.js", import.meta.url),
@@ -121,6 +122,7 @@ const webManifest = {
 export default defineConfig(({ mode }) => ({
   plugins: [react(), cspPlugin(mode)],
   root: ".",
+  css: { postcss: { plugins: [cssClassBuckets] } },
   base: mode === "web" ? "/" : "./",
   define: {
     __YUKSALISH_BUILD_ID__: JSON.stringify(buildId),

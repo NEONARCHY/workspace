@@ -9,10 +9,14 @@ export function hasBlockingDialog() {
 }
 
 function subscribe(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
+  // A section switch emits many DOM batches; check for dialogs once per frame.
+  let frame = 0;
+  const observer = new MutationObserver(() => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; onChange(); });
+  });
   observer.observe(document.body, { childList: true, subtree: true, attributes: true,
     attributeFilter: ["role", "aria-hidden", "class", "hidden", "open"] });
-  return () => observer.disconnect();
+  return () => { observer.disconnect(); cancelAnimationFrame(frame); };
 }
 
 export function useBlockingDialog() {

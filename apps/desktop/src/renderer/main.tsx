@@ -5,7 +5,6 @@ import { App } from "./App";
 import { WorkspaceRuntimeProvider } from "./workspace-runtime-provider";
 import "./workspace-runtime.css";
 import { warmReactionArtwork } from "./reaction-artwork-preload";
-import { ScrollbarEdges } from "./ScrollbarEdges";
 import { DialogResizeMotion } from "./DialogResizeMotion";
 import { InterfaceLocalization } from "./InterfaceLocalization";
 import { RecoveryBoundary, reportDiagnostic } from "./RecoveryBoundary";
@@ -140,6 +139,6 @@ if (root === null) {
 createRoot(root).render(
   <StrictMode>
     <InterfaceLocalization />
-    <RecoveryBoundary><ScrollbarEdges /><DialogResizeMotion /><WorkspaceRuntimeProvider><App /></WorkspaceRuntimeProvider></RecoveryBoundary>
+    <RecoveryBoundary><DialogResizeMotion /><WorkspaceRuntimeProvider><App /></WorkspaceRuntimeProvider></RecoveryBoundary>
   </StrictMode>,
 );

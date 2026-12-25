@@ -6,12 +6,15 @@ const sourceAttributes = new WeakMap<Element, Map<string, string>>();
 const userContent = '[translate="no"], [data-message-text]';
 const sourceTextOnly = `${userContent}, [contenteditable="true"], [contenteditable="plaintext-only"], script, style, textarea, option:not([value])`;
 const attributes = ["aria-label", "aria-description", "placeholder", "title", "alt"] as const;
+// Only Cyrillic source text is ever translated (see translateText).
+const translatable = /[А-Яа-яЁёЎўҚқҒғҲҳ]/u;
 const isKnownRendering = (source: string, current: string) => locales.some((candidate) => translateText(source, candidate) === current);
 
 function localizeTextNode(node: Text, locale: Locale): void {
-  if (node.parentElement?.closest(sourceTextOnly)) return;
   const current = node.nodeValue ?? "";
   const remembered = sourceText.get(node);
+  if (remembered === undefined && !translatable.test(current)) return;
+  if (node.parentElement?.closest(sourceTextOnly)) return;
   if (remembered === undefined || !isKnownRendering(remembered, current)) {
     sourceText.set(node, current);
   }
@@ -21,7 +24,7 @@ function localizeTextNode(node: Text, locale: Locale): void {
 }
 
 function localizeElement(element: Element, locale: Locale): void {
-  if (element.closest(userContent)) return;
+  if (!attributes.some((attribute) => element.hasAttribute(attribute)) || element.closest(userContent)) return;
   let remembered = sourceAttributes.get(element);
   if (!remembered) { remembered = new Map(); sourceAttributes.set(element, remembered); }
   for (const attribute of attributes) {
@@ -49,23 +52,27 @@ function localizeTree(root: Node, locale: Locale): void {
 export function InterfaceLocalization() {
   useEffect(() => {
     let locale = getInterfaceLocale();
-    let applying = false;
-    const apply = (root: Node = document.body) => {
-      applying = true;
-      localizeTree(root, locale);
-      applying = false;
-    };
+    const apply = (root: Node = document.body) => localizeTree(root, locale);
     apply();
-    const observer = new MutationObserver((mutations) => {
-      if (applying) return;
+    const localizeMutations = (mutations: readonly MutationRecord[]) => {
+      // An added parent already covers its added children: visit each root once.
+      const trees = new Set<Node>();
       for (const mutation of mutations) {
-        if (mutation.type === "characterData") apply(mutation.target);
-        else if (mutation.type === "attributes") apply(mutation.target);
-        else for (const node of mutation.addedNodes) apply(node);
+        if (mutation.type === "attributes") localizeElement(mutation.target as Element, locale);
+        else if (mutation.type === "characterData") { if (mutation.target instanceof Text) localizeTextNode(mutation.target, locale); }
+        else mutation.addedNodes.forEach((node) => trees.add(node));
       }
-    });
+      for (const node of trees) {
+        let parent = node.parentNode;
+        while (parent && !trees.has(parent)) parent = parent.parentNode;
+        if (!parent) apply(node);
+      }
+      // Everything queued during this synchronous pass is our own translation.
+      observer.takeRecords();
+    };
+    const observer = new MutationObserver(localizeMutations);
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: [...attributes] });
-    const onLocale = (event: Event) => { locale = (event as CustomEvent<Locale>).detail; apply(); };
+    const onLocale = (event: Event) => { locale = (event as CustomEvent<Locale>).detail; apply(); observer.takeRecords(); };
     window.addEventListener("yuksalish:locale", onLocale);
     return () => { observer.disconnect(); window.removeEventListener("yuksalish:locale", onLocale); };
   }, []);

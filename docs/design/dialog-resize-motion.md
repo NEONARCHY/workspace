@@ -2,7 +2,7 @@
 
 Владелец попросил расширять/сужать окно целиком при изменении содержимого,
 а не только анимировать появление списка. `DialogResizeMotion` подключён один
-раз рядом со `ScrollbarEdges` и распространяется на Fluent DialogSurface и
+раз в корне renderer и распространяется на Fluent DialogSurface и
 custom modal `dialog` / `alertdialog` с `aria-modal=true`, а также Fluent PopoverSurface.
 
 | До | После | Зачем |
