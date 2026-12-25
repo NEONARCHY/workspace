@@ -51,6 +51,8 @@ it("restores the pixel offset of a visible surviving bubble after either edge is
   const [trimmed, survives] = scroll.querySelectorAll<HTMLElement>("[data-message-id]");
   vi.spyOn(trimmed!, "getBoundingClientRect").mockReturnValue(rect(98, 140));
   const survivingRect = vi.spyOn(survives!, "getBoundingClientRect").mockReturnValue(rect(135, 190));
+  expect(captureMessageAnchor(scroll)).toEqual({ id: "survives", offset: 35 });
+  expect(captureMessageAnchor(scroll, new Set(["trimmed"]))).toEqual({ id: "trimmed", offset: -2 });
   const anchor = captureMessageAnchor(scroll, new Set(["survives"]));
   expect(anchor).toEqual({ id: "survives", offset: 35 });
   trimmed?.parentElement?.remove();

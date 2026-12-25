@@ -180,9 +180,6 @@ html[data-color-theme="dark"] .messenger-view .message.own .message-body {
   background: var(--ws-theme-wash-teal);
   border-color: #40585a;
 }
-html[data-color-theme="dark"] .messenger-view .message-scroll[data-chat-background="night"] {
-  --chat-wash: radial-gradient(ellipse at 85% 8%, rgb(116 102 162 / 12%), transparent 50%), #111217;
-}
 html[data-color-theme="dark"] :is(.account-panel, .employee-profile-dialog, .record-composer-panel) {
   background: var(--ws-surface-raised);
 }

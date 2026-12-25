@@ -156,6 +156,8 @@ import {
 } from "./workspace-module-preload";
 import { clearProfilePreload } from "./profile-preload";
 import { createRefreshQueue } from "./refresh-queue";
+import { shareUnchanged } from "./share-unchanged";
+import { clearRecentMessageWindows } from "./useMessageHistoryWindow";
 import { deliverNotificationOnce, initialKnownNotificationIds, isObsoleteHisobotNotification } from "./notification-delivery";
 import { useCompactWindow } from "./use-compact-window";
 import { useBrowserCompactLayout } from "./browser-layout";
@@ -618,7 +620,7 @@ export function App() {
     setSession(current => current && current.user.id === loaded.currentUser.id
       && loaded.currentUser.adminModeEnabled != null && current.user.role !== loaded.currentUser.role
       ? { ...current, user: loaded.currentUser } : current);
-    setWorkspace((current) => ({ ...loaded, messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
+    setWorkspace((current) => shareUnchanged(current, { ...loaded, messageHistoryRevision: (current.messageHistoryRevision ?? 0) + 1, moduleAccess: loaded.moduleAccess ?? fallbackModuleAccess(loaded.currentUser), personalPreferences: current.currentUser.id === loaded.currentUser.id
       ? latestPreferences(current.personalPreferences, loaded.personalPreferences ?? defaultPersonalPreferences)
       : loaded.personalPreferences ?? defaultPersonalPreferences }));
     setBackgroundError("");
@@ -731,6 +733,7 @@ export function App() {
     const current = session;
     if (current) void attachmentImageCache.clear(JSON.stringify([getApiBaseUrl(), current.user.id]));
     activeToken.current = undefined;
+    clearRecentMessageWindows();
     setAccountOpen(false);
     setAccountInvite(false);
     setNavigationEditing(false);
@@ -939,6 +942,7 @@ export function App() {
           if (cancelled) return;
           if (isAuthenticationRejection(error)) {
             activeToken.current = undefined;
+            clearRecentMessageWindows();
             setSession(undefined);
             setUpdatePolicy(undefined);
             void workspacePlatform.clearRefreshSession().catch(() => undefined);

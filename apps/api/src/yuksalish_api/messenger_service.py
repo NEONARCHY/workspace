@@ -1178,36 +1178,38 @@ async def notify_message(
     *,
     edited_mention: bool = False,
 ) -> None:
+    recipients = [recipient for recipient in recipients if recipient != author.id]
+    if not recipients:
+        return
     author_name = await connection.scalar(select(users.c.full_name).where(users.c.id == author.id))
+    key = f"mention:{row['id']}:{row['revision']}" if edited_mention else f"message:{row['id']}"
+    body = (
+        f"{author_name}: Приглашение на Zoom"
+        if row.get("zoom_meeting_id")
+        else f"{author_name}: {row['body']}"
+    )[:4000]
+    occurred_at = datetime.now(UTC)
+    notifications = []
     for recipient in recipients:
-        if recipient == author.id:
-            continue
         mentioned = str(recipient) in row["mention_user_ids"]
         notice = "Упоминание в чате" if mentioned else "Новое сообщение"
-        key = (
-            f"message:{row['id']}"
-            if not edited_mention
-            else f"mention:{row['id']}:{row['revision']}"
-        )
-        await connection.execute(
-            pg_insert(workspace_notifications)
-            .values(
-                id=uuid4(),
-                user_id=recipient,
-                event_key=key,
-                kind="message",
-                priority="attention" if mentioned else "normal",
-                title=f"{notice} · {chat['title'] or author_name}"[:240],
-                body=(f"{author_name}: Приглашение на Zoom"
-                      if row.get("zoom_meeting_id") else f"{author_name}: {row['body']}")[:4000],
-                section="messenger",
-                entity_id=chat["id"],
-                requires_action=False,
-                is_reminder=False,
-                occurred_at=datetime.now(UTC),
-            )
-            .on_conflict_do_nothing()
-        )
+        notifications.append({
+            "id": uuid4(),
+            "user_id": recipient,
+            "event_key": key,
+            "kind": "message",
+            "priority": "attention" if mentioned else "normal",
+            "title": f"{notice} · {chat['title'] or author_name}"[:240],
+            "body": body,
+            "section": "messenger",
+            "entity_id": chat["id"],
+            "requires_action": False,
+            "is_reminder": False,
+            "occurred_at": occurred_at,
+        })
+    await connection.execute(
+        pg_insert(workspace_notifications).on_conflict_do_nothing(), notifications
+    )
 
 
 async def send_chat_message(

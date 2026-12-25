@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage, ChatMessagePage, ChatMessagePreview, WorkspaceAttachment } from "@yuksalish/contracts";
 import { ApiHttpError, loadChatMessagePage, type ChatMessagePageOptions } from "./workspace-api";
 import type * as WorkspaceApi from "./workspace-api";
-import { MESSAGE_HISTORY_PAGE_SIZE, MESSAGE_HISTORY_WINDOW_SIZE, useMessageHistoryWindow } from "./useMessageHistoryWindow";
+import { MESSAGE_HISTORY_PAGE_SIZE, MESSAGE_HISTORY_WINDOW_SIZE, clearRecentMessageWindows, useMessageHistoryWindow } from "./useMessageHistoryWindow";
 
 vi.mock("./workspace-api", async importOriginal => ({
   ...await importOriginal<typeof WorkspaceApi>(),
@@ -145,6 +145,65 @@ describe("bounded chat history", () => {
     rerender({ ...defaults, pinned: true, query: "Text" });
     await waitFor(() => expect(result.current.page.messages.map(message => message.id)).toEqual([pin.id]));
     expect(request.mock.calls.at(-1)?.[2]).toMatchObject({ pinned: true, query: "Text", limit: 15 });
+  });
+
+  it("keeps an acknowledged send visible while a stale history read is still pending", async () => {
+    const { result, rerender } = openHistory({ revision: 1 });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const confirmed: ChatMessage = { ...history[999]!, id: "confirmed", body: "Sent text" };
+    const pending: { finish: (page: ChatMessagePage) => void; signal?: AbortSignal }[] = [];
+    request.mockImplementation((_token, _chatId, _options, signal) => new Promise(finish => pending.push({ finish, signal })));
+    rerender({ ...defaults, revision: 2 });
+    expect(pending).toHaveLength(1);
+
+    act(() => result.current.confirm(confirmed));
+    expect(result.current.page.messages).toHaveLength(15);
+    expect(result.current.page.messages.at(-1)).toEqual(confirmed);
+    expect(pending[0]?.signal?.aborted).toBe(true);
+    expect(pending).toHaveLength(2);
+    await act(async () => pending[0]?.finish(simulatedPage()));
+    expect(result.current.page.messages.at(-1)).toEqual(confirmed);
+    await act(async () => pending[1]?.finish(simulatedPage({}, [...history, confirmed])));
+    expect(result.current.page.messages.filter(message => message.id === confirmed.id)).toEqual([confirmed]);
+  });
+
+  it("retains the existing history window when a background response is unchanged", async () => {
+    const { result, rerender } = openHistory({ revision: 1 });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const { page, serial } = result.current;
+    await act(async () => rerender({ ...defaults, revision: 2 }));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(result.current.requestKind).toBeUndefined();
+    expect(result.current.page).toBe(page);
+    expect(result.current.serial).toBe(serial);
+  });
+
+  it("keeps the open window through a silent session renewal", async () => {
+    const { result, rerender } = openHistory();
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const page = result.current.page;
+    rerender({ ...defaults, token: "renewed" });
+    expect(result.current.page).toBe(page);
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { result.current.navigate({ kind: "older" }); });
+    expect(request.mock.calls.at(-1)?.[0]).toBe("renewed");
+  });
+
+  it("repaints a recently opened chat at once, reconciles it and forgets it on sign-out", async () => {
+    clearRecentMessageWindows();
+    const open = () => renderHook(() => useMessageHistoryWindow({
+      ...defaults, paged: true, sourceMessages, sourceAttachments, onBeforeChange: vi.fn(), recentKey: "me:dialog",
+    }));
+    const first = open();
+    await waitFor(() => expect(first.result.current.ready).toBe(true));
+    first.unmount();
+    const again = open();
+    expect(again.result.current.page.messages).toHaveLength(15);
+    expect(again.result.current.change).toBe("restore");
+    await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    again.unmount();
+    clearRecentMessageWindows();
+    expect(open().result.current.ready).toBe(false);
   });
 
   it("refreshes deletions inside an older window without replacing it with recent history", async () => {
