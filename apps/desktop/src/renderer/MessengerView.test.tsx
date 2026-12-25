@@ -2293,7 +2293,7 @@ describe("paged conversation history", () => {
     await waitFor(() => expect(onHistoryMediaChange).toHaveBeenLastCalledWith("finance", []));
   });
 
-  it.each([false, true])("follows a confirmed send only in its original visible history (hidden=%s)", async (hideBeforeAck) => {
+  it.each(["stayed", "hidden", "scrolled"])("follows a confirmed send only in its original visible history (%s)", async (viewport) => {
     const confirmed: ChatMessage = { ...synthetic[104]!, id: "confirmed-send", authorId: "aziza", body: "Сообщение из старой истории" };
     const page = (messages: readonly ChatMessage[], hasNewer = false) => ({
       messages, attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer,
@@ -2306,7 +2306,7 @@ describe("paged conversation history", () => {
     let acknowledge: ((message: ChatMessage) => void) | undefined;
     const onSendMessage = vi.fn(() => new Promise<ChatMessage>(resolve => { acknowledge = resolve; }));
     const view = renderMessenger({ messageHistoryPaged: true, messages: [], focusChatId: "finance", onSendMessage });
-    const pane = () => view.container.querySelector(".message-scroll");
+    const pane = () => view.container.querySelector<HTMLElement>(".message-scroll");
     const chat = within(view.container);
     await waitFor(() => expect(pane()?.querySelector('[data-message-id="paging-90"]')).toBeInTheDocument());
     for (const first of ["paging-75", "paging-60"]) {
@@ -2320,13 +2320,19 @@ describe("paged conversation history", () => {
     changeField(editor, { target: { value: confirmed.body } });
     fireEvent.keyDown(editor, { key: "Enter" });
     await waitFor(() => expect(onSendMessage).toHaveBeenCalledTimes(1));
-    if (hideBeforeAck) {
+    if (viewport === "hidden") {
       view.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...view.props} visible={false} /></FluentProvider>);
     }
+    if (viewport === "scrolled") pane()!.scrollTop = 40;
     await act(async () => acknowledge?.(confirmed));
 
-    if (hideBeforeAck) {
+    if (viewport === "hidden") {
       expect(pane()).toHaveAttribute("data-message-window-size", "0");
+      expect(request).toHaveBeenCalledTimes(3);
+      return;
+    }
+    if (viewport === "scrolled") {
+      expect(pane()?.scrollTop).toBe(40);
       expect(request).toHaveBeenCalledTimes(3);
       return;
     }
@@ -2334,6 +2340,23 @@ describe("paged conversation history", () => {
     expect(pane()).toHaveAttribute("data-message-window-size", "15");
     expect(request).toHaveBeenCalledTimes(4);
     expect(request.mock.calls.at(-1)?.[2]).toEqual({ limit: 15, pinned: false, query: undefined });
+  });
+
+  it("shows a confirmed text send at the live end before history refreshes", async () => {
+    const confirmed: ChatMessage = { ...synthetic[104]!, id: "confirmed-live", authorId: "aziza", body: "Уже отправлено" };
+    const request = vi.mocked(loadChatMessagePage).mockResolvedValue({
+      messages: synthetic.slice(90), attachments: [], pins: [], replyPreviews: [], hasOlder: true, hasNewer: false,
+    });
+    const onSendMessage = vi.fn().mockResolvedValue(confirmed);
+    const view = renderMessenger({ messageHistoryPaged: true, messages: [], focusChatId: "finance", onSendMessage });
+    await waitFor(() => expect(view.container.querySelector('[data-message-id="paging-104"]')).toBeInTheDocument());
+
+    const editor = within(view.container).getByRole("textbox", { name: "Новое сообщение" });
+    changeField(editor, { target: { value: confirmed.body } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+    await waitFor(() => expect(view.container.querySelector('[data-message-id="confirmed-live"]')).toHaveTextContent(confirmed.body));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("opens the first unread outside the latest page even after the receipt clears", async () => {

@@ -122,7 +122,7 @@ export function useMessageArrivalMotion({ paneRef, messages, scope, followLatest
         : pane.scrollHeight;
       followLatestRef.current = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
       entry.current.positioned = true;
-    } else if (!movingWindow && !hasNewer && changedTail && (following || latest?.authorId === currentUserId)) {
+    } else if (!movingWindow && !hasNewer && changedTail && following) {
       // Move the logical viewport before paint, then compensate with FLIP.
       // No native smooth-scroll events can accidentally disable followLatest.
       pane.scrollTop = pane.scrollHeight;

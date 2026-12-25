@@ -10,7 +10,7 @@ type Command =
   | { kind: Direction | "latest" | "refresh" }
   | { kind: "around"; id: string; fallback?: boolean };
 
-type WindowChange = Direction | "latest" | "around" | "refresh" | "initial" | "remove" | "reset";
+type WindowChange = Direction | "latest" | "around" | "refresh" | "initial" | "confirm" | "remove" | "reset";
 type HistoryScope = { active: boolean; paged: boolean; token: string; chatId: string; query: string; pinned: boolean };
 type StoredWindow = { scope: HistoryScope; page: ChatMessagePage; change: WindowChange; serial: number };
 type RequestState = { scope: HistoryScope; command: Command; error?: string };
@@ -184,6 +184,10 @@ export function useMessageHistoryWindow({
           }
         }
         if (controller.signal.aborted || session.controller !== controller) return;
+        if (command.kind === "refresh" && current && JSON.stringify(next) === JSON.stringify(current.page)) {
+          setRequestState(undefined);
+          return;
+        }
         const change = !current && command.kind === "latest" ? "initial" : command.kind;
         callbacks.current.onBeforeChange(change, new Set(next.messages.map(message => message.id)));
         session.stored = { scope, page: next, serial: ++serial.current, change };
@@ -248,6 +252,37 @@ export function useMessageHistoryWindow({
     callbacks.current.onBeforeChange(command.kind, new Set(matching.slice(Math.max(0, nextEnd - MESSAGE_HISTORY_WINDOW_SIZE), nextEnd).map(message => message.id)));
     setLegacyPosition({ scope, endId: nextEnd === matching.length ? undefined : matching[nextEnd - 1]?.id, serial: ++serial.current, change: command.kind });
   }, [active, chatId, editingId, legacyEndId, paged, pinned, query, run, scope, sourceAttachments, sourceMessages]);
+  const confirm = useCallback((message: ChatMessage) => {
+    const session = lifecycle.current;
+    const current = session?.stored;
+    if (!session || !current || session.scope !== scope || scope.chatId !== message.chatId
+      || scope.pinned || scope.query || current.page.hasNewer || message.deletedAt
+      || (session.controller && session.command?.kind !== "refresh")) return;
+    const page = current.page;
+    if (page.messages.some(item => item.id === message.id)) return;
+
+    // Insert a server-confirmed send into the live end without waiting for a page read.
+    // A refresh started before the acknowledgement can still contain the old window.
+    const needsRefresh = Boolean(session.controller);
+    session.controller?.abort();
+    session.controller = undefined;
+    setRequestState(undefined);
+    const sentAt = Date.parse(message.createdAt ?? "");
+    const insertion = page.messages.findIndex(item => Date.parse(item.createdAt ?? "") > sentAt);
+    const rows = [...page.messages];
+    rows.splice(insertion < 0 ? rows.length : insertion, 0, message);
+    const limit = page.messages.length > MESSAGE_HISTORY_PAGE_SIZE
+      ? MESSAGE_HISTORY_WINDOW_SIZE : MESSAGE_HISTORY_PAGE_SIZE;
+    const retained = rows.slice(-limit);
+    const evictedReply = message.replyToMessageId && rows.slice(0, -limit).find(item => item.id === message.replyToMessageId);
+    const previews = evictedReply ? [...page.replyPreviews, messageExcerpt(evictedReply, page.attachments)] : page.replyPreviews;
+    const next = retainedPage(retained, page.attachments, page.pins, previews,
+      page.hasOlder || rows.length > retained.length, false);
+    callbacks.current.onBeforeChange("confirm", new Set(retained.map(item => item.id)));
+    session.stored = { scope, page: next, serial: ++serial.current, change: "confirm" };
+    setStored(session.stored);
+    if (needsRefresh) run({ kind: "refresh" });
+  }, [run, scope]);
   const remove = useCallback((id: string) => {
     const session = lifecycle.current;
     const current = session?.stored;
@@ -273,6 +308,7 @@ export function useMessageHistoryWindow({
     ready: active && (!paged || !!state),
     navigate,
     retry: () => { if (pending?.error) run(pending.command); },
+    confirm,
     remove,
   };
 }
