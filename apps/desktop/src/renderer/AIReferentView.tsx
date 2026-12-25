@@ -108,6 +108,7 @@ interface AIReferentViewProps {
   readonly preferOutgoing?: boolean;
   readonly focusRequestId?: string;
   readonly focusIncomingId?: string;
+  readonly focusAttachmentId?: string;
   readonly focusRevision?: number;
   readonly onPreviewAttachment?: (attachment: WorkspaceAttachment) => void;
 }
@@ -216,9 +217,17 @@ function dateTime(value: string): string {
   }).format(new Date(value));
 }
 
-export function AIReferentView({ token, people, canCreate, canAdmin = false, preferOutgoing = false, focusRequestId, focusIncomingId, focusRevision, onPreviewAttachment, dialogOnly = false, onDialogClose }: AIReferentViewProps) {
+function sourcePacketFile(attachment: WorkspaceAttachment): AIReferentPacketFile {
+  return {
+    id: attachment.id, name: attachment.fileName, byteSize: attachment.byteSize,
+    sha256: attachment.sha256, createdAt: attachment.createdAt, source: "attachment",
+  };
+}
+
+export function AIReferentView({ token, people, canCreate, canAdmin = false, preferOutgoing = false, focusRequestId, focusIncomingId, focusAttachmentId, focusRevision, onPreviewAttachment, dialogOnly = false, onDialogClose }: AIReferentViewProps) {
   const interfaceMessage = useInterfaceMessages();
   const [letterPreview, setLetterPreview] = useState<{ readonly ownerId: string; readonly file: AIReferentPacketFile }>();
+  const [closedLinkedPreview, setClosedLinkedPreview] = useState<string>();
   const letterPreviewFocusTarget = useRestoreFocusTarget();
   const [localPreview, setLocalPreview] = useState<File>();
   const loadLocalOffice = useCallback((file: File, sheet: number, offset: number, signal?: AbortSignal) =>
@@ -609,6 +618,15 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
 
   const selectedAdditionalFiles = form.additionalFiles ?? [];
   const primaryDocument = selected?.attachments.find((attachment) => attachment.documentRole === "primary");
+  const linkedPreview = selected && !selected.finalPdfFileId && selected.id === focusRequestId &&
+    primaryDocument && primaryDocument.id === focusAttachmentId && closedLinkedPreview !== focusAttachmentId
+    ? { ownerId: selected.id, file: sourcePacketFile(primaryDocument) }
+    : undefined;
+  const activePreview = letterPreview?.ownerId === selected?.id ? letterPreview : linkedPreview;
+  const closeLetterPreview = () => {
+    setLetterPreview(undefined);
+    if (linkedPreview) setClosedLinkedPreview(linkedPreview.file.id);
+  };
   const showFinalPdf = async (letter: AIReferentLetter, mode: "preview" | "download") => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true); setError("");
@@ -926,7 +944,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
         </DialogSurface>
       </Dialog>
 
-      <Dialog open={Boolean(selectedId)} onAfterOpen={() => focusWorkspaceDialog(detailSurface.current)} onAfterClose={() => { if (!formOpen) onDialogClose?.(); }} onOpenChange={(_event, data) => { if (!data.open && !busy) { setSelectedId(""); setLetterPreview(undefined); } }}>
+      <Dialog open={Boolean(selectedId)} onAfterOpen={() => focusWorkspaceDialog(detailSurface.current)} onAfterClose={() => { if (!formOpen) onDialogClose?.(); }} onOpenChange={(_event, data) => { if (!data.open && !busy) { closeLetterPreview(); setSelectedId(""); } }}>
         <DialogSurface ref={detailSurface} className="ai-referent-detail-dialog">
           {selected ? (
             <DialogBody>
@@ -956,7 +974,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                     <button type="button" role="tab" key={key} aria-selected={detailTab === key} className={detailTab === key ? "active" : ""} onClick={() => setDetailTab(key)}>{label}</button>)}
                 </SlidingSegmented>
                 {detailTab === "overview" ? <>
-                {selected.finalPdfFileId ? <section className="ai-referent-detail-card"><h3>Письмо · подписанный PDF</h3><p>Это актуальная версия письма. Вложения доступны в пакете документов.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => void showFinalPdf(selected, "preview")}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void showFinalPdf(selected, "download")}>Скачать подписанное письмо</Button></section> : primaryDocument ? <section className="ai-referent-detail-card"><h3>{interfaceMessage("Письмо · {0}", [primaryDocument.fileName])}</h3><p>Пока письмо не подписано, доступен исходный документ. После подписи его заменит PDF.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => setLetterPreview({ ownerId: selected.id, file: { id: primaryDocument.id, name: primaryDocument.fileName, byteSize: primaryDocument.byteSize, sha256: primaryDocument.sha256, createdAt: primaryDocument.createdAt, source: "attachment" } })}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(primaryDocument.id, primaryDocument.fileName)}>Скачать письмо</Button></section> : null}
+                {selected.finalPdfFileId ? <section className="ai-referent-detail-card"><h3>Письмо · подписанный PDF</h3><p>Это актуальная версия письма. Вложения доступны в пакете документов.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => void showFinalPdf(selected, "preview")}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void showFinalPdf(selected, "download")}>Скачать подписанное письмо</Button></section> : primaryDocument ? <section className="ai-referent-detail-card"><h3>{interfaceMessage("Письмо · {0}", [primaryDocument.fileName])}</h3><p>Пока письмо не подписано, доступен исходный документ. После подписи его заменит PDF.</p><Button {...letterPreviewFocusTarget} disabled={busy} onClick={() => setLetterPreview({ ownerId: selected.id, file: sourcePacketFile(primaryDocument) })}>Открыть в Workspace</Button><Button disabled={busy} icon={<ArrowDownload20Regular />} onClick={() => void download(primaryDocument.id, primaryDocument.fileName)}>Скачать письмо</Button></section> : null}
                 {selected.mailingRecipients ? <AIReferentMailingResults
                   key={selected.id}
                   recipients={selected.mailingRecipients}
@@ -1076,7 +1094,7 @@ export function AIReferentView({ token, people, canCreate, canAdmin = false, pre
                   </div>
                 </div> : null}
                 </div>
-                {letterPreview?.ownerId === selected.id ? <AIReferentPacketViewer token={token} kind="outgoing" ownerId={letterPreview.ownerId} file={letterPreview.file} onClose={() => setLetterPreview(undefined)} /> : null}
+                {activePreview ? <AIReferentPacketViewer token={token} kind="outgoing" ownerId={activePreview.ownerId} file={activePreview.file} onClose={closeLetterPreview} /> : null}
             </DialogBody>
           ) : <DialogBody>
             <DialogTitle action={<Button appearance="subtle" aria-label="Закрыть письмо" onClick={() => setSelectedId("")}>Закрыть</Button>}>{error ? "Письмо недоступно" : "Открываем письмо"}</DialogTitle>
