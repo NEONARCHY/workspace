@@ -103,7 +103,7 @@ describe("Scoped work-panel surfaces", () => {
     expect(content).toBeDefined();
     expect(shell).not.toMatch(/background(?:-color|-image)?\s*:/);
     expect(content).not.toMatch(/background(?:-color|-image)?\s*:/);
-    expect(read("spatial-workspace.css")).toContain("--ws-canvas: var(--ws-theme-surface-soft, #f1f5f7)");
+    expect(read("spatial-workspace.css")).toContain("--ws-canvas: var(--ws-theme-surface-soft, #e4ecf1)");
     expect(read("spatial-workspace.css")).toContain("background: var(--ws-canvas)");
     expect(read("spatial-workspace.css")).toContain("--ws-surface: var(--ws-theme-surface, #fff)");
     expect(read("dark-theme.css")).toContain("--ws-canvas: #101115");

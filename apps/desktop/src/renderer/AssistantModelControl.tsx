@@ -1,6 +1,7 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
+import { Popover } from "./workspace-motion";
 import { useId, useRef, useState } from "react";
-import { Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { Brain } from "lucide-react";
 import type { AssistantModel } from "@yuksalish/contracts";
 

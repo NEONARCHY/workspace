@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { DecisionStatus } from "./TeamDecisionFrame";
 import { formatRussianDate, formatRussianDateTime } from "./date-time-format";
@@ -40,6 +41,7 @@ import { TripHrOrderForm } from "./TripHrOrderForm";
 import { tripCyrillic } from "./trip-cyrillic";
 import type { TripDocumentKind, TripOrderInput } from "@yuksalish/contracts";
 import { TripCertificateEditor } from "./TripCertificateEditor";
+import { dialogPresence } from "./workspace-motion";
 
 const ExternalFileViewer = lazy(() => import("./FileViewer").then(module => ({ default: module.ExternalFileViewer })));
 const TripWorldMap = lazy(() => import("./TripWorldMap").then(module => ({ default: module.TripWorldMap })));
@@ -538,11 +540,9 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
           if (formOpen) closeForm();
           else closeDetail();
         }
-      }} surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
-        easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-        onMotionFinish: (_, data) => {
-          if (data.direction === "exit") { onDialogClose?.(); return; }
-          if (data.direction !== "enter" || formMode !== null || !detailOpen) return;
+      }} surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => {
+          if (direction === "exit") { onDialogClose?.(); return; }
+          if (direction !== "enter" || formMode !== null || !detailOpen) return;
           // Deferred section loading may focus the surface before Tabster registers
           // its controls. Resolve only that fallback, without stealing an input focus.
           detailFocusFrame.current = window.requestAnimationFrame(() => {
@@ -678,10 +678,10 @@ export function TripApprovalsView({ token, focusRequestId, archiveCounts, reques
       </Dialog>
       {documentPreview ? <Suspense fallback={<span role="status">Открываем документ…</span>}><ExternalFileViewer key={`${documentPreview.id}:${documentPreview.kind}:${documentPreview.updatedAt}`} attachment={documentPreview} onClose={() => setDocumentPreview(undefined)} onLoad={loadDocumentPreview} onLoadOffice={loadBriefOffice} onDownload={() => { const request = selected?.id === documentPreview.id ? selected : requests.find(item => item.id === documentPreview.id); if (request) return downloadDocument(request, documentPreview.kind); }} downloadLabel={documentPreview.kind === "certificate" ? "Скачать Word"
           : documentPreview.isResolution ? "Скачать оригинал" : undefined} onEdit={documentPreview.kind === "brief-preview" && selected?.id === documentPreview.id && selected.canEdit ? () => { setDocumentPreview(undefined); setBriefEditorRequest(selected); } : undefined} editLabel="Редактировать билдирги" /></Suspense> : null}
-      {certificateEditorId && token ? <TripCertificateEditor key={certificateEditorId} token={token}
+      <AnimatePresence>{certificateEditorId && token ? <TripCertificateEditor key={certificateEditorId} token={token}
         requestId={certificateEditorId} onClose={() => setCertificateEditorId(undefined)}
-        onSaved={() => { setSavedCertificateId(certificateEditorId); setCertificateEditorId(undefined); }} /> : null}
-      {briefEditorRequest && <TripBriefEditor key={briefEditorRequest.id} request={briefEditorRequest} onClose={() => setBriefEditorRequest(undefined)} onSave={onUpdate} onSaved={saved => { setBriefEditorRequest(undefined); setSelectedSnapshot(saved); setSelectedId(saved.id); setArchiveRevision((revision) => revision + 1); openDocument(saved, "brief-preview"); }} />}
+        onSaved={() => { setSavedCertificateId(certificateEditorId); setCertificateEditorId(undefined); }} /> : null}</AnimatePresence>
+      <AnimatePresence>{briefEditorRequest && <TripBriefEditor key={briefEditorRequest.id} request={briefEditorRequest} onClose={() => setBriefEditorRequest(undefined)} onSave={onUpdate} onSaved={saved => { setBriefEditorRequest(undefined); setSelectedSnapshot(saved); setSelectedId(saved.id); setArchiveRevision((revision) => revision + 1); openDocument(saved, "brief-preview"); }} />}</AnimatePresence>
     </section>
   );
 }

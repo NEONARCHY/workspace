@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 import type { TaskProposalImportContext, TaskProposalImportPreview, TaskProposalImportResult,
@@ -37,7 +38,7 @@ export function TaskProposalImportLauncher(props: Props) {
     {error ? <WorkspaceNotice tone="error" actions={<Button onClick={() => setRetry(value => value + 1)}>Повторить</Button>}>{error}</WorkspaceNotice> : null}
     {context?.configurationError ? <WorkspaceNotice tone="warning">{context.configurationError}</WorkspaceNotice> : null}
     {context?.canImport ? <Button className="task-import-trigger" aria-label="Импорт запросов" title="Импорт запросов" icon={<ArrowUpload20Regular />} onClick={() => setOpen(true)}>{props.compact ? null : "Импорт запросов"}</Button> : null}
-    {open && context?.canImport ? <TaskProposalImportDialog {...props} context={context} onClose={() => setOpen(false)} /> : null}
+    <AnimatePresence>{open && context?.canImport ? <TaskProposalImportDialog {...props} context={context} onClose={() => setOpen(false)} /> : null}</AnimatePresence>
   </>;
 }
 

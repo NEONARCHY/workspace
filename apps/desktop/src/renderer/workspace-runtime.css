@@ -1,5 +1,7 @@
 .workspace-runtime-gate { min-height: 100dvh; display: grid; align-content: center; padding: 24px; max-width: 720px; margin: auto; }
 .workspace-feedback-stack { display: grid; gap: 8px; align-content: start; min-width: 0; min-height: 0; max-height: min(160px, 30dvh); overflow: auto; }
+.app-stage > .workspace-feedback-stack { margin-inline-end: var(--ws-page-trailing-gutter, 0px); }
+.browser-compact .app-stage > .workspace-feedback-stack { margin-inline-end: 0; }
 .company-logo-name { display: block; color: inherit; font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .organization-branding-settings { display: grid; gap: 16px; }
 .organization-branding-settings h3, .organization-branding-settings p { margin: 0; }

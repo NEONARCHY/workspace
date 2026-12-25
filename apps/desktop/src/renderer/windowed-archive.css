@@ -109,6 +109,14 @@ body .app-provider .approvals-view .workspace-queue-controls > .approval-filter-
     max-height: max(240px, calc(100dvh - 400px));
   }
 }
+/* The list lies on the page itself, so every row carries its own surface. */
+body .app-provider .trips-view > .trip-list { border: 0; background: transparent; }
+body .app-provider .trips-view .trip-list-item {
+  margin-bottom: 6px;
+  border: 0;
+  border-radius: 12px;
+  background-color: var(--ws-theme-surface, #fff);
+}
 /* Archive rows stay within their own rail and use surface contrast instead of frames. */
 body .app-provider .windowed-archive-scroll :is(.process-record-row, .trip-list-item) {
   box-sizing: border-box;

@@ -1,3 +1,4 @@
+import { SurfaceExit } from "./workspace-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { defaultLocale, localeNames, locales } from "@yuksalish/i18n";
 import { formatRussianDateTime } from "./date-time-format";
@@ -699,6 +700,7 @@ export function AccountPanel({ token, user, onClose, onLogout, onAvatarChanged, 
         </div>
         {feedback ? <WorkspaceNotice tone="info" className="account-settings-feedback" role="status" actions={<><Button appearance="subtle" icon={<Dismiss24Regular />} aria-label="Скрыть сообщение" onClick={() => setFeedback("")} /></>}><p>{feedback}</p></WorkspaceNotice> : null}
       </aside>
+      <SurfaceExit panel=".account-panel" />
     </div>
   );
 }

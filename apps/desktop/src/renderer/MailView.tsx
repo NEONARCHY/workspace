@@ -1,7 +1,8 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Checkbox, DialogSurface, Menu, MenuGroupHeader, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner } from "@fluentui/react-components";
+import { Button, Checkbox, DialogSurface, MenuGroupHeader, MenuItem, MenuList, MenuPopover, MenuTrigger, Spinner } from "@fluentui/react-components";
 import { ArrowClockwise20Regular, Search20Regular, Settings20Regular } from "@fluentui/react-icons";
 import type { MailConnect, MailConnection, MailDraft, MailDraftSummary, MailFields, MailMessage,
   MailMessageSummary, MailPage, MailThread, TaskProjectOption, WorkspaceDepartment, WorkspacePerson, WorkspaceTask } from "@yuksalish/contracts";
@@ -18,6 +19,7 @@ import { validatedGoogleMailLink } from "../shared/google-mail-link";
 import { workspacePlatform } from "./platform-adapter";
 import { cancelMailConnect, connectMail, createTaskFromMail, disconnectMail, loadMailConnectStatus,
   loadMailConnection, loadMailDraft, loadMailDrafts, loadMailMessages, loadMailThread, loadTaskProjectOptions } from "./workspace-api";
+import { Menu } from "./workspace-motion";
 import "./mail.css";
 
 interface Props {
@@ -210,7 +212,7 @@ export function MailView({ token, currentUserId, people, departments, tasks, can
         </section>
       </div>
     </>}
-    {editor && account?.email && <MailComposer key={editor.id} token={token} email={account.email} seed={editor} canEdit={canCreate && canEdit} sendingEnabled={account.sendingEnabled} canUseSigned={canUseSigned} onSaved={acceptDraft} onClose={() => setEditor(undefined)} />}
+    <AnimatePresence>{editor && account?.email && <MailComposer key={editor.id} token={token} email={account.email} seed={editor} canEdit={canCreate && canEdit} sendingEnabled={account.sendingEnabled} canUseSigned={canUseSigned} onSaved={acceptDraft} onClose={() => setEditor(undefined)} />}</AnimatePresence>
     {previewFile && <MailAttachmentViewer token={token} file={previewFile} onClose={() => setPreviewFile(undefined)} />}
     <ConfirmActionDialog open={disconnecting} title="Отключить Gmail?" confirmLabel="Отключить Gmail" busyLabel="Отключаем…" busy={busy}
       message="Ключи доступа, черновики и файлы личной почты будут удалены из Workspace. Оригиналы в Gmail и уже переданные в задачи копии сохранятся. Это не отзывает отправленные письма."
@@ -228,12 +230,12 @@ export function MailView({ token, currentUserId, people, departments, tasks, can
           {taskSelection.source.attachments.map(file => <Checkbox key={file.id} label={file.fileName} checked={taskSelection.files.includes(file.id)} onChange={(_,data) => setTaskSelection({ ...taskSelection, files: data.checked ? [...taskSelection.files, file.id] : taskSelection.files.filter(id => id !== file.id) })} />)}</>}
       </div><footer className="mail-composer-footer"><Button onClick={() => setTaskSelection(undefined)}>Отмена</Button><Button appearance="primary" onClick={() => { setTaskStage("compose"); void loadProjects(); }}>Перейти к созданию задачи</Button></footer></DialogSurface>
     </WorkspaceDialog>
-    {taskSelection && taskStage === "compose" && <TaskComposer open people={people} departments={departments} tasks={tasks} token={token} currentUserId={currentUserId}
+    <AnimatePresence>{taskSelection && taskStage === "compose" && <TaskComposer open people={people} departments={departments} tasks={tasks} token={token} currentUserId={currentUserId}
       projectOptions={projects} projectsLoading={projectsLoading} projectsError={projectsError} onRetryProjects={() => void loadProjects()}
       initialTitle={taskSelection.source.subject.slice(0,240)} initialDescription={taskDescription} sourceLabel="Из письма Gmail · только выбранные сведения"
       onClose={() => { setTaskStage("select"); }} onSubmit={async task => {
         const created = await createTaskFromMail(token, { operationId: taskSelection.operationId, messageId: taskSelection.source.id, attachmentIds: taskSelection.files, task });
         setTaskSelection(undefined); onTaskCreated(created); return created;
-      }} />}
+      }} />}</AnimatePresence>
   </section>;
 }

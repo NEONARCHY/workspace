@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { orderedReactionsForUser, ReactionPicker, reactionEmojis } from "./ReactionPicker";
 import { reactionAnimatedUrl, reactionCatalog, reactionImageUrl, reactionStillUrl } from "./reaction-catalog";
@@ -98,19 +98,38 @@ describe("ReactionPicker", () => {
     expect(orderedReactionsForUser("another-user")[0]).toBe("👍");
   });
 
-  it("expands the full searchable catalog separately from the quick strip", () => {
+  it("grows the strip into the full searchable catalog, starting with the same reactions", async () => {
     const onSelect = vi.fn(), outside = vi.fn();
     render(<div onPointerDown={outside}><ReactionPicker userId="user-one" variant="context" onSelect={onSelect} /></div>);
     fireEvent.click(screen.getByRole("button", { name: "Все реакции" }));
     const catalog = screen.getByLabelText("Выберите реакцию");
-    expect(catalog.querySelectorAll(".reaction-picker-cells button")).toHaveLength(reactionEmojis.length);
+    const cells = [...catalog.querySelectorAll(".reaction-picker-cells button")];
+    expect(cells).toHaveLength(reactionEmojis.length);
+    const quick = within(screen.getByRole("group", { name: "Быстрые реакции" })).getAllByRole("button").slice(0, 7);
+    expect(cells.slice(0, 7).map((cell) => cell.getAttribute("aria-label"))).toEqual(quick.map((button) => button.getAttribute("aria-label")));
+    expect(cells.slice(0, 7).some((cell) => cell.hasAttribute("data-wave"))).toBe(false);
+    expect(cells[8]).toHaveAttribute("data-wave");
+    expect(catalog.closest(".reaction-context")).toContainElement(quick[0]!);
     fireEvent.pointerDown(within(catalog).getByRole("textbox", { name: "Поиск эмодзи" }));
     expect(outside).not.toHaveBeenCalled();
     fireEvent.change(within(catalog).getByRole("textbox", { name: "Поиск эмодзи" }), { target: { value: "кролик" } });
     fireEvent.click(within(catalog).getByRole("button", { name: "🐇" }));
     expect(onSelect).toHaveBeenCalledWith("🐇");
-    expect(screen.queryByLabelText("Выберите реакцию")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByLabelText("Выберите реакцию")).not.toBeInTheDocument());
     expect(within(screen.getByRole("group", { name: "Быстрые реакции" })).getAllByRole("button")[0]).toHaveAttribute("aria-label", "🐇");
+  });
+
+  it("keeps Tab inside the grown catalog and returns focus to the arrow on Escape", async () => {
+    render(<ReactionPicker userId="user-one" variant="context" onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Все реакции" }));
+    const catalog = screen.getByRole("dialog", { name: "Выберите реакцию" });
+    const last = [...catalog.querySelectorAll("button")].at(-1)!;
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(within(catalog).getByRole("button", { name: "Все эмодзи" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(catalog).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Все реакции" })).toHaveFocus();
   });
 
   it("disables both quick reactions and expansion without permission", () => {

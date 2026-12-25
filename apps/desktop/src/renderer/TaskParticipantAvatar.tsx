@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
-import { motion, useMotionValue, useReducedMotion, useSpring } from "framer-motion";
+import { motion, useMotionValue, useReducedMotion, useSpring, AnimatePresence } from "framer-motion";
 import type { WorkspacePerson } from "@yuksalish/contracts";
 import { EmployeeProfileLink } from "./EmployeeProfileLink";
 import { ProfileAvatar } from "./ProfileAvatar";
+import { SurfaceExit } from "./workspace-motion";
 
 let closeActiveParticipantPopover: (() => void) | undefined;
 export const WorkingUserIdsContext = createContext<readonly string[]>([]);
@@ -101,10 +102,10 @@ export function TaskParticipantAvatar({ person, fallbackName, role, token }: {
         {avatar()}
       </EmployeeProfileLink>
     </span>
-    {opening ? createPortal(<ParticipantPopover
+    {createPortal(<AnimatePresence>{opening ? <ParticipantPopover
       anchorRef={anchorRef} popoverRef={popoverRef} movePopoverRef={movePopoverRef} opening={opening}
       userId={person?.id} role={role} name={name} cancelClose={cancelClose} hideSoon={hideSoon} close={close}
-    />, document.body) : null}
+    /> : null}</AnimatePresence>, document.body)}
   </>;
 }
 
@@ -154,5 +155,6 @@ function ParticipantPopover({ anchorRef, popoverRef, movePopoverRef, opening, us
       <EmployeeProfileLink userId={userId} personName={name} className="task-participant-profile">
         <small>{role}</small><strong>{name}</strong>
       </EmployeeProfileLink>
+      <SurfaceExit to="0 4px" />
     </motion.div>;
 }

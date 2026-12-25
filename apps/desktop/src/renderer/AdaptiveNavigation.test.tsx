@@ -54,7 +54,7 @@ describe("AdaptiveNavigation overflow", () => {
     const drawer = screen.getByRole("complementary", { name: "Другие разделы" });
     expect(drawer.closest(".rail-nav")).toBeNull();
     expect(drawer.parentElement).toHaveAttribute("data-portal-node", "true");
-    expect(drawer).toHaveAttribute("data-sidebar-theme", "light");
+    expect(drawer).toHaveAttribute("data-sidebar-theme", "pastel");
 
     fireEvent.pointerDown(screen.getByRole("complementary", { name: "Другие разделы" }));
     expect(more).toHaveAttribute("aria-expanded", "true");
@@ -134,8 +134,8 @@ describe("AdaptiveNavigation overflow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ещё, 2 разделов" }));
     const drawer = screen.getByRole("complementary", { name: "Другие разделы" });
     expect(drawer).toHaveAttribute("data-sidebar-theme", "dark");
-    view.rerender(<AdaptiveNavigation items={items} sidebarTheme="light" renderItem={renderItem} />);
-    expect(drawer).toHaveAttribute("data-sidebar-theme", "light");
+    view.rerender(<AdaptiveNavigation items={items} sidebarTheme="white" renderItem={renderItem} />);
+    expect(drawer).toHaveAttribute("data-sidebar-theme", "white");
   });
 
   it("closes on a visible section and Escape returns focus to More", () => {

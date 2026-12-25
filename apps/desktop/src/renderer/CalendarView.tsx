@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime, formatRussianTime, workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -713,6 +714,7 @@ export function CalendarView({
     <section ref={frameRef} className={`workspace-view workspace-queue calendar-view calendar-ux ${agendaCompact ? "calendar-agenda-compact" : "calendar-agenda-inline"}${agendaDense ? " calendar-agenda-dense" : ""}${view === "list" ? " calendar-tiles-mode" : ""}`} aria-label="Календарь">
       <CalendarFilters value={filters} onChange={changeFilters} onReset={resetFilters}
         people={people} token={token} currentUserId={currentUserId} disabled={Boolean(draft) || busy} actions={!readOnly && <Button
+              {...eventFocusTarget}
               className="calendar-new-event"
               appearance="primary"
               icon={<Add24Regular />}
@@ -1017,7 +1019,7 @@ export function CalendarView({
           onOpen={onOpenZoomMeeting ? () => { setSelectedZoom(undefined); onOpenZoomMeeting(selectedZoom.id); } : undefined} /> : null}
       </CalendarEventDialog>
       {!agendaCompact && view === "month" && <aside className="calendar-side" ref={sideRef} tabIndex={-1} aria-label="События выбранного дня">{agendaContent}</aside>}
-      {draft && !selected ? <CalendarEventComposer
+      <AnimatePresence>{draft && !selected ? <CalendarEventComposer
         draft={draft}
         canInviteCalendarAudience={canInviteCalendarAudience}
         onSelectAudience={selectAudience}
@@ -1046,13 +1048,13 @@ export function CalendarView({
         onPaymentChange={setPreparedPayment}
         onClose={closeDraft}
         onSubmit={save}
-      /> : null}
-      {availabilityWarning ? <Dialog open onOpenChange={(_, data) => { if (!data.open) setAvailabilityWarning(""); }}>
+      /> : null}</AnimatePresence>
+      <AnimatePresence>{availabilityWarning ? <Dialog open onOpenChange={(_, data) => { if (!data.open) setAvailabilityWarning(""); }}>
         <DialogSurface aria-label="Участник уже занят"><DialogBody><DialogTitle>Участник уже занят</DialogTitle>
           <DialogContent>{availabilityWarning}</DialogContent><DialogActions><Button appearance="primary" onClick={() => setAvailabilityWarning("")}>Понятно</Button></DialogActions>
         </DialogBody></DialogSurface>
-      </Dialog> : null}
-      {taskComposerEvent && onCreateTask ? <TaskComposer
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{taskComposerEvent && onCreateTask ? <TaskComposer
         open
         people={people}
         departments={departments}
@@ -1067,8 +1069,8 @@ export function CalendarView({
           if (created) setTaskComposerEvent(undefined);
           return created;
         }}
-      /> : null}
-      {paymentEvent && onCreatePayment ? <Dialog open onOpenChange={(_event, data) => {
+      /> : null}</AnimatePresence>
+      <AnimatePresence>{paymentEvent && onCreatePayment ? <Dialog open onOpenChange={(_event, data) => {
         if (!data.open && !paymentBusy) setPaymentEvent(undefined);
       }}>
         <DialogSurface className="record-composer-dialog calendar-payment-dialog" aria-labelledby="calendar-payment-title">
@@ -1087,7 +1089,7 @@ export function CalendarView({
             </div>
           </form>
         </DialogSurface>
-      </Dialog> : null}
+      </Dialog> : null}</AnimatePresence>
     </section>
   );
 }

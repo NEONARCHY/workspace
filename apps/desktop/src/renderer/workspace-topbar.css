@@ -2,7 +2,8 @@
 html:root body .app-provider .app-stage > .global-bar.workspace-topbar {
   --ws-topbar-size: 44px;
   --ws-topbar-radius: 50%;
-  --ws-topbar-fill: var(--ws-button-surface, var(--ws-muted-surface));
+  /* Mixed from ink, so the hover circle can never match the canvas behind it. */
+  --ws-topbar-fill: var(--ws-button-surface, color-mix(in srgb, var(--ws-text) 9%, transparent));
   display: flex; flex-wrap: nowrap; align-items: center; gap: 12px;
   min-height: var(--ws-topbar-size); padding: 0 var(--ws-page-trailing-gutter, 20px) 12px 0;
 }

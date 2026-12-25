@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DossierReminder, DossierReminderAnswer, WorkspacePerson } from "@yuksalish/contracts";
@@ -6,6 +7,7 @@ import { CalendarCheckmark24Regular, Dismiss24Regular, Document24Regular } from 
 import { WorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { answerDossierReminder, loadDossierReminder } from "./workspace-api";
+import { dialogPresence } from "./workspace-motion";
 import "./dossier-reminder.css";
 
 const DossierDialog = lazy(() => import("./DossierDialog").then(module => ({ default: module.DossierDialog })));
@@ -137,11 +139,9 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
       </div>
     </aside> : null}
     <WorkspaceDialog open={open && Boolean(state?.due)}
-      surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
-        easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-        onMotionFinish: (_, data) => {
-          if (data.direction === "exit" && editorQueued) { setEditorQueued(false); setEditing(true); }
-        } }}
+      surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => {
+        if (direction === "exit" && editorQueued) { setEditorQueued(false); setEditing(true); }
+      } }}
       onOpenChange={(_, data) => { if (open && !data.open && !answering.current) void answer("skipped"); }}>
       <DialogSurface className="dossier-reminder-dialog" aria-label="Ежемесячная проверка объективки"><DialogBody>
         <DialogTitle action={<Button appearance="subtle" icon={<Dismiss24Regular />} disabled={busy} aria-label="Пропустить проверку до следующего месяца" onClick={() => void answer("skipped")} />}>Проверка объективки</DialogTitle>
@@ -161,6 +161,6 @@ export function DossierReminderPrompt({ token, userId, people, paused = false }:
         <DialogActions><Button appearance="primary" disabled={busy} onClick={() => void answer("update_requested")}>Обновить объективку</Button><Button disabled={busy} onClick={() => void answer("no_changes")}>Изменений нет</Button><Button appearance="subtle" disabled={busy} onClick={() => void answer("skipped")}>Пропустить</Button>{error ? <Button appearance="subtle" onClick={() => { if (state) setDeferredPeriod(state.period); setOpen(false); }}>Закрыть только на этот сеанс</Button> : null}</DialogActions>
       </DialogBody></DialogSurface>
     </WorkspaceDialog>
-    {editing ? <Suspense fallback={<p role="status">Открываем вашу объективку…</p>}><DossierDialog token={token} userId={userId} people={people} onClose={() => { setEditing(false); void refresh(); }} onSaved={record => { if (record.status === "saved") void refresh(); }} /></Suspense> : null}
+    <AnimatePresence>{editing ? <Suspense fallback={<p role="status">Открываем вашу объективку…</p>}><DossierDialog token={token} userId={userId} people={people} onClose={() => { setEditing(false); void refresh(); }} onSaved={record => { if (record.status === "saved") void refresh(); }} /></Suspense> : null}</AnimatePresence>
   </>;
 }

@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Combobox, DialogBody, DialogContent, DialogSurface, DialogTitle, Option, useRestoreFocusTarget } from "@fluentui/react-components";
@@ -283,7 +284,7 @@ const DocumentCard = memo(function DocumentCard({ token, detail, people, departm
       <IncomingDocumentActivity token={token} detail={detail} />
     </> : null}
     {error ? <WorkspaceNotice tone="error">{error}</WorkspaceNotice> : null}
-    {preview ? <DocumentViewer token={token} documentId={document.id} file={preview} onClose={() => setPreview(undefined)} /> : null}
+    <AnimatePresence>{preview ? <DocumentViewer token={token} documentId={document.id} file={preview} onClose={() => setPreview(undefined)} /> : null}</AnimatePresence>
   </article>;
 });
 
@@ -405,7 +406,7 @@ export function IncomingDocumentsView({
               : !detailError ? <p className="incoming-document-empty">{outgoing ? "Выберите письмо, чтобы открыть документы." : "Выберите письмо, чтобы открыть документы и исполнение."}</p> : null}
       </div>
     </div>
-    {registering && direction ? <DocumentRegistrationDialog token={token} direction={direction} canRegister={registrationAllowed}
-      onClose={() => setRegistering(false)} onRegistered={acceptRegistration} /> : null}
+    <AnimatePresence>{registering && direction ? <DocumentRegistrationDialog token={token} direction={direction} canRegister={registrationAllowed}
+      onClose={() => setRegistering(false)} onRegistered={acceptRegistration} /> : null}</AnimatePresence>
   </section>;
 }

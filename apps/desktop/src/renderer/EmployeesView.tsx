@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
@@ -18,7 +19,7 @@ import type {
   WorkspaceRole,
   RecognitionSettings,
 } from "@yuksalish/contracts";
-import { Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Switch, Textarea, useRestoreFocusTarget } from "@fluentui/react-components";
+import { Button, Checkbox, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, MenuItem, MenuList, MenuPopover, MenuTrigger, Switch, Textarea, useRestoreFocusTarget } from "@fluentui/react-components";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { Input } from "./WorkspaceInput";
 import { Add24Regular, Chat24Regular, Delete24Regular, Dismiss20Regular, MoreHorizontal20Regular, PeopleTeam24Regular, PersonEdit24Regular, Search20Regular } from "@fluentui/react-icons";
@@ -47,6 +48,7 @@ import {
   updateOwnSuperadminOrganization,
   updatePosition,
 } from "./workspace-api";
+import { Menu } from "./workspace-motion";
 
 interface EmployeesViewProps {
   readonly token: string;
@@ -620,7 +622,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
           </div>
         </aside>
       ) : null}
-      {panel ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setPanel(null); }}>
+      <AnimatePresence>{panel ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setPanel(null); }}>
         <DialogSurface className="directory-record-dialog" aria-label={panel === "employee" ? "Карточка сотрудника" : "Справочник должностей"}>
         <div className="record-dialog-close">
           <Button
@@ -796,8 +798,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
           ) : null}
         </aside>}
         </DialogSurface>
-      </Dialog> : null}
-      {departmentsOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setDepartmentsOpen(false); }}>
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{departmentsOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setDepartmentsOpen(false); }}>
         <DialogSurface className="directory-management-dialog" aria-label="Подразделения">
           <div className="record-dialog-close"><Button appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть подразделения" onClick={() => setDepartmentsOpen(false)} /></div>
           <DepartmentManagement token={token} departments={directory.departments} employees={directory.employees} onDeleted={(departmentId) => {
@@ -820,20 +822,20 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             onDepartmentChanged?.(department);
           }} />
         </DialogSurface>
-      </Dialog> : null}
-      {accessOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setAccessOpen(false); }}>
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{accessOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setAccessOpen(false); }}>
         <DialogSurface className="directory-management-dialog access-dialog" aria-label="Права модулей">
           <div className="record-dialog-close"><Button appearance="subtle" icon={<Dismiss20Regular />} aria-label="Закрыть права модулей" onClick={() => setAccessOpen(false)} /></div>
           <ModuleAccessManagement token={token} directory={directory} onRuleChanged={mergeAccessRule} onRuleDeleted={removeAccessRule} />
         </DialogSurface>
-      </Dialog> : null}
-      {sidebarOpen && canManageSidebar ? <SidebarVisibilityManagement token={token} directory={directory} currentUser={currentUser} initialUserId={selectedEmployeeId} onClose={() => setSidebarOpen(false)} /> : null}
-      {chatControlOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setChatControlOpen(false); }}>
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{sidebarOpen && canManageSidebar ? <SidebarVisibilityManagement token={token} directory={directory} currentUser={currentUser} initialUserId={selectedEmployeeId} onClose={() => setSidebarOpen(false)} /> : null}</AnimatePresence>
+      <AnimatePresence>{chatControlOpen ? <Dialog open onOpenChange={(_, data) => { if (!data.open && data.type === "escapeKeyDown") setChatControlOpen(false); }}>
         <DialogSurface className="admin-chat-dialog" aria-label="Контроль чатов">
           <AdministrativeChatInspectionView token={token} onClose={() => setChatControlOpen(false)} />
         </DialogSurface>
-      </Dialog> : null}
-      {employeeStatusAction && selectedEmployee ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setEmployeeStatusAction(undefined); }}>
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{employeeStatusAction && selectedEmployee ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setEmployeeStatusAction(undefined); }}>
         <DialogSurface className="employee-status-dialog" aria-label="Изменение состояния сотрудника">
           <DialogBody>
             <DialogTitle>{employeeStatusAction === "active" ? "Восстановить доступ" : employeeStatusAction === "blocked" ? "Заблокировать сотрудника" : "Уволить сотрудника"}</DialogTitle>
@@ -856,8 +858,8 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             </DialogActions>
           </DialogBody>
         </DialogSurface>
-      </Dialog> : null}
-      {bulkPanel ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setBulkPanel(null); }}>
+      </Dialog> : null}</AnimatePresence>
+      <AnimatePresence>{bulkPanel ? <Dialog open onOpenChange={(_, data) => { if (!data.open && !busy && data.type === "escapeKeyDown") setBulkPanel(null); }}>
         <DialogSurface className="employee-bulk-dialog" aria-label="Действие с выбранными сотрудниками">
           <DialogBody>
             <DialogTitle>
@@ -904,7 +906,7 @@ export function EmployeesView({ token, currentUser, allowAdministration, allowCh
             </DialogActions>
           </DialogBody>
         </DialogSurface>
-      </Dialog> : null}
+      </Dialog> : null}</AnimatePresence>
       {feedback && !panel ? <WorkspaceNotice tone={feedbackIsError ? "error" : "success"} className="directory-feedback" role={feedbackIsError ? "alert" : "status"}>{feedback}</WorkspaceNotice> : null}
       <ConfirmActionDialog
         open={pendingPositionDelete !== undefined}

@@ -3,6 +3,7 @@ import { Button, DialogActions, DialogBody, DialogContent, DialogSurface, Dialog
 import { Delete24Regular } from "@fluentui/react-icons";
 
 import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
+import { dialogPresence } from "./workspace-motion";
 
 interface ConfirmActionDialogProps {
   readonly open: boolean;
@@ -27,9 +28,7 @@ export function ConfirmActionDialog({ open, title, message, confirmLabel = "Уд
     || content.confirmLabel !== confirmLabel || content.busyLabel !== busyLabel || content.busy !== busy)) {
     setContent({ title, message, confirmLabel, busyLabel, busy });
   }
-  return <Dialog open={open} surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
-    easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-    onMotionFinish: (_, data) => { if (data.direction === "exit") onExited?.(); } }}
+  return <Dialog open={open} surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => { if (direction === "exit") onExited?.(); } }}
     onOpenChange={(_, data) => { if (open && !data.open && !busy) onCancel(); }}>
     <DialogSurface className={`confirm-action-dialog${owner === "assistant" ? " assistant-owned-dialog" : ""}`}
       backdrop={owner === "assistant" ? { className: "assistant-owned-dialog" } : undefined}

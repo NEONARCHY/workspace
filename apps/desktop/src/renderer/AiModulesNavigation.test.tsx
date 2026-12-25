@@ -112,8 +112,8 @@ describe("AI module sidebar group", () => {
     fireEvent.click(screen.getByRole("button", { name: "ИИ-модули" }));
     const popover = screen.getByRole("dialog", { name: "ИИ-модули" });
     expect(popover).toHaveAttribute("data-sidebar-theme", "dark");
-    view.rerender(<AiModulesNavigation {...props} sidebarTheme="light" />);
-    expect(popover).toHaveAttribute("data-sidebar-theme", "light");
+    view.rerender(<AiModulesNavigation {...props} sidebarTheme="white" />);
+    expect(popover).toHaveAttribute("data-sidebar-theme", "white");
   });
 
   it("expands inside the More drawer without closing it", () => {

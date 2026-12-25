@@ -1,5 +1,5 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { Building20Regular, ChatHelp20Regular, ChevronDown16Regular, MailInbox20Regular, Mail20Regular, Person20Regular, PlugConnected20Regular, Settings20Regular, SignOut20Regular } from "@fluentui/react-icons";
 import { useState } from "react";
 import type { WorkspacePerson } from "@yuksalish/contracts";
@@ -7,6 +7,7 @@ import { ProfileAvatar } from "./ProfileAvatar";
 import { ReleaseHistoryDialog } from "./ReleaseHistoryDialog";
 import { AdminModeControl, useAdministratorMode } from "./AdminModeToggle";
 import { MessageExternalLink as ExternalLink } from "./MessageExternalLink";
+import { Popover } from "./workspace-motion";
 
 interface WorkspaceIdentityProps {
   readonly person: WorkspacePerson;
@@ -44,7 +45,7 @@ export function WorkspaceIdentity({ person, token, adminModeEnabled, ownerConsol
           <ChevronDown16Regular />
         </button>
       </PopoverTrigger>
-      <PopoverSurface className={`identity-popover${open ? "" : " is-closed"}`}>
+      <PopoverSurface className="identity-popover">
         {open ? <>
         <div className="identity-popover-profile"><span className="identity-popover-avatar"><ProfileAvatar person={person} token={token} size={48} /></span><span><h3 translate="no">{person.name}</h3><p>{person.jobTitle ?? person.role}</p></span></div>
         <div className="identity-popover-actions">

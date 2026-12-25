@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDate } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -233,7 +235,7 @@ export function EfficiencyView({ token, overview, loading, error, onPeriodChange
       {!visibleEmployees.length ? <div className="eff-table-empty">По вашему запросу сотрудники не найдены.</div> : null}
     </section>
 
-    {helpOpen ? <div className="eff-help-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
+    <AnimatePresence>{helpOpen ? <div className="eff-help-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }}>
       <aside className="eff-help" role="dialog" aria-modal="true" aria-labelledby="eff-help-title">
         <header><div><span className="eff-kicker">{interfaceMessage("Методика {0}", [overview.methodologyVersion])}</span><h2 id="eff-help-title">Как считается показатель</h2></div><button type="button" aria-label="Закрыть правила расчёта" autoFocus onClick={() => setHelpOpen(false)}><Dismiss24Regular /></button></header>
         <div className="eff-help-content">
@@ -250,6 +252,6 @@ export function EfficiencyView({ token, overview, loading, error, onPeriodChange
           <section className="eff-important"><h3>Важно</h3><p>Этот показатель отражает только <strong>соблюдение сроков зарегистрированных задач</strong>.</p><p>Он не является полной оценкой вашей работы, профессионализма, качества результатов или ценности для команды.</p><p>Сам по себе показатель не должен автоматически использоваться для штрафов, изменения зарплаты, увольнения, ограничения доступа или публичного присвоения сотруднику оценки вроде «хороший» или «плохой».</p></section>
         </div>
       </aside>
-    </div> : null}
+    <SurfaceExit panel=".eff-help" to="20px 0" /></div> : null}</AnimatePresence>
   </div>;
 }

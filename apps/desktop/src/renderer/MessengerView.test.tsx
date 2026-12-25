@@ -145,6 +145,17 @@ it("does not read chats in a closed mini messenger or merely in its list", async
   expect(onMarkRead).not.toHaveBeenCalled();
   result.unmount();
 });
+it("keeps the open conversation on screen while a popup only pauses reading", () => {
+  const messages: ChatMessage[] = Array.from({ length: 5 }, (_, i) => ({
+    id: `kept-${i}`, chatId: "finance", authorId: "bakhtiyor", body: `Строка переписки ${i}`, time: "10:00", own: false,
+  }));
+  const result = renderMessenger({ compact: true, messages, focusChatId: "finance", listActive: true });
+  const rows = () => screen.queryAllByText(/^Строка переписки/).length;
+  expect(rows()).toBe(5);
+  result.rerender(<FluentProvider theme={webLightTheme}><MessengerView {...result.props} visible={false} listActive /></FluentProvider>);
+  expect(rows()).toBe(5);
+  result.unmount();
+});
 it("releases the paged chat list on exit and opens a distant chat without losing its draft", async () => {
   const chats: ChatSummary[] = Array.from({ length: 100 }, (_, i) => ({ ...initialChats[0]!, id: `large-${i}`, title: `Рабочая группа ${i}`, kind: "group", contextType: undefined, unread: 0 }));
   const result = renderMessenger({ compact: true, chats, messages: [], people: [], focusChatId: "large-99" });
@@ -1036,7 +1047,7 @@ describe("Private messenger", () => {
 
     const menu = screen.getByRole("menu");
     expect(menu.closest(".message-context-stack")).toHaveStyle({ left: "420px", top: "260px" });
-    expect(screen.getByRole("group", { name: "Быстрые реакции" }).nextElementSibling).toBe(menu);
+    expect(screen.getByRole("group", { name: "Быстрые реакции" }).closest(".reaction-context")?.nextElementSibling).toBe(menu);
     expect(document.querySelector(".conversation-pane")?.contains(menu)).toBe(false);
   });
 
@@ -1922,6 +1933,10 @@ describe("Private messenger", () => {
     fireEvent.click(reaction);
     await waitFor(() => expect(onReactMessage).toHaveBeenCalledWith(message, "👍"));
     openMessageMenu("Важное решение по бюджету");
+    fireEvent.mouseEnter(screen.getByRole("button", { name: "Реакции · 3" }));
+    const beside = await screen.findByLabelText("Кто поставил реакции");
+    expect(beside).toHaveTextContent("Малика Нурова");
+    expect(beside.closest(".message-context-menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Реакции · 3" }));
     expect(screen.getByRole("dialog", { name: "Реакции на сообщение" })).toHaveTextContent("Малика Нурова");
     fireEvent.keyDown(document, { key: "Escape" });

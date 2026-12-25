@@ -1,6 +1,6 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { Input } from "./WorkspaceInput";
 import { Checkmark20Regular, ChevronDown16Regular, Dismiss16Regular, Person20Regular, Search20Regular } from "@fluentui/react-icons";
@@ -8,6 +8,7 @@ import type { WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts"
 import { ProfileAvatar } from "./ProfileAvatar";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
+import { Popover } from "./workspace-motion";
 
 /** Contextual owner selection; the supplied directory is the permission boundary. */
 export function PersonPicker({ people, departments, value, onChange, label, disabled = false, emptyLabel = "Выберите сотрудника", token }: {

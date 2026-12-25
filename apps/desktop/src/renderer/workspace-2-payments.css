@@ -547,7 +547,7 @@
 
 @container workspace (min-width: 1050px) {
   .approvals-view .approval-detail-overlay { display: flex; align-items: stretch; justify-content: flex-end; padding: 12px; }
-  .approvals-view .approval-detail-panel { width: min(860px, 45vw); min-width: 610px; height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); animation: ws2-detail-enter var(--ws-motion-drawer) var(--ws-ease-spatial) both; }
+  .approvals-view .approval-detail-panel { width: min(860px, 45vw); min-width: 610px; height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
 }
 @container workspace (max-width: 1049px) {
   .approvals-view .approval-detail-panel { width: min(720px, calc(100% - 48px)); min-width: 0; }
@@ -558,7 +558,6 @@
   .approvals-view .approval-detail-panel { overflow-y: auto; scrollbar-width: thin; }
   .approvals-view .approval-detail-content { flex: 1 0 auto; overflow: visible; }
 }
-@keyframes ws2-detail-enter { from { opacity: .82; transform: translateX(14px); } to { opacity: 1; transform: translateX(0); } }
 @keyframes ws2-detail-backdrop { from { opacity: 0; } to { opacity: 1; } }
 
 @container workspace (max-width: 900px) {

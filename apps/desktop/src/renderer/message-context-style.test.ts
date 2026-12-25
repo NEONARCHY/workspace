@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 it("uses compact flat menu rows inside the existing rounded shell", () => {
   const css = readFileSync("src/renderer/workspace-2-messenger.css", "utf8");
   expect(css).toContain("border-radius: 12px");
-  expect(css).toContain("gap: 0; width: 210px; padding: 0; border: 0; overflow: hidden");
+  expect(css).toContain("gap: 0; width: 232px; padding: 0; border: 0; overflow: hidden");
   expect(css).toMatch(/\.message-context-menu \.fui-Button \{[^}]*border-radius: 0;[^}]*font-weight: 400;[^}]*background: transparent/);
 });
 it("provides a visible dark hover surface for message menus and dropdown options", () => {

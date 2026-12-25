@@ -3,7 +3,7 @@ import { formatRussianDate } from "./date-time-format";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingSkeleton, SkeletonBlock } from "./LoadingSkeleton";
 import type { PlaceWeather, WeatherConditions } from "@yuksalish/contracts";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, CircleDollarSign, Cloud, CloudFog,
   CloudLightning, CloudRain, CloudSnow, Droplets, Gauge, Leaf, Moon, RefreshCw, Sun, Sunrise,
   Thermometer, Wind, X } from "lucide-react";
@@ -13,6 +13,7 @@ import { useContextSnapshot } from "./useContextSnapshot";
 import { useContextMotion } from "./useContextMotion";
 import { airQuality, contextNumber as number, contextTime, currencyAmount, currencyNames,
   weatherDescription, windDirection } from "./topbar-context";
+import { Popover, curtainMotion } from "./workspace-motion";
 
 export function ContextWeatherIcon({ weather, size = 20 }: { readonly weather?: WeatherConditions | null; readonly size?: number }) {
   const code = weather?.code;
@@ -99,7 +100,7 @@ export function TopbarInsights({ token }: { readonly token: string }) {
     <ContextWeatherIcon weather={place.weather} /><span><b>{place.region}</b><small>{interfaceMessage("{0} · ветер {1} м/с", [place.city, number(place.weather?.windSpeed)])}</small></span>
     <span className="context-place-reading"><strong>{number(place.weather?.temperature, 0)}°</strong><small>AQI {number(place.air?.usAqi, 0)}</small></span><ChevronRight size={16} aria-hidden /></button>;
   return <div className="topbar-insights">
-    <Popover surfaceMotion={null} open={open === "rates"} onOpenChange={(event, data) => {
+    <Popover surfaceMotion={curtainMotion} open={open === "rates"} onOpenChange={(event, data) => {
       toggle("rates", data.open);
       if (!data.open && "key" in event && event.key === "Escape") close("rates");
     }} positioning={{ position: "below", align: "end", offset: 8, autoSize: "height", overflowBoundaryPadding: 12 }} trapFocus>
@@ -128,7 +129,7 @@ export function TopbarInsights({ token }: { readonly token: string }) {
         <div className="context-panel-footer"><a href="https://cbu.uz/ru/arkhiv-kursov-valyut/" target="_blank" rel="noopener noreferrer">Источник: ЦБ</a><span>{contextTime(rates.value?.fetchedAt)}</span><Button appearance="subtle" size="small" icon={<RefreshCw size={15} aria-hidden />} disabled={rates.pending} onClick={rates.refresh}>Обновить</Button></div>
       </PopoverSurface>
     </Popover>
-    <Popover surfaceMotion={null} open={open === "weather"} onOpenChange={(event, data) => {
+    <Popover surfaceMotion={curtainMotion} open={open === "weather"} onOpenChange={(event, data) => {
       toggle("weather", data.open);
       if (!data.open && "key" in event && event.key === "Escape") close("weather");
     }} positioning={{ position: "below", align: "end", offset: 8, autoSize: "height", overflowBoundaryPadding: 12 }} trapFocus>

@@ -4,8 +4,10 @@
 
 Replaces the gradient palettes of 2026-10-07 described further below.
 
-- Two flat versions: light (default) and dark. A stored `navy` or `blue-teal`
-  choice opens as dark. With the dark colour theme the rail is always dark.
+- Three flat versions: muted blue-teal with light labels and a white logo (default,
+  stored as `pastel`), white and dark. A stored `light`
+  was the earlier default and opens as pastel; `navy` or `blue-teal` opens as dark.
+  With the dark colour theme the rail is always dark.
 - Rows are 36 px with 20 px icons; one quiet surface marks the current section.
 - The untouched default order is shown in groups: daily work without a heading,
   then Процессы, Общение, Команда, Прочее. `navigation-groups.ts` owns the map.

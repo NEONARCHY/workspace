@@ -7,6 +7,7 @@
   margin-inline-start: auto;
   padding-inline-start: 8px;
 }
+.message-read-receipts-label { flex: none; white-space: nowrap; }
 .message-read-receipts-avatars > span { position: relative; }
 .message-read-receipts-avatars > span + span { margin-inline-start: -6px; }
 .fui-PopoverSurface.message-read-receipts-popover {

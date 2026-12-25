@@ -4,7 +4,7 @@ import { WorkspaceNotice } from "./WorkspaceNotice";
 import { LoadingSkeleton } from "./LoadingSkeleton";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { MenuItem, MenuList, MenuPopover, MenuTrigger, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { ArrowUp, ArrowUpRight, CalendarDays, ChevronDown, FileText, FolderKanban, ListChecks, ListTodo, Maximize2, MessageCircle, Mic, Minimize2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Pin, PinOff, Plane, Plus, Reply, Square, Trash2, Upload, UserRound, X, Zap } from "lucide-react";
 
 import type { AssistantActionDraft, AssistantChat, AssistantMessage, AssistantModel, AssistantReference } from "@yuksalish/contracts";
@@ -18,6 +18,7 @@ import { ComposerSendTransition, MessageTextAnimate } from "./MessageTextAnimate
 import { isDraftContinuation, isFormOpenSignal } from "./assistant-form-handoff";
 import { browserNavigationQuery } from "./browser-layout";
 import { assistantPanelLayout } from "./assistant-panel-layout";
+import { Popover, Menu, SurfaceExit } from "./workspace-motion";
 
 const MAX_COMPOSER_HEIGHT = 180;
 const VOICE_LIMIT_MS = 60_000;
@@ -1021,11 +1022,12 @@ export function YuksalishAssistant({ token, onOpenReference, onPrepareAction, in
           <span>DOCX, PDF, PNG, JPEG, WebP или TXT · один файл до 50 МБ</span>
           <small>Добавится к сообщению — отправка только по вашему нажатию.</small>
         </motion.div>}</AnimatePresence>
-        {replyMenu && <div className="assistant-context-menu" role="menu" aria-label="Действия с ответом" style={{ left: replyMenu.x, top: replyMenu.y }}>
+        <AnimatePresence>{replyMenu && <div className="assistant-context-menu" role="menu" aria-label="Действия с ответом" style={{ left: replyMenu.x, top: replyMenu.y }}>
           <button ref={replyMenuButtonRef} type="button" role="menuitem" onClick={() => {
             setReplyingTo(replyMenu.message); setReplyMenu(null); inputRef.current?.focus();
           }}><Reply size={16} aria-hidden="true" /> Ответить</button>
-        </div>}
+          <SurfaceExit to="0 4px" />
+        </div>}</AnimatePresence>
       </motion.section>}
     </AnimatePresence>
     <ConfirmActionDialog owner="assistant" open={confirmClear} title="Удалить чат?"

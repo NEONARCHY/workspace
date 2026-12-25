@@ -1,6 +1,7 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
+import { Menu } from "./workspace-motion";
 import { useState, type ReactNode } from "react";
-import { Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
+import { MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
 import { ArrowSort20Regular, ChevronDown16Regular, ChevronLeft20Regular, ChevronRight20Regular } from "@fluentui/react-icons";
 
 export type TableSort = { key: string; descending: boolean };

@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { workspaceDateTimeFormatter } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -89,7 +90,7 @@ export function FeedReactions({ reactions, disabled, currentUserId, onToggle, pe
     <ReactionPicker userId={currentUserId} disabled={disabled} className="feed-reaction-trigger"
       active={reactions.filter((item) => item.reactedByCurrentUser).map((item) => item.emoji)}
       onSelect={(emoji) => onToggle(emoji, !reactions.some((item) => item.emoji === emoji && item.reactedByCurrentUser))} />
-    {details && reactions.some((reaction) => reaction.emoji === details.emoji) ? <ReactionDetailsMenu target={details} reactions={reactions} people={people} token={token} onClose={() => setDetails(undefined)} /> : null}
+    <AnimatePresence>{details && reactions.some((reaction) => reaction.emoji === details.emoji) ? <ReactionDetailsMenu target={details} reactions={reactions} people={people} token={token} onClose={() => setDetails(undefined)} /> : null}</AnimatePresence>
   </div>;
 }
 
@@ -407,8 +408,8 @@ export function FeedView({ posts, people, token, currentUserId, onCreate, onComm
         onCancel={() => setPendingDelete(undefined)}
         onConfirm={confirmDelete}
       />
-      {forwarding && onForwardContent && <ForwardDialog source={{ kind: "feed", id: forwarding.id }}
-        preview={forwarding.title} chats={chats} onForward={onForwardContent} onClose={() => setForwarding(undefined)} />}
+      <AnimatePresence>{forwarding && onForwardContent && <ForwardDialog source={{ kind: "feed", id: forwarding.id }}
+        preview={forwarding.title} chats={chats} onForward={onForwardContent} onClose={() => setForwarding(undefined)} />}</AnimatePresence>
     </section>
   );
 }

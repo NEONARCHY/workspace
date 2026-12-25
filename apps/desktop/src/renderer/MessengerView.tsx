@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { translateText } from "@yuksalish/i18n";
 import { useInterfaceLocale, useInterfaceMessages } from "./useInterfaceLocale";
 import { localizeSystemChatMessage } from "./chat-system-localization";
@@ -41,7 +42,6 @@ import type {
 } from "@yuksalish/contracts";
 import {
   Button,
-  Dialog,
   DialogActions,
   DialogBody,
   DialogContent,
@@ -49,7 +49,6 @@ import {
   DialogTitle,
   DialogTrigger,
   Textarea,
-  Popover,
   PopoverSurface,
   PopoverTrigger,
   Tooltip,
@@ -98,12 +97,14 @@ import { fileViewerKind } from "./file-viewer-kind";
 import { workspaceImageGallery, type GalleryImage } from "./image-gallery";
 import { MessageMetadata } from "./MessageMetadata";
 import { MessageReadReceipts } from "./MessageReadReceipts";
+import { messageDetailsLeaveDelay, messageDetailsPositioning } from "./message-details-popover";
 import { ConfirmActionDialog } from "./ConfirmActionDialog";
 import { EmployeeScopeSwitch } from "./EmployeeScopeSwitch";
 import { WorkspaceDateTimePicker } from "./WorkspaceDateTimePicker";
 import { employeeScope, type EmployeeScope } from "./employee-scope";
 import { chatBackgrounds, readChatBackground, saveChatBackground } from "./chat-backgrounds";
 import { ChatAvatar, ChatIconPicker, defaultChatIcon } from "./ChatAvatar";
+import { Popover } from "./workspace-motion";
 
 function replyPreview(message: Pick<ChatMessage, "id" | "body"> & { attachmentName?: string | null }, attachments: readonly WorkspaceAttachment[], quote?: MessageQuote | null) {
   if (quote) return quote.text;
@@ -166,7 +167,7 @@ interface OutgoingDraft {
 export interface MessengerViewProps {
   readonly compact?: boolean;
   readonly visible?: boolean;
-  /** Logical panel visibility: release the list without discarding the conversation draft. */
+  /** Logical panel visibility: release the list and history without discarding the conversation draft. */
   readonly listActive?: boolean;
   /** The floating full-page host has measured its destination bounds. */
   readonly layoutReady?: boolean;
@@ -314,6 +315,7 @@ function Conversation({
   focusRevision,
   compact = false,
   visible = true,
+  listActive,
   layoutReady = true,
   opened = true,
 }: Omit<MessengerViewProps, "chats" | "onMarkRead"> & {
@@ -370,7 +372,6 @@ function Conversation({
   const [contextMenu, setContextMenu] = useState<{ messageId: string; x: number; y: number; portalContainer: HTMLElement; trigger?: HTMLButtonElement; selectedQuote?: MessageQuote }>();
   const [reactionQuick, setReactionQuick] = useState<ReactionDetailsTarget & { messageId: string }>();
   const [reactionDialogId, setReactionDialog] = useState<string>();
-  const [reactionPreview, setReactionPreview] = useState(false);
   const [reactionTargetId, setReactionTargetId] = useState<string>();
   const reactionHoverTimer = useRef<number | undefined>(undefined);
   const paintSelection = useCallback((ids: readonly string[]) => {
@@ -511,7 +512,8 @@ function Conversation({
   const peopleById = useMemo(() => new Map(people.map(person => [person.id, person])), [people]);
   const personById = useCallback((id: string) => peopleById.get(id), [peopleById]);
   const personName = useCallback((id: string) => personById(id)?.name ?? "Сотрудник", [personById]);
-  const historyActive = visible && opened;
+  // An open popup or window only pauses reading: the messages behind it stay in place.
+  const historyActive = (listActive ?? visible) && opened;
   const externalRevealKey = focusMessageId ? `${focusMessageId}:${focusRevision ?? ""}` : undefined;
   const firstUnread = messageHistoryPaged && chat.unread > 15 ? chat.firstUnreadMessageId ?? undefined : undefined;
   const history = useMessageHistoryWindow({
@@ -654,7 +656,7 @@ function Conversation({
     [selectionMode, selectedIds, visibleSelectionIds, toggleSelection, cancelSelection]);
   const { arrivingIds, unreadMessageId, motionDisabled, cancelArrivalMotion, revealMessage: scrollToMessage } = useMessageArrivalMotion({
     paneRef: scrollRef, messages: arrivalMessages, settledIds, scope: `${chat.id}:${pinnedOpen ? ordinaryQuery : query}`,
-    followLatest, currentUserId, active: visible && !pinnedOpen, opened: opened && (!messageHistoryPaged || historyActive), ready: layoutReady, unread: chat.unread,
+    followLatest, currentUserId, active: historyActive && !pinnedOpen, opened: opened && (!messageHistoryPaged || historyActive), ready: layoutReady, unread: chat.unread,
     movingWindow: navigatedHistory, hasNewer: history.page.hasNewer, unreadAnchorId: !query.trim() ? firstUnread : undefined,
   });
   const scrollNavigation = useMessageScrollNavigation({ paneRef: scrollRef, messages: activeMessages,
@@ -743,7 +745,6 @@ function Conversation({
     stopPaint();
     cancelSelection();
     setContextMenu(undefined);
-    setReactionPreview(false);
     if (open) {
       const pane = scrollRef.current;
       ordinaryScrollTop.current = pane?.scrollTop;
@@ -878,7 +879,7 @@ function Conversation({
   }, [busy, draft, pendingFiles, attachmentReviewOpen]);
   useEffect(() => {
     if (!contextMenu) return;
-    const close = () => { setContextMenu(undefined); setReactionPreview(false); };
+    const close = () => setContextMenu(undefined);
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || contextMenu.portalContainer.querySelector(".reaction-picker-context-popover")) return;
       event.preventDefault();
@@ -1268,7 +1269,7 @@ function Conversation({
       <header className={`conversation-header${selectionMode ? " has-message-selection" : ""}`} style={pinnedOpen ? { display: "none" } : undefined}>
         {!embedded ? <Button className="compact-back" data-satin-excluded="true" appearance="subtle" icon={<ChevronLeft20Regular />} onClick={onBack}>К списку чатов</Button> : null}
         <div className="conversation-identity">
-          {chat.canEditAvatar && chatActions.setAvatar ? <Dialog open={avatarPickerOpen}
+          {chat.canEditAvatar && chatActions.setAvatar ? <WorkspaceDialog open={avatarPickerOpen}
             onOpenChange={(_, data) => { if (data.open) setAvatarDraft(chat.avatarIconKey ?? defaultChatIcon(chat)); setAvatarPickerOpen(data.open); }}>
             <DialogTrigger disableButtonEnhancement><button {...avatarRestoreFocusTarget} type="button" className="chat-avatar-edit-trigger" aria-label="Изменить иконку чата" title="Изменить иконку чата">
               <ChatAvatar chat={chat} currentUserId={currentUserId} people={people} token={token} size={compact ? 40 : 56} />
@@ -1286,7 +1287,7 @@ function Conversation({
                 <Button appearance="primary" aria-disabled={busy} onClick={() => { if (!busy) void run(async () => { await chatActions.setAvatar!(chat.id, avatarDraft); setAvatarPickerOpen(false); }); }}>{busy ? "Сохраняем…" : "Сохранить иконку"}</Button>
               </DialogActions>
             </DialogBody></DialogSurface>
-          </Dialog> : <ChatAvatar chat={chat} currentUserId={currentUserId} people={people} token={token} size={compact ? 40 : 56} />}
+          </WorkspaceDialog> : <ChatAvatar chat={chat} currentUserId={currentUserId} people={people} token={token} size={compact ? 40 : 56} />}
           <div>
           <h2 translate="no">{chat.title}</h2>
           <p>
@@ -1498,31 +1499,33 @@ function Conversation({
           <Button appearance="subtle" icon={<ListTodo size={20} />} onClick={() => { setTaskSource({ target: messageHistoryPaged ? messageActionTarget(message) : message, draft: message.body }); setContextMenu(undefined); }}>В задачу</Button>
           {own && message.canEdit && !hasVoice ? <Button appearance="subtle" icon={<Pencil size={20} />} onClick={() => { if (pinnedOpen) setPinnedMode(false, true); startEditing(message); setContextMenu(undefined); }}>Изменить</Button> : null}
           {mayDelete ? <Button className="message-context-delete" appearance="subtle" icon={<Trash2 size={20} />} onClick={() => requestMessageDelete(message, contextMenu.trigger)}>Удалить</Button> : null}
-          {message.reactions?.length ? <div className="message-context-reactions" onPointerEnter={() => setReactionPreview(true)} onPointerLeave={() => setReactionPreview(false)}>
-            <Button appearance="subtle" icon={<Smile size={20} />} aria-haspopup="dialog" aria-expanded={reactionPreview} onFocus={() => setReactionPreview(true)} onClick={() => { setReactionDialog(message.id); setContextMenu(undefined); setReactionPreview(false); }}>{interfaceMessage("Реакции · {0}", [message.reactions.reduce((total, reaction) => total + reaction.count, 0)])}</Button>
-            {reactionPreview ? <div className={`message-reaction-submenu ${contextMenu.x + 540 < window.innerWidth ? "is-right" : "is-left"}`} role="region" aria-label="Кто поставил реакции">
+          {message.reactions?.length ? <Popover openOnHover mouseLeaveDelay={messageDetailsLeaveDelay} positioning={messageDetailsPositioning}>
+            <PopoverTrigger disableButtonEnhancement>
+              <Button appearance="subtle" icon={<Smile size={20} />} onClick={() => { setReactionDialog(message.id); setContextMenu(undefined); }}>{interfaceMessage("Реакции · {0}", [message.reactions.reduce((total, reaction) => total + reaction.count, 0)])}</Button>
+            </PopoverTrigger>
+            <PopoverSurface className="message-read-receipts-popover" aria-label="Кто поставил реакции" onPointerDown={(event) => event.stopPropagation()}>
               <ReactionPeople reactions={message.reactions} people={people} token={token} onOpenPersonProfile={(id) => { setContextMenu(undefined); onOpenPersonProfile?.(id); }} />
-            </div> : null}
-          </div> : null}
+            </PopoverSurface>
+          </Popover> : null}
           {own && !message.deletedAt && !message.systemKind && token ? (
             <MessageReadReceipts key={message.id} token={token} chatId={chat.id} messageId={message.id} people={people} />
           ) : null}
         </MessageContextMenu>;
       })()}
-      {reactionQuick && reactionQuickMessage ? <ReactionDetailsMenu target={reactionQuick} reactions={reactionQuickMessage.reactions ?? []}
-        people={people} token={token} onClose={() => setReactionQuick(undefined)} onOpenPersonProfile={onOpenPersonProfile} /> : null}
-      {reactionDialog && <Dialog open onOpenChange={(_, data) => { if (!data.open) setReactionDialog(undefined); }}><DialogSurface className="message-reaction-dialog" aria-label="Реакции на сообщение">
+      <AnimatePresence>{reactionQuick && reactionQuickMessage ? <ReactionDetailsMenu target={reactionQuick} reactions={reactionQuickMessage.reactions ?? []}
+        people={people} token={token} onClose={() => setReactionQuick(undefined)} onOpenPersonProfile={onOpenPersonProfile} /> : null}</AnimatePresence>
+      <AnimatePresence>{reactionDialog && <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open) setReactionDialog(undefined); }}><DialogSurface className="message-reaction-dialog" aria-label="Реакции на сообщение">
         <DialogBody><DialogTitle>Реакции</DialogTitle><DialogContent>
           <div className="message-reaction-summary">{reactionDialog?.reactions?.map((reaction) => <span key={reaction.emoji} aria-label={`${reaction.emoji} ${reaction.count}`}><ReactionEmoji emoji={reaction.emoji} /> {reaction.count}</span>)}</div>
           <ReactionPeople reactions={reactionDialog?.reactions ?? []} people={people} token={token} onOpenPersonProfile={(id) => { setReactionDialog(undefined); onOpenPersonProfile?.(id); }} />
         </DialogContent></DialogBody>
-      </DialogSurface></Dialog>}
+      </DialogSurface></WorkspaceDialog>}</AnimatePresence>
       {error && !avatarPickerOpen && !(attachmentReviewOpen && pendingFiles.length) && (
         <WorkspaceNotice tone="error" className="messenger-error" role="alert">
           {error}
         </WorkspaceNotice>
       )}
-      {deleting && (
+      <AnimatePresence>{deleting && (
         <WorkspaceDialog open onOpenChange={(_, data) => { if (!data.open && !busy) setDeleting(undefined); }}>
           <DialogSurface className="chat-delete-dialog"
             backdrop={{ className: "chat-delete-backdrop" }} aria-describedby={deleteDescriptionId}>
@@ -1574,8 +1577,8 @@ function Conversation({
             </DialogBody>
           </DialogSurface>
         </WorkspaceDialog>
-      )}
-      {taskSource ? <TaskComposer
+      )}</AnimatePresence>
+      <AnimatePresence>{taskSource ? <TaskComposer
         open
         people={people}
         departments={departments}
@@ -1590,11 +1593,11 @@ function Conversation({
           if (task !== undefined) setTaskSource(undefined);
           return task;
         }}
-      /> : null}
-      {forwarding?.ids.length && onForwardContent ? <ForwardDialog source={{ kind: "message", id: forwarding.ids[0]! }}
+      /> : null}</AnimatePresence>
+      <AnimatePresence>{forwarding?.ids.length && onForwardContent ? <ForwardDialog source={{ kind: "message", id: forwarding.ids[0]! }}
         sources={forwarding.ids.map(id => ({ kind: "message", id }))}
         preview={forwarding.preview} chats={availableChats} excludeChatId={chat.id}
-        onForward={onForwardContent} onForwarded={cancelSelection} onClose={() => setForwarding(undefined)} /> : null}
+        onForward={onForwardContent} onForwarded={cancelSelection} onClose={() => setForwarding(undefined)} /> : null}</AnimatePresence>
       <div className="conversation-composer-container" style={{ display: pinnedOpen ? "none" : "contents" }}>
       {!canSend ? (
         <WorkspaceNotice tone="info" className="chat-read-only">
@@ -1910,11 +1913,11 @@ function Conversation({
         </>
       )}
       </div>
-      {!pinnedOpen && attachmentReviewOpen && pendingFiles.length > 0 && <MessageAttachmentsDialog files={pendingFiles} caption={draft}
+      <AnimatePresence>{!pinnedOpen && attachmentReviewOpen && pendingFiles.length > 0 && <MessageAttachmentsDialog files={pendingFiles} caption={draft}
         onFiles={acceptFiles} errorMessage={error}
         blockedReason={fileDropBlocked} onCaption={value => { draftEdited.current = true; setDraft(value); }}
         onRemove={index => setPendingFiles(current => current.filter((_, fileIndex) => fileIndex !== index))}
-        onAdd={() => fileInputRef.current?.click()} onSend={send} onClose={() => setAttachmentReviewOpen(false)} />}
+        onAdd={() => fileInputRef.current?.click()} onSend={send} onClose={() => setAttachmentReviewOpen(false)} />}</AnimatePresence>
     </MessengerFileDropSurface>
   );
 }
@@ -2090,7 +2093,7 @@ export function MessengerView(props: MessengerViewProps) {
           Выберите сотрудника или создайте группу
         </div>
       )}
-      {(panel === "create" || (panel === "manage" && activeChat)) && (
+      <AnimatePresence>{(panel === "create" || (panel === "manage" && activeChat)) && (
         <ChatManagement
           key={panel === "create" ? "new" : activeChat?.id}
           token={props.token}
@@ -2110,7 +2113,7 @@ export function MessengerView(props: MessengerViewProps) {
           onRequestLeave={(group) => { setPanel(undefined); setPendingLeave(group); }}
           allowDelete={Boolean(activeChat?.canDelete)}
         />
-      )}
+      )}</AnimatePresence>
       <ConfirmActionDialog
         open={Boolean(pendingLeave)}
         title="Выйти из группы?"

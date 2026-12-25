@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
 import type { DossierPermissions, WorkspacePerson } from "@yuksalish/contracts";
 import { Button } from "@fluentui/react-components";
@@ -19,5 +20,5 @@ export function DossierProfileEntry({ token, userId, people }: {
   }, [token, userId, retry]);
   if (failed) return <Button size="small" appearance="subtle" onClick={() => setRetry((n) => n + 1)}>Повторить проверку доступа к объективке</Button>;
   if (!permissions?.canView) return null;
-  return <><Button className="employee-profile-chat-action" size="small" onClick={() => setOpen(true)}>Объективка</Button>{open ? <DossierDialog token={token} userId={userId} people={people} onClose={() => setOpen(false)} /> : null}</>;
+  return <><Button className="employee-profile-chat-action" size="small" onClick={() => setOpen(true)}>Объективка</Button><AnimatePresence>{open ? <DossierDialog token={token} userId={userId} people={people} onClose={() => setOpen(false)} /> : null}</AnimatePresence></>;
 }

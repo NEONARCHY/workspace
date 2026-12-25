@@ -16,6 +16,20 @@
   --ws-rail-badge: #fcebed;
   --ws-rail-badge-ink: #a32138;
 }
+/* Default: a muted blue-teal with light labels; the open section is a white pill. */
+.sidebar-palette[data-sidebar-theme="pastel"] {
+  --ws-rail-bg: #37667b;
+  --ws-rail-text: #ffffff;
+  --ws-rail-muted: #d5e6ed;
+  --ws-rail-icon: #d5e6ed;
+  --ws-rail-line: #54839a;
+  --ws-rail-hover: #2f596c;
+  --ws-rail-profile: #2f596c;
+  --ws-rail-selected: #ffffff;
+  --ws-rail-focus: #ffffff;
+  --ws-rail-count: #2f596c;
+  --ws-rail-count-ink: #ffffff;
+}
 .sidebar-palette[data-sidebar-theme="dark"] {
   --ws-rail-bg: #1b2940;
   --ws-rail-text: #e6ecf0;

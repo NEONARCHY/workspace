@@ -1,3 +1,5 @@
+import { SurfaceExit } from "./workspace-motion";
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianTime } from "./date-time-format";
 import { WorkspaceNotice } from "./WorkspaceNotice";
@@ -421,7 +423,7 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
         {teamPending ? <LoadingSkeleton layout="table" label="Загружаем отчёты сотрудников…" /> : visibleTeam.length || visibleTeamUnits.length ? <div className="hisobot-report-grid">{visibleTeam.map((report) => <ReportCard key={report.id} report={report} />)}{visibleTeamUnits.map((report) => <UnitReportCard key={report.id} report={report} />)}</div> : <p className="hisobot-empty">{query.trim() ? "По вашему запросу отчётов нет. Измените поиск или подразделение." : "За выбранный период отчётов нет."}</p>}
       </div> : null}
     </> : null}
-    {helpOpen ? <div className="hisobot-help-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setHelpOpen(false); helpButtonRef.current?.focus(); } }}>
+    <AnimatePresence>{helpOpen ? <div className="hisobot-help-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setHelpOpen(false); helpButtonRef.current?.focus(); } }}>
       <aside className="hisobot-help" role="dialog" aria-modal="true" aria-labelledby="hisobot-help-title">
         <header><div><span className="view-kicker">Правила отчётности</span><h2 id="hisobot-help-title">Как учитываются отчёты</h2></div><button ref={helpCloseRef} type="button" aria-label="Закрыть правила AI Hisobot" onClick={() => { setHelpOpen(false); helpButtonRef.current?.focus(); }}><Dismiss24Regular /></button></header>
         <div className="hisobot-help-content">
@@ -432,6 +434,6 @@ export function AIHisobotView({ token, incomingDraft, onDraftHandled }: {
           <section><h3>Где искать старые отчёты</h3><p>Личные и отправленные от лица команды тексты доступны в истории. Руководители с отдельным правом просмотра видят отчёты сотрудников и команд за выбранный период.</p></section>
         </div>
       </aside>
-    </div> : null}
+    <SurfaceExit panel=".hisobot-help" to="20px 0" /></div> : null}</AnimatePresence>
   </section>;
 }

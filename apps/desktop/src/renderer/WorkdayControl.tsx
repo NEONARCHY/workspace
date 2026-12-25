@@ -2,11 +2,12 @@ import { useInterfaceMessages } from "./useInterfaceLocale";
 import { useEffect, useRef, useState } from "react";
 
 import type { WorkdayMe } from "@yuksalish/contracts";
-import { Button, Popover, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
+import { Button, PopoverSurface, PopoverTrigger } from "@fluentui/react-components";
 import { Clock20Regular, Play20Regular, Stop20Regular } from "@fluentui/react-icons";
 
 import { finishMyWorkday, loadMyWorkday, startMyWorkday } from "./workspace-api";
 import { startVisiblePolling } from "./visible-polling";
+import { Popover } from "./workspace-motion";
 
 function timeLabel(value: string): string {
   return value.slice(0, 5);

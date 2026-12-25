@@ -3,7 +3,7 @@ import { WorkspaceNotice } from "./WorkspaceNotice";
 import { SpatialSort, SpatialSortItem } from "./SpatialSort";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TransitionEvent } from "react";
 import type { ChatMessage, ChatSummary, PersonalChatAction, PersonalPreferences, WorkspaceDepartment, WorkspacePerson } from "@yuksalish/contracts";
-import { Badge, Button, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
+import { Badge, Button, MenuItem, MenuList, MenuPopover, MenuTrigger } from "@fluentui/react-components";
 import { EmployeeAvatar as Avatar } from "./EmployeeAvatar";
 import { Input } from "./WorkspaceInput";
 import { Add24Regular, Airplane20Regular, Archive20Regular, ArrowDown20Regular, ArrowUp20Regular, Delete20Regular, Folder20Regular, MoreHorizontal20Regular, Pin16Filled, Pin20Regular, PinOff20Regular, Search24Regular, SignOut20Regular, TaskListSquareLtr24Regular } from "@fluentui/react-icons";
@@ -15,6 +15,7 @@ import { ChatIcon, defaultChatIcon } from "./ChatAvatar";
 import { SwipeRow } from "./SwipeRow";
 import { PROGRESSIVE_BATCH_SIZE, useProgressiveList } from "./useProgressiveList";
 import { useChatMessageSearch } from "./useChatMessageSearch";
+import { Menu } from "./workspace-motion";
 
 type ChatBucket = "chats" | "task-chats" | "project-chats" | "trip-chats" | "archive";
 

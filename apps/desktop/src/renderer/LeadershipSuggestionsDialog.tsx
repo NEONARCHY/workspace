@@ -1,5 +1,5 @@
 import { useInterfaceMessages } from "./useInterfaceLocale";
-import { Button, Checkbox, Dialog, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Spinner, Textarea } from "@fluentui/react-components";
+import { Button, Checkbox, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Spinner, Textarea } from "@fluentui/react-components";
 import { ArrowLeft20Regular, Dismiss20Regular, Search20Regular, Send20Regular } from "@fluentui/react-icons";
 import { useEffect, useState } from "react";
 import type { LeadershipSuggestion, LeadershipSuggestionAccess, LeadershipSuggestionPage, WorkspacePerson } from "@yuksalish/contracts";
@@ -10,6 +10,7 @@ import {
   loadLeadershipSuggestion, loadLeadershipSuggestionAccess, loadLeadershipSuggestions,
   saveLeadershipSuggestionRecipients, sendLeadershipSuggestion,
 } from "./workspace-api";
+import { WorkspaceDialog as Dialog } from "./WorkspaceDialog";
 import "./leadership-suggestions.css";
 
 type View = "compose" | "inbox" | "recipients";

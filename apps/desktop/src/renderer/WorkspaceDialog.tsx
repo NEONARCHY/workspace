@@ -1,5 +1,7 @@
 import { Dialog, type DialogProps } from "@fluentui/react-components";
-import { useEffect, useRef } from "react";
+import { usePresence } from "framer-motion";
+import { Children, memo, useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { dialogPresence } from "./workspace-motion";
 
 /** Activate a lazy surface after Tabster registers it; preserve input/document focus. */
 export function focusWorkspaceDialog(surface: HTMLElement | null) {
@@ -14,11 +16,18 @@ export function focusWorkspaceDialog(surface: HTMLElement | null) {
   target?.focus({ preventScroll: true });
 }
 
-/** Keep Fluent's presence/focus lifecycle, but never scale text during a transition. */
-export function WorkspaceDialog({ onAfterClose, onAfterOpen, ...props }: DialogProps & {
+/** Owners clear the record as they close. The window keeps its last content while it leaves. */
+const HeldContent = memo(function HeldContent({ children }: { readonly open: boolean; readonly children: ReactNode }) {
+  return children;
+}, (_, next) => !next.open);
+
+/** Keep Fluent's presence/focus lifecycle, but never scale text during a transition.
+    Inside AnimatePresence a dialog that its parent stops rendering still closes softly. */
+export function WorkspaceDialog({ onAfterClose, onAfterOpen, children, ...props }: DialogProps & {
   readonly onAfterClose?: () => void;
   readonly onAfterOpen?: () => void;
 }) {
+  const [present, removePresence] = usePresence();
   const lifecycle = useRef({
     open: Boolean(props.open ?? props.defaultOpen),
     opened: Boolean(props.open ?? props.defaultOpen),
@@ -31,12 +40,18 @@ export function WorkspaceDialog({ onAfterClose, onAfterOpen, ...props }: DialogP
     current.onAfterClose = onAfterClose;
     current.onAfterOpen = onAfterOpen;
   }, [props.open, onAfterClose, onAfterOpen]);
+  // Already closed when the parent leaves: there is no exit motion to wait for.
+  useEffect(() => {
+    if (!present && !lifecycle.current.opened) removePresence();
+  }, [present, removePresence]);
+  const open = present ? props.open : false;
+  const parts = Children.toArray(children);
+  const content = <HeldContent key="content" open={open ?? true}>{parts.at(-1)}</HeldContent>;
   return <Dialog
-    surfaceMotion={{ outScale: 1, inScale: 1, duration: 240, exitDuration: 160,
-      easing: "cubic-bezier(0.2, 0, 0, 1)", exitEasing: "cubic-bezier(0.4, 0, 1, 1)",
-      onMotionFinish: (_, data) => {
+    surfaceMotion={{ ...dialogPresence, onMotionFinish: (_, { direction }) => {
         const current = lifecycle.current;
-        if (data.direction === "exit") {
+        if (direction === "exit") {
+          if (!present) { removePresence(); return; }
           if (current.opened && (props.open === undefined || !current.open)) {
             current.opened = false;
             if (props.open === undefined) current.open = false;
@@ -48,5 +63,8 @@ export function WorkspaceDialog({ onAfterClose, onAfterOpen, ...props }: DialogP
         }
       } }}
     {...props}
-  />;
+    {...(present ? {} : { open: false })}
+  >
+    {parts.length > 1 ? [parts[0] as ReactElement, content] : content}
+  </Dialog>;
 }

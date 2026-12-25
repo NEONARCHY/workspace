@@ -12,10 +12,7 @@ it("replaces modal backdrop blur with theme-aware dimming, not popup surface blu
   expect(css).toContain("@media (forced-colors: none)");
   expect(css).not.toMatch(/MenuPopover|Listbox|animation-play-state|transition:|animation:|width:|height:/);
 });
-it("loads after the existing scrims and preserves dialog entry timing", () => {
+it("loads after the existing scrims", () => {
   const main = readFileSync("src/renderer/main.tsx", "utf8");
   expect(main.indexOf('import "./workspace-modal-backdrops.css"')).toBeGreaterThan(main.indexOf('import "./workspace-2-interactions.css"'));
-  const dialog = readFileSync("src/renderer/WorkspaceDialog.tsx", "utf8");
-  expect(dialog).toContain("duration: 240, exitDuration: 160");
-  expect(dialog).toContain('easing: "cubic-bezier(0.2, 0, 0, 1)"');
 });

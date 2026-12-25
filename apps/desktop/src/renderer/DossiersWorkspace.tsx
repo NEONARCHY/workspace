@@ -1,3 +1,4 @@
+import { AnimatePresence } from "framer-motion";
 import { useInterfaceMessages } from "./useInterfaceLocale";
 import { formatRussianDateTime } from "./date-time-format";
 import { useEffect, useMemo, useState } from "react";
@@ -47,7 +48,7 @@ export function DossiersWorkspace({ token, people, departments = [], context, mo
       {rows.slice(paging.start, paging.start + paging.size).map((row, index) => <tr key={row.userId}>{mode === "photos" ? <td>{paging.start + index + 1}</td> : null}<td><div className="dossier-person"><TaskPersonAvatar person={byId.get(row.userId)} token={token} size={48} fallbackName={row.fullName} /><strong>{row.fullName}</strong></div></td><td>{row.jobTitle ?? "Не указана"}</td>{"birthYear" in row ? <><td>{row.birthYear ?? "Не указано"}</td><td>{row.universities.join("; ") || "Не указано"}</td></> : <><td><Badge appearance="tint" color={row.status === "saved" ? "success" : "subtle"}>{row.status === "saved" ? "Сохранена" : row.status === "draft" ? "Черновик" : "Не заполнена"}</Badge></td><td>{row.updatedAt ? formatRussianDateTime(new Date(row.updatedAt)) : "—"}</td><td><Button onClick={() => setSelected(row.userId)} aria-label={interfaceMessage("Объективка: {0}", [row.fullName])}>Открыть</Button></td></>}</tr>)}
     </tbody></table>{!rows.length ? <div className="record-empty">Сотрудники не найдены. Измените поиск или фильтр.</div> : null}</div><RecordTablePager total={rows.length} paging={paging} label="сотрудники" /></div> : null}
     <p className="dossier-next-stage">{mode === "photos" ? "Год рождения и учебные заведения появляются после сохранения объективки. Фотография и должность обновляются из профиля." : "Откройте объективку, чтобы заполнить поля вручную или импортировать DOCX и скачать Word/PDF по согласованному образцу."}</p>
-    {selected ? <DossierDialog key={`${token}:${selected}`} token={token} userId={selected} people={people} onClose={() => setSelected(undefined)} onSaved={() => setRevision((n) => n + 1)} /> : null}
-    {accessOpen ? <DossierAccessDialog token={token} people={people} departments={departments} onClose={() => setAccessOpen(false)} onSaved={() => setRevision((n) => n + 1)} /> : null}
+    <AnimatePresence>{selected ? <DossierDialog key={`${token}:${selected}`} token={token} userId={selected} people={people} onClose={() => setSelected(undefined)} onSaved={() => setRevision((n) => n + 1)} /> : null}</AnimatePresence>
+    <AnimatePresence>{accessOpen ? <DossierAccessDialog token={token} people={people} departments={departments} onClose={() => setAccessOpen(false)} onSaved={() => setRevision((n) => n + 1)} /> : null}</AnimatePresence>
   </section>;
 }

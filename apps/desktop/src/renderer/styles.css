@@ -552,7 +552,7 @@ html[data-color-theme="dark"] .company-logo--internal[data-logo-tone="auto"] {
 .eff-error strong { color: var(--ws-theme-ink, #3c4f66); }
 .eff-error span { max-width: 52ch; font-size: 12px; }
 @keyframes eff-spin { to { transform: rotate(360deg); } }
-.eff-help-overlay { position: fixed; z-index: 60; inset: 0; display: flex; justify-content: flex-end; background: rgb(17 42 63 / 32%); animation: eff-fade 160ms ease-out; }
+.eff-help-overlay { position: fixed; z-index: 60; inset: 0; display: flex; justify-content: flex-end; background: rgb(17 42 63 / 32%); }
 .eff-help { display: grid; width: min(560px, 92vw); min-height: 0; grid-template-rows: auto minmax(0, 1fr); border-left: 1px solid var(--ws-theme-line, #d5dee5); background: var(--ws-theme-surface, #f7f9fa); box-shadow: var(--ws-shadow-float); animation: eff-slide 220ms cubic-bezier(.2,.8,.2,1); }
 .eff-help > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 22px 24px 17px; border-bottom: 1px solid var(--ws-theme-line, #d5dee5); background: var(--ws-theme-surface, #fff); }
 .eff-help > header h2 { margin: 6px 0 0; color: var(--ws-theme-ink, #293a55); font-size: 20px; letter-spacing: -.03em; }
