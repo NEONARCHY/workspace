@@ -52,6 +52,15 @@ type Translation = Readonly<{ uz_cyrl: string; uz_latn: string }>;
  * same wording instead of maintaining screen-specific copies.
  */
 export const productMessages: Readonly<Record<string, Translation>> = {
+  "Сроки задач": { uz_latn: "Vazifa muddatlari", uz_cyrl: "Вазифа муддатлари" },
+  "Покажи запросы на продление сроков моих задач, которые ждут моего решения.": {
+    uz_latn: "Qarorimni kutayotgan vazifalarim muddatini uzaytirish so‘rovlarini ko‘rsat.",
+    uz_cyrl: "Қароримни кутаётган вазифаларим муддатини узайтириш сўровларини кўрсат.",
+  },
+  "Для продления и согласования переноса отметьте «Сроки задач». Для приёмки и возврата результата отметьте «Задачи». Действия других разделов включаются отдельно.": {
+    uz_latn: "Muddatni uzaytirish va ko‘chirishni kelishish uchun «Vazifa muddatlari»ni tanlang. Natijani qabul qilish va qaytarish uchun «Vazifalar»ni tanlang. Boshqa bo‘limlar uchun ruxsatlar alohida yoqiladi.",
+    uz_cyrl: "Муддатни узайтириш ва кўчиришни келишиш учун «Вазифа муддатлари»ни танланг. Натижани қабул қилиш ва қайтариш учун «Вазифалар»ни танланг. Бошқа бўлимлар учун рухсатлар алоҳида ёқилади.",
+  },
   "Срок сдачи": { uz_latn: "Topshirish muddati", uz_cyrl: "Топшириш муддати" },
   "По Ташкенту": { uz_latn: "Toshkent vaqti bilan", uz_cyrl: "Тошкент вақти билан" },
   "По Ташкенту. После срока можно отправить отчёт с опозданием.": {

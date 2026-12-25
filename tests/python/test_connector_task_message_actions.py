@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import create_autospec
 from uuid import UUID, uuid4
 
@@ -31,6 +31,7 @@ from yuksalish_api.tables import (
     messages,
     module_access_rules,
     task_checklist_items,
+    task_deadline_requests,
     task_efficiency_events,
     users,
     workspace_notifications,
@@ -63,6 +64,18 @@ def base_task() -> JsonDict:
     ("review_task_result", {**base_task(), "action": "return_for_revision"}),
     ("review_task_result", {**base_task(), "action": "return_for_revision", "reasonCode": "other"}),
     ("review_task_result", {**base_task(), "action": "accept", "reasonCode": "other"}),
+    ("extend_task_deadline", {
+        **base_task(), "proposedDueAt": "2027-01-01T13:00:00Z",
+    }),
+    ("request_task_deadline_extension", {
+        **base_task(), "proposedDueAt": "2027-01-01T13:00:00", "reason": "Needs time",
+    }),
+    ("request_task_deadline_extension", {
+        **base_task(), "proposedDueAt": "2027-01-01T13:00:00Z", "reason": "   ",
+    }),
+    ("decide_task_deadline_extension", {
+        **base_task(), "deadlineRequestId": str(uuid4()), "approved": "true",
+    }),
     ("reopen_task", {**base_task(), "reason": " "}),
     ("set_task_checklist_item", {**base_task(), "itemId": str(uuid4()),
                                "expectedCompleted": False, "isCompleted": "true"}),
@@ -156,6 +169,7 @@ async def task_scenario(
     admin = ActionContext(connection, people["administrator"], settings, storage)
     receipt = await execute(author, "create_task", {
         "title": "Fictional MCP task", "assigneeId": str(assignee.user.id),
+        "dueAt": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
         "checklist": ["Verify synthetic result"],
     })
     task_id = UUID(str(receipt["resourceId"]))
@@ -168,6 +182,7 @@ async def task_scenario(
     with pytest.raises(WorkspaceRepositoryError) as denied:
         await context(outsider, task_id)
     assert denied.value.status_code == 404
+    await deadline_scenario(connection, task_id, author, assignee, admin, outsider)
     state = await context(assignee, task_id)
     assert state["canSubmitResult"] is True
     assert state["canAcceptResult"] is False
@@ -202,6 +217,11 @@ async def task_scenario(
         state, task_id, action="return_for_revision", reasonCode="corrections_required",
         reasonText="Revise synthetic fixture",
     ))
+    return_comment = (await connection.execute(select(task_efficiency_events.c.reason_text).where(
+        task_efficiency_events.c.task_id == task_id,
+        task_efficiency_events.c.event_type == "result_returned_for_revision",
+    ))).scalar_one()
+    assert return_comment == "Revise synthetic fixture"
     state = await context(assignee, task_id)
     await execute(assignee, "submit_task_result", versioned(
         state, task_id, resultText="Corrected synthetic result",
@@ -244,6 +264,70 @@ async def task_scenario(
             await context(author, task_id), task_id, body="Must not be posted",
         ))
     assert not storage.mock_calls
+
+
+async def deadline_scenario(
+    connection: AsyncConnection, task_id: UUID, author: ActionContext,
+    assignee: ActionContext, admin: ActionContext, outsider: ActionContext,
+) -> None:
+    async def deadline_state(ctx: ActionContext) -> JsonDict:
+        return await execute(ctx, "get_task_deadline_context", {"taskId": str(task_id)}, read=True)
+
+    with pytest.raises(WorkspaceRepositoryError) as hidden:
+        await deadline_state(outsider)
+    assert hidden.value.status_code == 404
+
+    original = await deadline_state(author)
+    assert original["allowedActions"] == ["extend"]
+    for_executor = await deadline_state(assignee)
+    assert for_executor["allowedActions"] == ["request"]
+    proposed = datetime.now(UTC) + timedelta(days=10)
+    requested = await execute(assignee, "request_task_deadline_extension", versioned(
+        for_executor, task_id, proposedDueAt=proposed.isoformat(), reason="Synthetic request",
+    ))
+    request_id = requested["pendingDeadlineRequestId"]
+    assert request_id and requested["dueAt"] == original["dueAt"]
+    with pytest.raises(WorkspaceRepositoryError) as newer_request:
+        await execute(author, "extend_task_deadline", versioned(
+            original, task_id, proposedDueAt=proposed.isoformat(), expectedPendingRequestId=None,
+        ))
+    assert newer_request.value.status_code == 409
+
+    awaiting = await deadline_state(author)
+    assert awaiting["allowedActions"] == ["extend", "reject", "approve"]
+    decision = versioned(awaiting, task_id, deadlineRequestId=request_id, approved=True)
+    with pytest.raises(WorkspaceRepositoryError) as non_author:
+        await execute(admin, "decide_task_deadline_extension", decision)
+    assert non_author.value.status_code == 403
+    approved = await execute(author, "decide_task_deadline_extension", decision)
+    assert approved["deadlineRequestStatus"] == "approved"
+    assert approved["pendingDeadlineRequestId"] is None
+    assert datetime.fromisoformat(str(approved["dueAt"])) == proposed
+    assert await connection.scalar(select(workspace_notifications.c.resolved_at).where(
+        workspace_notifications.c.event_key == f"task:deadline:request:{request_id}",
+    )) is not None
+
+    requested_again = await execute(assignee, "request_task_deadline_extension", versioned(
+        await deadline_state(assignee), task_id,
+        proposedDueAt=(proposed + timedelta(days=1)).isoformat(),
+        reason="Another synthetic request",
+    ))
+    later_id = str(requested_again["pendingDeadlineRequestId"])
+    rejected = await execute(author, "decide_task_deadline_extension", versioned(
+        await deadline_state(author), task_id, deadlineRequestId=later_id, approved=False,
+    ))
+    assert rejected["deadlineRequestStatus"] == "rejected"
+    assert rejected["dueAt"] == approved["dueAt"]
+    assert await connection.scalar(select(task_deadline_requests.c.status).where(
+        task_deadline_requests.c.id == UUID(later_id),
+    )) == "rejected"
+
+    later = proposed + timedelta(days=2)
+    extended = await execute(author, "extend_task_deadline", versioned(
+        await deadline_state(author), task_id, proposedDueAt=later.isoformat(),
+        expectedPendingRequestId=None,
+    ))
+    assert datetime.fromisoformat(str(extended["dueAt"])) == later
 
 
 async def message_scenario(

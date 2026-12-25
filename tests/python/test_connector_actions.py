@@ -16,6 +16,7 @@ from test_connector_pilot import grant, scenario
 from yuksalish_api.connector.action_runner import execute_tool
 from yuksalish_api.connector.action_types import ActionInput, ToolInput, tool
 from yuksalish_api.connector.actions import ACTION_TOOLS
+from yuksalish_api.connector.actions_tasks import DEADLINE_SCOPE
 from yuksalish_api.connector.contracts import ACTION_SCOPES, ALL_SCOPES
 from yuksalish_api.connector.event_relay import relay_once
 from yuksalish_api.connector.oauth import digest
@@ -37,6 +38,38 @@ def test_action_registry_closed_schemas_and_annotations():
             assert spec.scope in ACTION_SCOPES
             assert "requestId" in spec.input_schema["required"]
         assert "sql" not in spec.input_schema.get("properties", {})
+
+
+def test_task_deadline_tools_require_separate_mcp_consent():
+    async def run():
+        async with scenario() as (_app, client, settings, _people, names, ids, _, _engine):
+            mcp_url = settings.resource("mcp")
+            deadline_tools = {
+                "get_task_deadline_context", "extend_task_deadline",
+                "request_task_deadline_extension", "decide_task_deadline_extension",
+            }
+            for scope in ("workspace.tasks.write", DEADLINE_SCOPE):
+                enabled, _ = await grant(client, settings, names["manager"], [scope], "mcp")
+                client.headers["Authorization"] = "Bearer " + enabled["access_token"]
+                async with (
+                    streamable_http_client(mcp_url, http_client=client) as (r, w, _),
+                    ClientSession(r, w) as session,
+                ):
+                    await session.initialize()
+                    listed = {tool.name for tool in (await session.list_tools()).tools}
+                    result = await session.call_tool(
+                        "get_task_deadline_context", {"taskId": str(ids[0])},
+                    )
+                    if scope == DEADLINE_SCOPE:
+                        assert deadline_tools <= listed
+                        assert "review_task_result" not in listed
+                        assert not result.isError and result.structuredContent["expectedUpdatedAt"]
+                    else:
+                        assert listed.isdisjoint(deadline_tools)
+                        assert result.isError and "insufficient_scope" in str(result.content)
+                client.headers.pop("Authorization", None)
+
+    asyncio.run(run())
 
 
 class PartialDueDateChanges(ToolInput):
