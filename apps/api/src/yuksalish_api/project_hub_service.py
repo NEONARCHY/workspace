@@ -4,12 +4,13 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, insert, or_, select, true, update
+from sqlalchemy import func, insert, or_, select, text, true, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
+from .access_control import ensure_module_action
 from .auth import AuthenticatedUser
 from .payment_routes import is_payment_deputy
 from .position_policy import is_executive_leader
@@ -50,6 +51,7 @@ from .tables import (
     project_hub_item_assignees,
     project_hub_items,
     project_hub_people,
+    project_hub_portfolio_viewers,
     project_hub_projects,
     project_hub_request_actions,
     project_hub_requests,
@@ -136,7 +138,53 @@ def project_portfolio_condition(user: AuthenticatedUser) -> ColumnElement[bool]:
         project_hub_people.c.user_id == user.id,
         project_hub_people.c.kind == "responsible",
     ).correlate(project_hub_projects).exists()
-    return or_(project_hub_projects.c.manager_user_id == user.id, responsible)
+    viewer = select(project_hub_portfolio_viewers.c.user_id).where(
+        project_hub_portfolio_viewers.c.user_id == user.id,
+    ).exists()
+    return or_(project_hub_projects.c.manager_user_id == user.id, responsible, viewer)
+
+
+async def grant_project_portfolio_access(
+    connection: AsyncConnection,
+    actor: AuthenticatedUser,
+    user_ids: set[UUID],
+    *,
+    expected_new: int | None = None,
+) -> list[UUID]:
+    """Preview or grant named viewing of the project portfolio."""
+    if not _admin(actor):
+        raise WorkspaceRepositoryError(403, "Доступ к портфелю настраивает администратор")
+    await ensure_module_action(connection, actor, "project_hub", "view")
+    await _active_people(connection, [str(user_id) for user_id in sorted(user_ids)])
+    if expected_new is not None:
+        await connection.execute(text(
+            "LOCK TABLE project_hub_portfolio_viewers IN SHARE ROW EXCLUSIVE MODE",
+        ))
+    existing = (await connection.scalars(select(project_hub_portfolio_viewers.c.user_id).where(
+        project_hub_portfolio_viewers.c.user_id.in_(user_ids),
+    ))).all()
+    missing = sorted(user_ids.difference(existing))
+    if expected_new is None:
+        return missing
+    if len(missing) != expected_new:
+        raise WorkspaceRepositoryError(
+            409, f"Ожидалось новых разрешений: {expected_new}. Найдено: {len(missing)}.",
+        )
+    if missing:
+        now = datetime.now(UTC)
+        await connection.execute(insert(project_hub_portfolio_viewers), [
+            {"user_id": user_id, "granted_by_user_id": actor.id, "granted_at": now}
+            for user_id in missing
+        ])
+        await connection.execute(insert(audit_events), [
+            {
+                "id": uuid4(), "actor_user_id": actor.id,
+                "action": "project_hub.portfolio_view_access", "target_type": "user",
+                "target_id": user_id, "created_at": now, "details": {"permission": "view"},
+            }
+            for user_id in missing
+        ])
+    return missing
 
 
 async def _can_view_project_portfolio(
