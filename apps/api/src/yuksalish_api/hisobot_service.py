@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import Select, and_, delete, func, insert, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -506,13 +506,28 @@ async def import_reports(
     return saved
 
 
-async def history(connection: AsyncConnection, user: AuthenticatedUser, *,
-                  before_date: date | None = None, limit: int = 100) -> list[HisobotReport]:
+async def report_history_query(
+    connection: AsyncConnection, user: AuthenticatedUser, *, team: bool, unit: bool,
+) -> Select[Any]:
     grant = await _grant(connection, user)
-    query = select(hisobot_live_reports).where(or_(
+    table = hisobot_unit_reports if unit else hisobot_live_reports
+    if team:
+        if not grant["hisobot_manager"] and user.role not in {"admin", "superadmin"}:
+            raise HTTPException(403, "Просмотр отчётов сотрудников доступен только руководству.")
+        return select(table)
+    if unit:
+        return select(table).where(
+            hisobot_unit_reports.c.reporter_telegram_id == grant["telegram_id"],
+        )
+    return select(table).where(or_(
         hisobot_live_reports.c.telegram_id == grant["telegram_id"],
         hisobot_live_reports.c.user_id == user.id,
     ))
+
+
+async def history(connection: AsyncConnection, user: AuthenticatedUser, *,
+                  before_date: date | None = None, limit: int = 100) -> list[HisobotReport]:
+    query = await report_history_query(connection, user, team=False, unit=False)
     if before_date is not None:
         query = query.where(hisobot_live_reports.c.report_date < before_date)
     rows = (await connection.execute(
@@ -525,10 +540,7 @@ async def unit_history(
     connection: AsyncConnection, user: AuthenticatedUser, *,
     before_date: date | None = None, limit: int = 100,
 ) -> list[HisobotUnitReport]:
-    grant = await _grant(connection, user)
-    query = select(hisobot_unit_reports).where(
-        hisobot_unit_reports.c.reporter_telegram_id == grant["telegram_id"]
-    )
+    query = await report_history_query(connection, user, team=False, unit=True)
     if before_date is not None:
         query = query.where(hisobot_unit_reports.c.report_date < before_date)
     rows = (await connection.execute(query.order_by(
@@ -539,12 +551,10 @@ async def unit_history(
 
 async def management_history(connection: AsyncConnection, user: AuthenticatedUser,
                              start_date: date, end_date: date) -> list[HisobotReport]:
-    grant = await _grant(connection, user)
-    if not grant["hisobot_manager"] and user.role not in {"admin", "superadmin"}:
-        raise HTTPException(403, "Просмотр отчётов сотрудников доступен только руководству.")
+    query = await report_history_query(connection, user, team=True, unit=False)
     if end_date < start_date or (end_date - start_date).days > 366:
         raise HTTPException(422, "Период не может превышать один год.")
-    rows = (await connection.execute(select(hisobot_live_reports).where(
+    rows = (await connection.execute(query.where(
         hisobot_live_reports.c.report_date.between(start_date, end_date)
     ).order_by(hisobot_live_reports.c.report_date.desc(),
                hisobot_live_reports.c.report_scope,
@@ -557,12 +567,10 @@ async def management_unit_history(
     connection: AsyncConnection, user: AuthenticatedUser,
     start_date: date, end_date: date,
 ) -> list[HisobotUnitReport]:
-    grant = await _grant(connection, user)
-    if not grant["hisobot_manager"] and user.role not in {"admin", "superadmin"}:
-        raise HTTPException(403, "Просмотр отчётов сотрудников доступен только руководству.")
+    query = await report_history_query(connection, user, team=True, unit=True)
     if end_date < start_date or (end_date - start_date).days > 366:
         raise HTTPException(422, "Период не может превышать один год.")
-    rows = (await connection.execute(select(hisobot_unit_reports).where(
+    rows = (await connection.execute(query.where(
         hisobot_unit_reports.c.report_date.between(start_date, end_date)
     ).order_by(hisobot_unit_reports.c.report_date.desc(),
                hisobot_unit_reports.c.department_name))).mappings().all()

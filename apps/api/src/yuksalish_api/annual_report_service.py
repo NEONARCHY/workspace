@@ -75,12 +75,14 @@ def _report(row: RowMapping) -> AnnualReport:
 
 
 async def overview(
-    c: AsyncConnection, user: AuthenticatedUser, *, now: datetime | None = None
+    c: AsyncConnection, user: AuthenticatedUser, *, now: datetime | None = None,
+    materialize_roster: bool = True,
 ) -> AnnualOverview:
     await ensure_module_action(c, user, MODULE, "view")
     current = now or datetime.now(UTC)
     opened = current >= OPENS_AT
-    await _ensure_roster(c, current)
+    if materialize_roster:
+        await _ensure_roster(c, current)
     review = await _can_review(c, user)
     query = _annual_reports()
     if not review:
