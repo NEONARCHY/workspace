@@ -853,6 +853,15 @@ project_hub_projects = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True)),
 )
 
+project_hub_portfolio_viewers = sa.Table(
+    "project_hub_portfolio_viewers",
+    metadata,
+    sa.Column("user_id", uuid_type, primary_key=True),
+    sa.Column("granted_by_user_id", uuid_type),
+    sa.Column("granted_at", sa.DateTime(timezone=True)),
+)
+
+
 project_hub_people = sa.Table(
     "project_hub_people", metadata,
     sa.Column("project_id", uuid_type, primary_key=True),

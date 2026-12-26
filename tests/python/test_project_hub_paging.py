@@ -24,6 +24,10 @@ from yuksalish_api.database import get_connection
 from yuksalish_api.project_hub_paging import load_project_page
 from yuksalish_api.project_hub_paging_schemas import ProjectHubPageQuery, ProjectHubPageResponse
 from yuksalish_api.project_hub_schemas import ProjectHubResponse, ProjectWorkItemWrite
+from yuksalish_api.project_hub_service import (
+    grant_project_portfolio_access,
+    require_portfolio_project,
+)
 from yuksalish_api.repository import WorkspaceRepositoryError
 from yuksalish_api.routers import project_hub as hub_router
 from yuksalish_api.tables import (
@@ -740,6 +744,49 @@ async def test_postgres_portfolio_scope_cannot_be_expanded_by_details_or_people_
             now=NOW,
         )
         assert str(data.hidden_id) in {project.id for project in admin.projects}
+
+        named_viewer = data.assignee
+        with pytest.raises(WorkspaceRepositoryError) as not_admin:
+            await grant_project_portfolio_access(data.connection, named_viewer, {data.approver.id})
+        assert not_admin.value.status_code == 403
+        assert await grant_project_portfolio_access(
+            data.connection, data.admin, {named_viewer.id},
+        ) == [named_viewer.id]
+        with pytest.raises(WorkspaceRepositoryError) as wrong_count:
+            await grant_project_portfolio_access(
+                data.connection, data.admin, {named_viewer.id}, expected_new=2,
+            )
+        assert wrong_count.value.status_code == 409
+        assert await grant_project_portfolio_access(
+            data.connection, data.admin, {named_viewer.id}, expected_new=1,
+        ) == [named_viewer.id]
+        assert await grant_project_portfolio_access(
+            data.connection, data.admin, {named_viewer.id}, expected_new=0,
+        ) == []
+
+        page = await load_project_page(
+            data.connection,
+            named_viewer,
+            ProjectHubPageQuery(
+                query=data.prefix, focus_id=data.hidden_id, detail_id=data.hidden_id,
+            ),
+            now=NOW,
+        )
+        assert page.portfolio.counts.all == 32
+        visible = next(project for project in page.projects if project.id == str(data.hidden_id))
+        assert not visible.can_edit
+        hidden_row = await require_portfolio_project(
+            data.connection, named_viewer, data.hidden_id,
+        )
+        assert hidden_row["id"] == data.hidden_id
+        with pytest.raises(WorkspaceRepositoryError) as edit_denied:
+            await require_portfolio_project(
+                data.connection, named_viewer, data.hidden_id, edit=True,
+            )
+        assert edit_denied.value.status_code == 403
+        with pytest.raises(WorkspaceRepositoryError) as still_hidden:
+            await require_portfolio_project(data.connection, data.approver, data.hidden_id)
+        assert still_hidden.value.status_code == 404
 
 
 @pytest.mark.anyio
