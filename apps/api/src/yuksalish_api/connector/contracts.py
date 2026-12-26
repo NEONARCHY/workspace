@@ -57,6 +57,9 @@ ACTION_SCOPES = {
     "workspace.calendar.write": "Создавать и изменять события, отвечать на приглашения",
 }
 EXTRA_READ_SCOPES = {
+    "workspace.reports.monthly.read": "Читать доступные мне месячные отчёты и статусы сдачи",
+    "workspace.reports.annual.read": "Читать доступные мне годовые отчёты и статусы сдачи",
+    "workspace.hisobot.read": "Читать доступные мне отчёты в AI Hisobot",
     "workspace.referent.signatures.content.read": (
         "Передавать оригинал назначенного мне письма в Claude для просмотра"
     ),
