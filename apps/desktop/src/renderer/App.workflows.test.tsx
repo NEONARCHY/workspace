@@ -199,6 +199,53 @@ describe("corporate workspace authentication alpha", () => {
     ));
   });
 
+  it("keeps the payment draft and explains validation refusals at submission", async () => {
+    const fetchMock = mockServer();
+    const serve = fetchMock.getMockImplementation()!;
+    const submitted = vi.fn()
+      .mockImplementationOnce(() => Response.json({
+        detail: [{ loc: ["body", "deadline"], type: "datetime_parsing", input: "private raw input" }],
+      }, { status: 422 }));
+    fetchMock.mockImplementation(async (url, options) => {
+      if (String(url).endsWith("/approval-requests") && options?.method === "POST") {
+        const refusal = submitted();
+        if (refusal) return refusal;
+      }
+      return serve(url, options);
+    });
+
+    render(<App />);
+    await loginToWorkspace("aziza", "payment_requests");
+    clickWithFocus(await screen.findByRole("button", { name: "Новая заявка" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Подготовить оплату" }));
+    const title = dialog.getByRole("textbox", { name: "Название заявки" });
+    const comment = dialog.getByRole("textbox", { name: "комментарий к заявке" });
+    const submit = dialog.getByRole("button", { name: "Отправить по маршруту" });
+    changeField(title, { target: { value: "А".repeat(241) } });
+    changeField(dialog.getByRole("textbox", { name: "Сумма заявки" }), { target: { value: "1000" } });
+    changeField(comment, { target: { value: "Расшифровка оплаты" } });
+
+    clickWithFocus(submit);
+    expect(dialog.getByText(/название заявки должно быть не длиннее 240 символов/i)).toBeInTheDocument();
+    expect(title).toHaveAttribute("aria-invalid", "true");
+    expect(title).toHaveValue("А".repeat(241));
+    expect(submitted).not.toHaveBeenCalled();
+
+    const acceptedTitle = "А".repeat(239) + "📄";
+    changeField(title, { target: { value: acceptedTitle } });
+    clickWithFocus(submit);
+    expect(await dialog.findByText("Проверьте поле «Срок оплаты».")).toBeInTheDocument();
+    expect(dialog.queryByText("private raw input")).not.toBeInTheDocument();
+    expect(title).toHaveValue(acceptedTitle);
+    expect(comment).toHaveValue("Расшифровка оплаты");
+    expect(submitted).toHaveBeenCalledTimes(1);
+
+    changeField(title, { target: { value: "Оплата по договору" } });
+    clickWithFocus(submit);
+    expect(await screen.findByRole("button", { name: "Открыть заявку №502: Оплата по договору" })).toBeInTheDocument();
+    expect(submitted).toHaveBeenCalledTimes(2);
+  });
+
   it("opens a structured payment card and advances it by a protected board drop", async () => {
     const fetchMock = mockServer({ withNextApprovalStage: true });
     render(<App />);

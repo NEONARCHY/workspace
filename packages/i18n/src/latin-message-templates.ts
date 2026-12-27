@@ -1,5 +1,8 @@
 // Numbered slots contain original application data. Keep each slot when translating a template.
 export const latinMessageTemplates = {
+  "Название заявки должно быть не длиннее {0} символов. Подробности укажите в комментарии.": "Ariza nomi {0} belgidan oshmasligi kerak. Tafsilotlarni izohga yozing.",
+  "До {0} символов. Подробности можно указать в комментарии.": "{0} belgigacha. Tafsilotlarni izohga yozishingiz mumkin.",
+  "Проверьте поле «{0}».": "«{0}» maydonini tekshiring.",
   "{0} записей": "{0} ta yozuv",
   "Удалить адрес {0}": "{0} manzilini o‘chirish",
   "Telegram ID: {0}. Дополнительная привязка не нужна. Откройте чат с ботом и нажмите «Старт»; доступ к боту администратор выдаёт отдельно.": "Telegram ID: {0}. Qo‘shimcha bog‘lash shart emas. Bot bilan chatni ochib, «Start» tugmasini bosing. Botga kirish huquqini administrator alohida beradi.",

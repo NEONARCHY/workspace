@@ -1,4 +1,4 @@
-import { formatInterfaceMessage } from "@yuksalish/i18n";
+import { formatInterfaceMessage, translateText } from "@yuksalish/i18n";
 import type { AnnualReport, AnnualReportOverview, MonthlyOverview, MonthlyCycle, MonthlyCalendarDay, MonthlyReport } from "@yuksalish/contracts";
 import { assertRuntimeMutationAllowed, isSaasBuild, markRuntimeReadOnly } from "./workspace-runtime";
 import type {
@@ -209,8 +209,28 @@ export function loadPersonalReactions(token: string, signal?: AbortSignal): Prom
   return apiRequest("/home/reactions", { signal }, token);
 }
 
+interface ApiValidationIssue {
+  readonly field: string;
+  readonly type: string;
+}
+
+function bodyValidationIssues(detail: unknown): ApiValidationIssue[] {
+  if (!Array.isArray(detail)) return [];
+  return detail.flatMap((item: unknown) => {
+    if (typeof item !== "object" || item === null || !("loc" in item) || !("type" in item)
+      || !Array.isArray(item.loc) || item.loc[0] !== "body" || typeof item.loc[1] !== "string"
+      || typeof item.type !== "string") return [];
+    return [{ field: item.loc[1], type: item.type }];
+  });
+}
+
 export class ApiHttpError extends Error {
-  constructor(readonly status: number, message: string, readonly code?: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly code?: string,
+    readonly validationIssues: readonly ApiValidationIssue[] = [],
+  ) {
     super(message);
     this.name = "ApiHttpError";
   }
@@ -1008,7 +1028,8 @@ async function boundedRequest<T>(url: string, options: RequestInit, read: (respo
           const code = typeof detail?.code === "string" ? detail.code : undefined;
           const message = typeof payload?.detail === "string" ? payload.detail : typeof detail?.message === "string" ? detail.message : formatInterfaceMessage("Сервер вернул ошибку {0}", [response.status]);
           if (code === "subscription_read_only") markRuntimeReadOnly();
-          throw new ApiHttpError(response.status, message, code);
+          const issues = response.status === 422 ? bodyValidationIssues(payload?.detail) : [];
+          throw new ApiHttpError(response.status, message, code, issues);
         }
         // Keep cancellation and timeout alive until the response body is read.
         return await read(response);
@@ -2398,15 +2419,55 @@ export interface PaymentRequestInput extends PaymentRequestDetails {
   readonly changeComment?: string;
 }
 
-export function createWorkspaceApproval(
+// Matches CreateApprovalRequest on the server, which counts Unicode code points.
+export const maxPaymentTitleLength = 240;
+export const paymentTitleLengthMessage = "Название заявки должно быть не длиннее {0} символов. Подробности укажите в комментарии.";
+
+const paymentLinkErrors = new Map([
+  ["Direction does not belong to the project", "Выберите актуальное направление проекта."],
+  ["Budget article and payment project must match", "Выберите бюджетную статью заново или укажите «Без статьи»."],
+  ["Select a project for the budget article", "Чтобы выбрать бюджетную статью, сначала укажите проект."],
+]);
+
+const paymentValidationFields = new Map([
+  ["title", "Название заявки"],
+  ["amount", "Сумма заявки"],
+  ["currency", "Валюта"],
+  ["purpose", "Назначение платежа"],
+  ["paymentPurpose", "Цель оплаты"],
+  ["transferType", "Вид перечисления"],
+  ["projectId", "Проект"],
+  ["workstreamId", "Направление"],
+  ["budgetArticleId", "Статья бюджета"],
+  ["responsibleUserId", "Ответственный"],
+  ["deadline", "Срок оплаты"],
+  ["comment", "Комментарий"],
+]);
+
+export async function createWorkspaceApproval(
   token: string,
   payload: PaymentRequestInput,
 ): Promise<ApprovalRequestSummary> {
-  return apiRequest<ApprovalRequestSummary>(
-    "/approval-requests",
-    { method: "POST", body: JSON.stringify(payload) },
-    token,
-  );
+  try {
+    return await apiRequest<ApprovalRequestSummary>(
+      "/approval-requests",
+      { method: "POST", body: JSON.stringify(payload) },
+      token,
+    );
+  } catch (error) {
+    if (!(error instanceof ApiHttpError) || error.status !== 422) throw error;
+    const linkError = paymentLinkErrors.get(error.message);
+    if (linkError) throw new ApiHttpError(error.status, translateText(linkError));
+    for (const issue of error.validationIssues) {
+      const field = issue.field.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+      if (field === "title" && issue.type === "string_too_long") {
+        throw new ApiHttpError(error.status, formatInterfaceMessage(paymentTitleLengthMessage, [maxPaymentTitleLength]));
+      }
+      const label = paymentValidationFields.get(field);
+      if (label) throw new ApiHttpError(error.status, formatInterfaceMessage("Проверьте поле «{0}».", [translateText(label)]));
+    }
+    throw error;
+  }
 }
 
 export function actOnWorkspaceApproval(

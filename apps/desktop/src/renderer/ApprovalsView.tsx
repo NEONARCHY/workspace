@@ -90,7 +90,10 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { AttachmentPanel, PendingFilePicker } from "./AttachmentPanel";
-import { loadPaymentArchive, loadPaymentArchiveYears, loadPaymentRequestDetail, loadPaymentProjectTargets, type PaymentRequestInput } from "./workspace-api";
+import {
+  loadPaymentArchive, loadPaymentArchiveYears, loadPaymentRequestDetail, loadPaymentProjectTargets,
+  maxPaymentTitleLength, paymentTitleLengthMessage, type PaymentRequestInput,
+} from "./workspace-api";
 import {
   approvalCardStatusPresentation,
   approvalColumnTotals,
@@ -1073,6 +1076,8 @@ export function ApprovalsView({
   }, [edges, nodes, selectedNodeId]);
   const [creatingRequest, setCreatingRequest] = useState(Boolean(createContext));
   const [requestTitle, setRequestTitle] = useState("");
+  const trimmedRequestTitle = requestTitle.trim();
+  const titleTooLong = Array.from(trimmedRequestTitle).length > maxPaymentTitleLength;
   const [requestAmount, setRequestAmount] = useState("");
   const [requestPurpose, setRequestPurpose] = useState("");
   const [requestDetails, setRequestDetails] = useState<PaymentFormState>(
@@ -1624,7 +1629,11 @@ export function ApprovalsView({
   const createRequest = async () => {
     if (creatingBusyRef.current || !createOpen) return;
     const amount = Number(requestAmount.replace(/\s/g, ""));
-    if (!requestTitle.trim() || !Number.isSafeInteger(amount) || amount <= 0) {
+    if (titleTooLong) {
+      setCreateError(interfaceMessage(paymentTitleLengthMessage, [maxPaymentTitleLength]));
+      return;
+    }
+    if (!trimmedRequestTitle || !Number.isSafeInteger(amount) || amount <= 0) {
       setCreateError("Укажите название и положительную целую сумму не более 9 007 199 254 740 991");
       return;
     }
@@ -1635,6 +1644,12 @@ export function ApprovalsView({
       || (!requestDetails.projectId && (requestDetails.workstreamId || requestDetails.projectItemId))
       || (requestDetails.projectItemId && !paymentTargets.items.some((row) => row.id === requestDetails.projectItemId && row.workstreamId === requestDetails.workstreamId))) {
       setCreateError("Выберите доступный проект, его направление и при необходимости работу.");
+      return;
+    }
+    if (requestDetails.budgetArticleId && !paymentTargets.budgetArticles?.some((article) =>
+      article.id === requestDetails.budgetArticleId && article.projectId === requestDetails.projectId
+    )) {
+      setCreateError("Выберите бюджетную статью заново или укажите «Без статьи».");
       return;
     }
     if (requestDetails.paymentPurpose === "Мероприятия" && !calendarEvents.some((event) =>
@@ -1648,7 +1663,7 @@ export function ApprovalsView({
     setCreateError(""); creatingBusyRef.current = true; setCreatingBusy(true);
     try {
       const created = await onCreateRequest(
-        requestPayload(requestTitle.trim(), amount, requestPurpose.trim(), requestDetails),
+        requestPayload(trimmedRequestTitle, amount, requestPurpose.trim(), requestDetails),
         requestFiles,
         requestAdditionalFiles,
       );
@@ -1658,8 +1673,14 @@ export function ApprovalsView({
       } else {
         setCreateError("Сервер не подтвердил создание заявки");
       }
-    } catch { setCreateError("Не удалось отправить заявку. Введённые данные сохранены в форме."); }
-    finally { creatingBusyRef.current = false; setCreatingBusy(false); }
+    } catch (error) {
+      setCreateError(error instanceof Error && error.message
+        ? error.message
+        : "Не удалось отправить заявку. Введённые данные сохранены в форме.");
+    } finally {
+      creatingBusyRef.current = false;
+      setCreatingBusy(false);
+    }
   };
 
   const startRevision = (request: ApprovalRequestSummary) => {
@@ -2188,11 +2209,17 @@ export function ApprovalsView({
                           Название заявки <b>обязательно</b>
                           <Input
                             aria-label="Название заявки"
-                            aria-invalid={Boolean(createError && !requestTitle.trim())}
+                            aria-describedby="approval-create-title-hint"
+                            aria-invalid={titleTooLong || Boolean(createError && !trimmedRequestTitle)}
                             placeholder="Например, оплата услуг подрядчика"
                             value={requestTitle}
-                            onChange={(_event, data) => { draftStatus.current = "edited"; setRequestTitle(data.value); }}
+                            onChange={(_event, data) => {
+                              draftStatus.current = "edited";
+                              setRequestTitle(data.value);
+                              setCreateError("");
+                            }}
                           />
+                          <small id="approval-create-title-hint">{interfaceMessage("До {0} символов. Подробности можно указать в комментарии.", [maxPaymentTitleLength])}</small>
                         </label>
                         <label>
                           {interfaceMessage("Сумма в {0} ", [requestDetails.currency])}<b>обязательно</b>

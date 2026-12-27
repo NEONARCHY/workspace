@@ -1642,9 +1642,9 @@ export function App() {
     additionalFiles: readonly File[] = [],
   ) => {
     if (session === undefined) return undefined;
+    const request = await createWorkspaceApproval(session.accessToken, payload);
+    setWorkspace((current) => ({ ...current, requests: [request, ...current.requests] }));
     try {
-      const request = await createWorkspaceApproval(session.accessToken, payload);
-      setWorkspace((current) => ({ ...current, requests: [request, ...current.requests] }));
       await uploadFiles("approval_request", request.id, primaryFiles, "primary");
       await uploadFiles("approval_request", request.id, additionalFiles, "additional");
       if (primaryFiles.length + additionalFiles.length > 0) {
