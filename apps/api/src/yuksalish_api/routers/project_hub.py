@@ -9,6 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from yuksalish_api.access_control import ensure_module_action, module_permissions_for_user
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.onec_receipts_service import assign_receipt, unassigned_receipts
+from yuksalish_api.onec_schemas import (
+    OnecReceiptAssign,
+    OnecReceiptPage,
+    OnecReceiptResponse,
+)
 from yuksalish_api.project_budget_schemas import (
     BudgetArticleWrite,
     ProjectBudgetPlanWrite,
@@ -108,6 +114,29 @@ async def post_article(
 ) -> BudgetArticleResponse:
     try:
         return await add_article(connection, user, project_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.get("/onec/receipts", response_model=OnecReceiptPage)
+async def get_unassigned_receipts(
+    user: User, connection: Connection,
+    search: Annotated[str, Query(max_length=200)] = "",
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> OnecReceiptPage:
+    try:
+        return await unassigned_receipts(connection, user, search, limit, offset)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.put("/onec/receipts/{receipt_id}/project", response_model=OnecReceiptResponse)
+async def put_receipt_project(
+    receipt_id: UUID, payload: OnecReceiptAssign, user: User, connection: Connection,
+) -> OnecReceiptResponse:
+    try:
+        return await assign_receipt(connection, user, receipt_id, payload)
     except WorkspaceRepositoryError as error:
         raise _error(error) from error
 

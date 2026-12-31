@@ -22,3 +22,5 @@
 .project-budget-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .project-budget-table th, .project-budget-table td { padding: 12px; text-align: left; border-bottom: 1px solid var(--ws-line); font-variant-numeric: tabular-nums; }
 .project-budget-table small { display: block; font-weight: normal; }
+.project-onec-section > .fui-Button { margin-top: 12px; }
+.project-budget-scroll .project-onec-section .fui-Checkbox__label { margin: 0; }

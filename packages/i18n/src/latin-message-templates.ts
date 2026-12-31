@@ -698,4 +698,11 @@ export const latinMessageTemplates = {
   "С днём рождения, {0}!": "Tug‘ilgan kuningiz bilan, {0}!",
   "Команда Yuksalish поздравляет {0} с днём рождения! Желаем вдохновения, крепкого здоровья и новых успехов.": "Yuksalish jamoasi sizni tug‘ilgan kuningiz bilan tabriklaydi, {0}! Ilhom, mustahkam sog‘lik va yangi muvaffaqiyatlar tilaymiz.",
   "Письмо №{0}": "{0}-sonli xat",
+  "Остаток равен поступлениям из 1С с {0} минус все выполненные заявки на оплату этого проекта.": "Qoldiq {0} dan boshlab 1C’dagi tushumlardan ushbu loyihaning barcha bajarilgan to‘lov arizalari ayirmasiga teng.",
+  "Нет связи с 1С. Показаны данные на {0}.": "1C bilan aloqa yo‘q. {0} holatiga ko‘ra ma’lumotlar ko‘rsatilgan.",
+  "Обновлено из 1С: {0}": "1C’dan yangilandi: {0}",
+  "Показаны последние {0} из {1}. В остатке учтены все.": "{1} tadan oxirgi {0} tasi ko‘rsatilgan. Qoldiqda barchasi hisobga olingan.",
+  "Показано {0} из {1}. Уточните поиск.": "{1} tadan {0} tasi ko‘rsatilgan. Qidiruvni aniqlashtiring.",
+  "Остаток: ": "Qoldiq: ",
+  "Поступило: ": "Tushum: ",
 } as const;

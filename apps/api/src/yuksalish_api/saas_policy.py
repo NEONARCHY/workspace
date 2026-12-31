@@ -276,7 +276,10 @@ def validate_tenant_deployment(settings: Settings) -> None:
         raise TenantPolicyError("Offline delivery authority is unavailable in customer deployments")
     if settings.edo_employee_sync_enabled:
         raise TenantPolicyError("Private directory synchronization is unavailable for customers")
+    if settings.onec_enabled:
+        raise TenantPolicyError("The private 1C connection is unavailable for customers")
     private_credentials = (
+        settings.onec_password,
         settings.gemini_api_key, settings.ai_referent_agent_token,
         settings.hisobot_bridge_token, settings.members_integration_key,
         settings.telegram_notifications_bridge_token,

@@ -38,4 +38,35 @@ export interface ProjectBudgetSummary {
   readonly plan?: ProjectBudgetPlan;
   readonly canEditPlan?: boolean;
   readonly changes?: readonly ProjectBudgetChange[];
+  readonly onec?: ProjectOnecSummary | null;
+}
+export interface ProjectOnecSummary {
+  readonly sync: { readonly startDate: string; readonly lastSuccessAt: string | null; readonly lastErrorCode: string | null };
+  readonly canAssign: boolean;
+  readonly receipts: readonly OnecReceipt[];
+  readonly receiptCount: number;
+  readonly receivedByCurrency: readonly { readonly currency: string; readonly amount: string }[];
+  readonly balanceByCurrency: readonly { readonly currency: string; readonly amount: string }[];
+}
+export interface OnecReceipt {
+  readonly id: string;
+  readonly number: string;
+  readonly receivedOn: string;
+  readonly amount: string;
+  readonly currency: string;
+  readonly counterparty: string;
+  readonly contractTitle: string;
+  readonly hasContract: boolean;
+  readonly purpose: string;
+  readonly projectId: string | null;
+  readonly assignedByContract: boolean;
+}
+export interface OnecReceiptPage {
+  readonly items: readonly OnecReceipt[];
+  readonly total: number;
+}
+export interface OnecReceiptAssignInput {
+  readonly projectId: string | null;
+  readonly expectedProjectId: string | null;
+  readonly rememberContract?: boolean;
 }

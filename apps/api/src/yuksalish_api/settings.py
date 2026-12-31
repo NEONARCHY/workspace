@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -73,6 +74,21 @@ class Settings(BaseSettings):
     edo_employee_sync_enabled: bool = False
     edo_directory_credential: SecretStr = SecretStr("")
     edo_directory_assertion_key_base64: SecretStr = SecretStr("")
+    # Read-only 1C OData. Receipts before the start date are not counted.
+    onec_enabled: bool = False
+    onec_odata_url: str = ""
+    onec_username: str = ""
+    onec_password: SecretStr = SecretStr("")
+    onec_ca_bundle: Path | None = None
+    onec_start_date: date | None = None
+    onec_sync_seconds: int = Field(default=60, ge=15, le=3600)
+    onec_receipt_entities: list[str] = Field(
+        default_factory=lambda: ["Document_ПоступлениеНаРасчетныйСчет"],
+    )
+    # 1C configurations name these differently; override only the changed keys.
+    onec_field_overrides: dict[
+        Literal["amount", "currency", "counterparty", "contract", "details", "purpose"], str
+    ] = Field(default_factory=dict)
     ai_referent_journal_max_bytes: int = 25 * 1024 * 1024
     ai_referent_packet_max_bytes: int = 200 * 1024 * 1024
     zoom_account_id: str = ""
@@ -99,6 +115,15 @@ class Settings(BaseSettings):
     cors_origins: list[str] = Field(
         default_factory=lambda: ["http://127.0.0.1:5173", "http://localhost:5173"]
     )
+
+    @property
+    def onec_fields(self) -> dict[str, str]:
+        return {
+            "amount": "СуммаДокумента", "currency": "ВалютаДокумента_Key",
+            "counterparty": "Контрагент", "contract": "ДоговорКонтрагента_Key",
+            "details": "РасшифровкаПлатежа", "purpose": "НазначениеПлатежа",
+            **{str(key): value for key, value in self.onec_field_overrides.items()},
+        }
 
     @property
     def internal_owner_console_url(self) -> str | None:

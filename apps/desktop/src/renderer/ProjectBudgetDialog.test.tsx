@@ -2,12 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { FluentProvider } from "@fluentui/react-components";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectBudgetSummary, ProjectHubProject } from "@yuksalish/contracts";
-import { ProjectBudgetDialog, exactBudgetMoney } from "./ProjectBudgetDialog";
+import { ProjectBudgetDialog } from "./ProjectBudgetDialog";
+import { exactBudgetMoney } from "./project-budget-money";
 import { workspaceTheme } from "./workspace-theme";
 import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } from "./workspace-api";
 
 vi.mock("./workspace-api", () => ({
   loadProjectBudget: vi.fn(), addProjectBudgetArticle: vi.fn(), updateProjectBudgetPlan: vi.fn(),
+  loadOnecReceipts: vi.fn(), assignOnecReceipt: vi.fn(),
 }));
 const project: ProjectHubProject = {
   id: "p1", code: "P1", title: "Test", description: "", managerUserId: "m1",
