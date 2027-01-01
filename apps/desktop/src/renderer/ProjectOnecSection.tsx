@@ -58,7 +58,7 @@ export function ProjectOnecSection({ token, projectId, onec, onChanged }: Props)
         <td>{row.donor}<small>{row.contract}</small>{row.subsidy ? <small>Субсидия</small> : null}
           {row.active ? null : <small>Договора больше нет в ведомости 1С, его суммы не учитываются.</small>}
           {onec.canAssign ? <Button size="small" disabled={busy}
-            aria-label={`${action}: ${row.contract}`} onClick={() => void assign(row, target)}>{action}</Button> : null}</td>
+            aria-label={interfaceMessage(target ? "Привязать договор {0}" : "Отвязать договор {0}", [row.contract])} onClick={() => void assign(row, target)}>{action}</Button> : null}</td>
         <td>{uzs(row.received)}</td><td>{uzs(row.spent)}</td><td>{uzs(row.remaining)}</td>
       </tr>)}</tbody>
     </table></div>;

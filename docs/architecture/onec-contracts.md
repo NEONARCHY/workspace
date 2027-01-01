@@ -37,12 +37,27 @@ Workspace берёт из 1С остаток и поступления по до
 
 ## Подключение
 
-1. Заполнить `YUKSALISH_ONEC_*` (пример в `.env.lan.example`). Лучше отдельный логин 1С с правом
-   только на просмотр: обычный логин может иметь право записи, хотя программа им не пользуется.
-2. Применить миграцию `0154_onec_contracts`, обновить API, затем web/desktop.
-3. Включить `YUKSALISH_ONEC_ENABLED` и добавить `-f infrastructure/compose.onec.yaml`
-   к обычной команде compose, запустить `onec-reader`.
-4. В журнале должна появиться запись `onec_read` с числом договоров.
+Сначала тестовый сервер. Перед обновлением нужна резервная копия базы.
+
+1. Добавить в `.env.lan` строки `YUKSALISH_ONEC_*` из `.env.lan.example` и включить
+   `YUKSALISH_ONEC_ENABLED=true`. Лучше отдельный логин 1С с правом только на просмотр: обычный
+   логин может иметь право записи, хотя программа им не пользуется.
+2. Дата начала должна быть днём, с которого все оплаты проекта проводятся через Workspace.
+   Более ранние расходы уже учтены в сальдо 1С. Если взять дату раньше, остаток в Workspace
+   будет завышен на оплаты, которых нет среди заявок.
+3. Обновить сервер вместе с контейнером чтения (миграция `0154_onec_contracts` применится сама):
+
+   ```powershell
+   $env:YUKSALISH_ENV_FILE = "../.env.lan"
+   $env:YUKSALISH_WEB_BUILD_ID = (git rev-parse HEAD).Trim()
+   .\scripts\lan\prepare-release-note-order.ps1
+   docker compose --env-file .env.lan `
+     -f infrastructure\compose.yaml -f infrastructure\compose.lan.yaml `
+     -f infrastructure\compose.onec.yaml up -d --build --wait
+   ```
+
+4. Через две минуты проверить журнал той же командой с `logs onec-reader` вместо `up ...`:
+   должна быть запись `onec_read` с числом договоров.
 
 После обновления 1С отчёт может измениться: чтение остановится с кодом `changed_report` или
 `web_*`, старые данные сохранятся. Для клиентов SaaS подключение запрещено.

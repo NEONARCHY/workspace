@@ -39,13 +39,13 @@ describe("1C money of a project", () => {
     setup({ ...onec, contracts: [] });
     expect(screen.queryByText(/^Остаток:/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Привязать договор из 1С" }));
-    expect(await screen.findByRole("button", { name: "Привязать: №8" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Привязать договор №8" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Поиск договора"), { target: { value: "donor" } });
-    expect(screen.queryByRole("button", { name: "Привязать: №8" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^Привязать: №7/ }));
+    expect(screen.queryByRole("button", { name: "Привязать договор №8" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Привязать договор №7/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Уже привязан");
     expect(onChanged).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /^Привязать: №7/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Привязать договор №7/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
     expect(assignOnecContract).toHaveBeenLastCalledWith("t", "c1", { projectId: "p1", expectedProjectId: null });
   });

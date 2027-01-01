@@ -705,5 +705,7 @@ export const latinMessageTemplates = {
   "Остаток: {0}": "Qoldiq: {0}",
   "Поступило: {0}": "Tushum: {0}",
   "Оплачено заявками в Workspace: {0}": "Workspace arizalari bo‘yicha to‘landi: {0}",
+  "Привязать договор {0}": "{0} shartnomasini biriktirish",
+  "Отвязать договор {0}": "{0} shartnomasini ajratish",
   "По учёту 1С списано {0}, остаток {1}": "1C hisobi bo‘yicha {0} sarflangan, qoldiq {1}",
 } as const;
