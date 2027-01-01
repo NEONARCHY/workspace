@@ -1,55 +1,57 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FluentProvider } from "@fluentui/react-components";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OnecReceipt, ProjectOnecSummary } from "@yuksalish/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OnecContract, ProjectOnecSummary } from "@yuksalish/contracts";
+import { setInterfaceLocale } from "@yuksalish/i18n";
 import { ProjectOnecSection } from "./ProjectOnecSection";
 import { workspaceTheme } from "./workspace-theme";
-import { assignOnecReceipt, loadOnecReceipts } from "./workspace-api";
+import { assignOnecContract, loadOnecContracts } from "./workspace-api";
 
-vi.mock("./workspace-api", () => ({ loadOnecReceipts: vi.fn(), assignOnecReceipt: vi.fn() }));
-const receipt: OnecReceipt = {
-  id: "r1", number: "0001", receivedOn: "2026-12-30", amount: "1500000.50", currency: "UZS",
-  counterparty: "Donor", contractTitle: "Grant 7", hasContract: true, purpose: "Grant payment",
-  projectId: null, assignedByContract: false,
+vi.mock("./workspace-api", () => ({ loadOnecContracts: vi.fn(), assignOnecContract: vi.fn() }));
+const contract: OnecContract = {
+  id: "c1", donor: "Donor", contract: "№7 от 01.07.2026", subsidy: false, opening: "0.00",
+  received: "1000000.50", spent: "400000.00", remaining: "600000.50", active: true, projectId: null,
 };
+const other = { ...contract, id: "c2", donor: "Other", contract: "№8" };
 const onec: ProjectOnecSummary = {
-  sync: { startDate: "2026-12-01", lastSuccessAt: "2026-12-31T09:00:00Z", lastErrorCode: null },
-  canAssign: true, receipts: [], receiptCount: 0,
-  receivedByCurrency: [{ currency: "UZS", amount: "100.00" }],
-  balanceByCurrency: [{ currency: "UZS", amount: "-20.00" }],
+  sync: { startDate: "2026-01-01", lastSuccessAt: "2027-01-01T09:00:00Z", stale: false },
+  canAssign: true, contracts: [{ ...contract, projectId: "p1" }], opening: "0.00", received: "1000000.50",
+  paidInWorkspace: "1200000.00", balance: "-199999.50", spentInOnec: "400000.00", balanceInOnec: "600000.50",
 };
 const onChanged = vi.fn(() => Promise.resolve());
 function setup(value = onec) {
   return render(<FluentProvider theme={workspaceTheme}><ProjectOnecSection token="t" projectId="p1"
     onec={value} onChanged={onChanged} /></FluentProvider>);
 }
+beforeEach(() => { setInterfaceLocale("ru"); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("1C money of a project", () => {
-  it("shows received money, a negative balance and the time of the data", () => {
+  it("shows the Workspace balance next to the 1C one and the time of the data", () => {
     setup();
-    expect(screen.getByText("-20,00 UZS")).toBeInTheDocument();
-    expect(screen.getByText(/100,00 UZS/)).toBeInTheDocument();
+    expect(screen.getByText("Остаток: -199 999,50 UZS")).toBeInTheDocument();
+    expect(screen.getByText("По учёту 1С списано 400 000,00 UZS, остаток 600 000,50 UZS")).toBeInTheDocument();
     expect(screen.getByText(/Обновлено из 1С:.*14:00/)).toBeInTheDocument();
   });
-  it("adds a receipt and remembers its contract, keeping the list after a failure", async () => {
-    vi.mocked(loadOnecReceipts).mockResolvedValue({ items: [receipt], total: 1 });
-    vi.mocked(assignOnecReceipt).mockRejectedValueOnce(new Error("Уже распределено")).mockResolvedValueOnce(receipt);
-    setup();
-    fireEvent.click(screen.getByRole("button", { name: "Добавить поступление из 1С" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: /по тому же договору/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Добавить: № 0001" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Уже распределено");
+  it("finds and links a contract, keeping the list after a failure", async () => {
+    vi.mocked(loadOnecContracts).mockResolvedValue({ items: [contract, other] });
+    vi.mocked(assignOnecContract).mockRejectedValueOnce(new Error("Уже привязан")).mockResolvedValueOnce(contract);
+    setup({ ...onec, contracts: [] });
+    expect(screen.queryByText(/^Остаток:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Привязать договор из 1С" }));
+    expect(await screen.findByRole("button", { name: "Привязать: №8" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Поиск договора"), { target: { value: "donor" } });
+    expect(screen.queryByRole("button", { name: "Привязать: №8" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Привязать: №7/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Уже привязан");
     expect(onChanged).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Добавить: № 0001" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Привязать: №7/ }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(assignOnecReceipt).toHaveBeenLastCalledWith("t", "r1", {
-      projectId: "p1", expectedProjectId: null, rememberContract: true,
-    });
+    expect(assignOnecContract).toHaveBeenLastCalledWith("t", "c1", { projectId: "p1", expectedProjectId: null });
   });
-  it("hides assignment from other viewers and says when 1C is unreachable", () => {
-    setup({ ...onec, canAssign: false, sync: { ...onec.sync, lastErrorCode: "connection" } });
+  it("hides linking from other viewers and warns about old data", () => {
+    setup({ ...onec, canAssign: false, sync: { ...onec.sync, stale: true } });
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/Нет связи с 1С. Показаны данные на/);
+    expect(screen.getByRole("status")).toHaveTextContent(/давно не обновлялись/);
   });
 });

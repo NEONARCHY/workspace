@@ -30,7 +30,6 @@ from .logging import configure_logging
 from .mail_delivery import process_one as process_mail_delivery
 from .monthly_report_service import materialize_monthly_reports
 from .object_storage import InMemoryObjectStorage, MinioObjectStorage, ObjectStorageError
-from .onec_receipts_service import run_onec_sync_cycle
 from .project_hub_service import materialize_project_reminders
 from .repository import materialize_due_notifications
 from .routers import (
@@ -204,17 +203,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         employee_sync_task = asyncio.create_task(
             employee_sync_scheduler(), name="workspace-edo-employee-sync"
         )
-        async def onec_scheduler() -> None:
-            while True:
-                try:
-                    if not tenant_is_saas(runtime_settings):
-                        await run_onec_sync_cycle(engine, runtime_settings)
-                except SQLAlchemyError as error:
-                    logger.error("onec_sync_failed", error_type=type(error).__name__)
-                await asyncio.sleep(runtime_settings.onec_sync_seconds)
-
-        onec_task = asyncio.create_task(onec_scheduler(), name="workspace-onec-receipts")
-
         async def mail_scheduler() -> None:
             while True:
                 try:
@@ -246,9 +234,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with suppress(asyncio.CancelledError):
                 await mail_task
             await gmail_client.aclose()
-            onec_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await onec_task
             employee_sync_task.cancel()
             with suppress(asyncio.CancelledError):
                 await employee_sync_task

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from .access_control import ensure_module_action, module_permissions_for_user
 from .auth import AuthenticatedUser
-from .onec_receipts_service import project_summary
+from .onec_service import project_summary
 from .project_budget_schemas import (
     BudgetArticleWrite,
     ExpenseTotal,
@@ -160,7 +160,7 @@ async def load_budget(
         remaining_project_amount=remainder(
             project["budget"], totals.get(project["currency"], Decimal(0)),
         ),
-        onec=await project_summary(connection, user, project_id, totals),
+        onec=await project_summary(connection, user, project_id),
     )
 
 

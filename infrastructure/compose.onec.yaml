@@ -1,0 +1,25 @@
+# Optional overlay: read project balances from the 1C web client.
+services:
+  onec-reader:
+    init: true
+    build:
+      context: ..
+      dockerfile: infrastructure/onec-reader.Dockerfile
+    env_file:
+      - ${YUKSALISH_ENV_FILE:-../.env.lan}
+    restart: on-failure
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
+    shm_size: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+      - onec-egress
+
+networks:
+  onec-egress:

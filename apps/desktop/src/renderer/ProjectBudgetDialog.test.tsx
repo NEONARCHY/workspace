@@ -9,7 +9,7 @@ import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } f
 
 vi.mock("./workspace-api", () => ({
   loadProjectBudget: vi.fn(), addProjectBudgetArticle: vi.fn(), updateProjectBudgetPlan: vi.fn(),
-  loadOnecReceipts: vi.fn(), assignOnecReceipt: vi.fn(),
+  loadOnecContracts: vi.fn(), assignOnecContract: vi.fn(),
 }));
 const project: ProjectHubProject = {
   id: "p1", code: "P1", title: "Test", description: "", managerUserId: "m1",

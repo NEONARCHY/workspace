@@ -526,7 +526,7 @@ def provision(
         "GEMINI_API_KEY",
         "AI_REFERENT_AGENT_TOKEN",
         "HISOBOT_BRIDGE_TOKEN",
-        "ONEC_ODATA_URL",
+        "ONEC_WEB_URL",
         "ONEC_USERNAME",
         "ONEC_PASSWORD",
         "EDO_API_URL",

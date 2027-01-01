@@ -40,33 +40,34 @@ export interface ProjectBudgetSummary {
   readonly changes?: readonly ProjectBudgetChange[];
   readonly onec?: ProjectOnecSummary | null;
 }
+/** Amounts are exact UZS strings: 1C keeps grants and subsidies in sums. */
 export interface ProjectOnecSummary {
-  readonly sync: { readonly startDate: string; readonly lastSuccessAt: string | null; readonly lastErrorCode: string | null };
+  readonly sync: { readonly startDate: string; readonly lastSuccessAt: string | null; readonly stale: boolean };
   readonly canAssign: boolean;
-  readonly receipts: readonly OnecReceipt[];
-  readonly receiptCount: number;
-  readonly receivedByCurrency: readonly { readonly currency: string; readonly amount: string }[];
-  readonly balanceByCurrency: readonly { readonly currency: string; readonly amount: string }[];
+  readonly contracts: readonly OnecContract[];
+  readonly opening: string;
+  readonly received: string;
+  readonly paidInWorkspace: string;
+  readonly balance: string;
+  readonly spentInOnec: string;
+  readonly balanceInOnec: string;
 }
-export interface OnecReceipt {
+export interface OnecContract {
   readonly id: string;
-  readonly number: string;
-  readonly receivedOn: string;
-  readonly amount: string;
-  readonly currency: string;
-  readonly counterparty: string;
-  readonly contractTitle: string;
-  readonly hasContract: boolean;
-  readonly purpose: string;
+  readonly donor: string;
+  readonly contract: string;
+  readonly subsidy: boolean;
+  readonly opening: string;
+  readonly received: string;
+  readonly spent: string;
+  readonly remaining: string;
+  readonly active: boolean;
   readonly projectId: string | null;
-  readonly assignedByContract: boolean;
 }
-export interface OnecReceiptPage {
-  readonly items: readonly OnecReceipt[];
-  readonly total: number;
+export interface OnecContractList {
+  readonly items: readonly OnecContract[];
 }
-export interface OnecReceiptAssignInput {
+export interface OnecContractAssignInput {
   readonly projectId: string | null;
   readonly expectedProjectId: string | null;
-  readonly rememberContract?: boolean;
 }
