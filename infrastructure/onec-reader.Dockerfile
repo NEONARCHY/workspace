@@ -8,8 +8,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /workspace
 
-RUN python -m pip install --no-cache-dir playwright==1.66.1 \
+# Playwright's bundled Node.js needs libatomic, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && python -m pip install --no-cache-dir playwright==1.66.1 \
     && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/* \
     && groupadd --system yuksalish \
     && useradd --system --gid yuksalish --create-home yuksalish
 
