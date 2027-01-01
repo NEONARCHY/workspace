@@ -32,7 +32,7 @@ async function checkPackagingGlobs(nodeGypRequire) {
   const eslintRequire = createRequire(rootRequire.resolve('eslint'));
   for (const load of [appBuilderRequire, asarRequire, filelistRequire, eslintRequire,
     createRequire(universalRequire.resolve('dir-compare')), universalRequire]) {
-    assert.equal(load('minimatch/package.json').version, '11.0.10');
+    assert.equal(load('minimatch/package.json').version, '11.0.25');
   }
   const minimatch = eslintRequire('minimatch').minimatch;
   const poisonedOptions = JSON.parse('{"__proto__":{"nocase":true}}');
@@ -66,7 +66,7 @@ async function checkPackagingGlobs(nodeGypRequire) {
 
     const pattern = `${source.replaceAll('\\', '/')}/**/*.txt`;
     const glob = asarRequire('glob');
-    assert.equal(asarRequire('glob/package.json').version, '14.0.6');
+    assert.equal(asarRequire('glob/package.json').version, '15.0.14');
     const expected = ['keep.txt', 'nested.txt', 'skip.txt'];
     assert.deepEqual(glob.sync(pattern).map((item) => path.basename(item)).sort(), expected);
     assert.deepEqual(glob.sync(pattern, { dot: true })
@@ -138,8 +138,8 @@ async function checkPackagingGlobs(nodeGypRequire) {
     const tarFile = path.join(fixture, 'source.tar.gz');
     const extracted = path.join(fixture, 'extracted');
     fs.mkdirSync(extracted);
-    assert.equal(appBuilderRequire('tar/package.json').version, '8.0.2');
-    assert.equal(nodeGypRequire('tar/package.json').version, '8.0.2');
+    assert.equal(appBuilderRequire('tar/package.json').version, '8.2.2');
+    assert.equal(nodeGypRequire('tar/package.json').version, '8.2.2');
     await appBuilderRequire('tar').create({ file: tarFile, cwd: fixture, gzip: true }, ['source']);
     await nodeGypRequire('tar').extract({ file: tarFile, cwd: extracted, strip: 1 });
     assert.equal(fs.readFileSync(path.join(extracted, 'main.js'), 'utf8'), 'module.exports = 42;');

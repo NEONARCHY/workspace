@@ -38,4 +38,36 @@ export interface ProjectBudgetSummary {
   readonly plan?: ProjectBudgetPlan;
   readonly canEditPlan?: boolean;
   readonly changes?: readonly ProjectBudgetChange[];
+  readonly onec?: ProjectOnecSummary | null;
+}
+/** Amounts are exact UZS strings: 1C keeps grants and subsidies in sums. */
+export interface ProjectOnecSummary {
+  readonly sync: { readonly startDate: string; readonly lastSuccessAt: string | null; readonly stale: boolean };
+  readonly canAssign: boolean;
+  readonly contracts: readonly OnecContract[];
+  readonly opening: string;
+  readonly received: string;
+  readonly paidInWorkspace: string;
+  readonly balance: string;
+  readonly spentInOnec: string;
+  readonly balanceInOnec: string;
+}
+export interface OnecContract {
+  readonly id: string;
+  readonly donor: string;
+  readonly contract: string;
+  readonly subsidy: boolean;
+  readonly opening: string;
+  readonly received: string;
+  readonly spent: string;
+  readonly remaining: string;
+  readonly active: boolean;
+  readonly projectId: string | null;
+}
+export interface OnecContractList {
+  readonly items: readonly OnecContract[];
+}
+export interface OnecContractAssignInput {
+  readonly projectId: string | null;
+  readonly expectedProjectId: string | null;
 }

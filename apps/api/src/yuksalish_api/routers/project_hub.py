@@ -9,6 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from yuksalish_api.access_control import ensure_module_action, module_permissions_for_user
 from yuksalish_api.auth import AuthenticatedUser, require_user
 from yuksalish_api.database import get_connection
+from yuksalish_api.onec_schemas import (
+    OnecContractAssign,
+    OnecContractList,
+    OnecContractResponse,
+)
+from yuksalish_api.onec_service import assign_contract, unassigned_contracts
 from yuksalish_api.project_budget_schemas import (
     BudgetArticleWrite,
     ProjectBudgetPlanWrite,
@@ -108,6 +114,24 @@ async def post_article(
 ) -> BudgetArticleResponse:
     try:
         return await add_article(connection, user, project_id, payload)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.get("/onec/contracts", response_model=OnecContractList)
+async def get_unassigned_contracts(user: User, connection: Connection) -> OnecContractList:
+    try:
+        return await unassigned_contracts(connection, user)
+    except WorkspaceRepositoryError as error:
+        raise _error(error) from error
+
+
+@router.put("/onec/contracts/{contract_id}/project", response_model=OnecContractResponse)
+async def put_contract_project(
+    contract_id: UUID, payload: OnecContractAssign, user: User, connection: Connection,
+) -> OnecContractResponse:
+    try:
+        return await assign_contract(connection, user, contract_id, payload)
     except WorkspaceRepositoryError as error:
         raise _error(error) from error
 

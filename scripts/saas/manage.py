@@ -517,6 +517,7 @@ def provision(
         "YUKSALISH_AI_REFERENT_OFFLINE_AUTHORITY_ENABLED": "false",
         "YUKSALISH_EDO_EMPLOYEE_SYNC_ENABLED": "false",
         "YUKSALISH_GMAIL_SENDING_ENABLED": "false",
+        "YUKSALISH_ONEC_ENABLED": "false",
     }
     # Explicitly clear private/internal credentials; never derive them from office configuration.
     for name in (
@@ -525,6 +526,9 @@ def provision(
         "GEMINI_API_KEY",
         "AI_REFERENT_AGENT_TOKEN",
         "HISOBOT_BRIDGE_TOKEN",
+        "ONEC_WEB_URL",
+        "ONEC_USERNAME",
+        "ONEC_PASSWORD",
         "EDO_API_URL",
         "EDO_SERVICE_CREDENTIAL",
         "EDO_ASSERTION_KEY_BASE64",

@@ -135,10 +135,11 @@ def test_private_modules_cannot_be_enabled_even_in_signed_external_policy(signed
     ("edo_service_credential", "synthetic"), ("edo_assertion_key_base64", "synthetic"),
     ("edo_directory_credential", "synthetic"),
     ("edo_directory_assertion_key_base64", "synthetic"), ("edo_employee_sync_enabled", True),
+    ("onec_enabled", True), ("onec_password", "synthetic"),
 ])
 def test_customer_cannot_bind_legacy_resources_or_private_credentials(signed_tenant, field, value):
     settings = signed_tenant[0].model_copy(update={field: value})
-    if field == "gemini_api_key" or field.endswith(("credential", "base64")):
+    if field == "gemini_api_key" or field.endswith(("credential", "base64", "password")):
         from pydantic import SecretStr
         settings = settings.model_copy(update={field: SecretStr(value)})
     with pytest.raises(TenantPolicyError):

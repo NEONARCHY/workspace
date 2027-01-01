@@ -30,6 +30,9 @@ import type {
   HiringDetail, HiringRegistry, HiringFields, HiringSignatureBox, HiringActionName, HiringActionRequest, HiringDocumentKind, IdentityRecognition,
   SurveyAnalysis, SurveyAnalysisDetail, SurveyAnalysisUpdate, SurveyExport,
   OfficeFilePreview,
+  OnecContract,
+  OnecContractAssignInput,
+  OnecContractList,
   ProjectBudgetSummary,
   ProjectBudgetPlanInput,
   ProjectBudgetArticle,
@@ -2730,6 +2733,12 @@ export function loadProjectBudget(token: string, projectId: string): Promise<Pro
 }
 export function updateProjectBudgetPlan(token: string, projectId: string, plan: ProjectBudgetPlanInput): Promise<ProjectBudgetSummary> {
   return apiRequest(`/project-hub/projects/${projectId}/budget`, { method: "PATCH", body: JSON.stringify(plan) }, token);
+}
+export function loadOnecContracts(token: string): Promise<OnecContractList> {
+  return apiRequest("/project-hub/onec/contracts", {}, token);
+}
+export function assignOnecContract(token: string, contractId: string, input: OnecContractAssignInput): Promise<OnecContract> {
+  return apiRequest(`/project-hub/onec/contracts/${contractId}/project`, { method: "PUT", body: JSON.stringify(input) }, token);
 }
 export function addProjectBudgetArticle(token: string, projectId: string, article: ProjectBudgetArticleInput): Promise<ProjectBudgetArticle> {
   return apiRequest(`/project-hub/projects/${projectId}/budget/articles`, { method: "POST", body: JSON.stringify(article) }, token);

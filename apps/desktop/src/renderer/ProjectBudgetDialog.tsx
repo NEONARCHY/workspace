@@ -7,6 +7,8 @@ import type { ProjectBudgetArticleInput, ProjectBudgetPlan, ProjectBudgetSummary
 import { WorkspaceDialog, focusWorkspaceDialog } from "./WorkspaceDialog";
 import { WorkspaceSelect } from "./WorkspaceSelect";
 import { addProjectBudgetArticle, loadProjectBudget, updateProjectBudgetPlan } from "./workspace-api";
+import { ProjectOnecSection } from "./ProjectOnecSection";
+import { exactBudgetMoney } from "./project-budget-money";
 import "./project-budget.css";
 
 interface Props {
@@ -14,11 +16,6 @@ interface Props {
   readonly project: ProjectHubProject;
   readonly onClose: () => void;
   readonly onPlanSaved?: (plan: ProjectBudgetPlan) => void;
-}
-// Exact decimal strings never pass through Number, including negative remainders.
-export function exactBudgetMoney(value: string, currency: string): string {
-  const [integer = "0", fraction] = value.split(".");
-  return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${fraction ? `,${fraction}` : ""} ${currency}`;
 }
 const empty: ProjectBudgetArticleInput = { title: "", amount: "0", currency: "UZS", funding: "unspecified" };
 const changeTime = new Intl.DateTimeFormat("ru-RU", {
@@ -74,6 +71,18 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
     }).finally(() => { if (!cancelled) setBusy(false); });
     return () => { cancelled = true; };
   }, [token, project.id, refresh]);
+  const onecActive = !!summary?.onec;
+  useEffect(() => {
+    // Keep the 1C balance current, but never replace data under an open form.
+    if (!onecActive || busy || adding || editingPlan) return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void loadProjectBudget(token, project.id).then((value) => {
+        if (!cancelled) setSummary(value);
+      }).catch(() => { /* The section keeps showing the time of the last successful data. */ });
+    }, 30_000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [onecActive, busy, adding, editingPlan, token, project.id]);
   const savePlan = async () => {
     if (busy || !planDraft || !summary?.plan || !summary.canEditPlan || !validPlanAmount) return;
     setBusy(true); setError(""); setPlanNotice("");
@@ -130,6 +139,8 @@ export function ProjectBudgetDialog({ token, project, onClose, onPlanSaved }: Pr
           <h3>Фактические расходы по валютам</h3><LoadingSkeleton layout="lines" rows={1} />
           <h3>Бюджетные статьи</h3><div className="project-budget-table"><table><thead><tr><th>Статья</th><th>План</th><th>Факт по валютам</th><th>Остаток в валюте плана</th></tr></thead><SkeletonTableRows columns={4} label="Загружаем бюджет…" /></table></div>
         </> : null}
+        {summary?.onec ? <ProjectOnecSection token={token} projectId={project.id} onec={summary.onec}
+          onChanged={async () => setSummary(await loadProjectBudget(token, project.id))} /> : null}
         {summary ? <>
           <p>{interfaceMessage("Остаток плана проекта в {0}: ", [plan.currency])}<strong>{exactBudgetMoney(summary.remainingProjectAmount, plan.currency)}</strong></p>
           {summary.changes ? <>

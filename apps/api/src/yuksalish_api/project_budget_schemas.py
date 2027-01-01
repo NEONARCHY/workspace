@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, field_validator
 
+from .onec_schemas import ProjectOnecSummary
 from .project_hub_schemas import BudgetArticleResponse, HubModel
 from .project_import_schemas import ImportBudgetLine
 
@@ -60,3 +61,5 @@ class ProjectBudgetResponse(HubModel):
     articles: list[BudgetArticleResponse]
     actual_by_currency: list[ExpenseTotal]
     remaining_project_amount: str
+    # Absent until the 1C connection is switched on.
+    onec: ProjectOnecSummary | None = None

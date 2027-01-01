@@ -1,4 +1,5 @@
 import re
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -73,6 +74,15 @@ class Settings(BaseSettings):
     edo_employee_sync_enabled: bool = False
     edo_directory_credential: SecretStr = SecretStr("")
     edo_directory_assertion_key_base64: SecretStr = SecretStr("")
+    # Read-only 1C web client. Balances open on the start date.
+    onec_enabled: bool = False
+    onec_web_url: str = ""
+    onec_username: str = ""
+    onec_password: SecretStr = SecretStr("")
+    onec_start_date: date | None = None
+    onec_sync_minutes: int = Field(default=15, ge=5, le=1440)
+    # Subsidies and grants in sums. 8850.3 is converted into 8850.2 and would count twice.
+    onec_accounts: list[str] = Field(default_factory=lambda: ["8850.1", "8850.2"])
     ai_referent_journal_max_bytes: int = 25 * 1024 * 1024
     ai_referent_packet_max_bytes: int = 200 * 1024 * 1024
     zoom_account_id: str = ""
